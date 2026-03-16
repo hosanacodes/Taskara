@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from app.core.config import settings
-from app.routers import auth
+from app.routers import auth, tasks, categories, tags
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -9,7 +9,10 @@ app = FastAPI(
 )
 
 # Register routers
-app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
+app.include_router(auth.router,       prefix=settings.API_V1_PREFIX)
+app.include_router(tasks.router,      prefix=settings.API_V1_PREFIX)
+app.include_router(categories.router, prefix=settings.API_V1_PREFIX)
+app.include_router(tags.router,       prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")
