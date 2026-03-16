@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from app.core.security import decode_token
-from app.database import get_db
+from app.security.database import get_db
 from app.models.user import User
 
 bearer_scheme = HTTPBearer()
