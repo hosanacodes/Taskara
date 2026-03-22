@@ -11,6 +11,8 @@ import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_card.dart';
+import 'package:taskara/widgets/status_badge.dart';
+import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/glass_container.dart';
 
 // ── Sort options ──────────────────────────────────────────────────────────────
@@ -209,14 +211,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (ctx, i) {
                     final task = sorted[i];
+                    final cat  = catMap[task.categoryId];
                     return TaskCard(
-                      task: task,
-                      category: catMap[task.categoryId],
-                      searchQuery: query,
+                      taskId: task.id,
+                      title: task.title,
+                      status: TaskStatus.values.firstWhere(
+                        (s) => s.name == task.status,
+                        orElse: () => TaskStatus.pending,
+                      ),
+                      priority: TaskPriority.values.firstWhere(
+                        (p) => p.name == task.priority,
+                        orElse: () => TaskPriority.medium,
+                      ),
+                      categoryName: cat?.name,
+                      categoryColor: cat?.flutterColor,
+                      dueAt: task.dueAt,
+                      isOverdue: task.isOverdue,
+                      isDone: task.isDone,
                       onTap: () => ctx.push(AppRoutes.taskDetailPath(task.id)),
-                      onStatusChanged: (s) => ref
+                      onMarkDone: () => ref
                           .read(taskNotifierProvider.notifier)
-                          .updateStatus(task.id, s),
+                          .updateStatus(task.id, 'done'),
                       onDelete: () => ref
                           .read(taskNotifierProvider.notifier)
                           .deleteTask(task.id),

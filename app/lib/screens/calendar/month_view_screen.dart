@@ -505,6 +505,7 @@ class _DaySheet extends ConsumerWidget {
                         itemCount: tasks.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 6),
                         itemBuilder: (ctx, i) {
+                          final t = tasks[i];
                           final cat = catMap[t.categoryId];
                           return TaskCard(
                             taskId: t.id,
