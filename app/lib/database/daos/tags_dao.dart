@@ -1,0 +1,90 @@
+import 'package:drift/drift.dart';
+import '../app_database.dart';
+import '../tables/tags_table.dart';
+import '../tables/tasks_table.dart';
+
+part 'tags_dao.g.dart';
+
+/// Data Access Object for tags.
+///
+/// Tags are free-form labels attached to tasks via the task_tags
+/// junction table. A tag row is shared across all tasks that use it.
+@DriftAccessor(tables: [TagsTable, TaskTagsTable])
+class TagsDao extends DatabaseAccessor<AppDatabase> with _$TagsDaoMixin {
+  TagsDao(super.db);
+
+  // ── Watches ───────────────────────────────────────────────────────────────
+
+  /// Stream of all tags, alphabetically sorted.
+  /// Watched by the tag provider — used in task form tag picker.
+  Stream<List<TagRow>> watchAllTags() {
+    return (select(tagsTable)
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .watch();
+  }
+
+  // ── One-shot reads ────────────────────────────────────────────────────────
+
+  /// Get all tags — used when building tag chips on task cards.
+  Future<List<TagRow>> getAllTags() {
+    return (select(tagsTable)
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
+  /// Get a single tag by ID.
+  Future<TagRow?> getTagById(String id) {
+    return (select(tagsTable)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  /// Get a tag by name — used to avoid duplicates before inserting.
+  Future<TagRow?> getTagByName(String name) {
+    return (select(tagsTable)..where((t) => t.name.equals(name)))
+        .getSingleOrNull();
+  }
+
+  /// Get all tags for a specific task.
+  /// Joins task_tags → tags to return the full TagRow list.
+  Future<List<TagRow>> getTagsForTask(String taskId) async {
+    final taskTagRows = await (select(taskTagsTable)
+          ..where((tt) => tt.taskId.equals(taskId)))
+        .get();
+
+    final tagIds = taskTagRows.map((tt) => tt.tagId).toList();
+    if (tagIds.isEmpty) return [];
+
+    return (select(tagsTable)..where((t) => t.id.isIn(tagIds))).get();
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  /// Insert a new tag. Returns the inserted row.
+  Future<void> insertTag(TagsTableCompanion tag) {
+    return into(tagsTable).insert(tag);
+  }
+
+  /// Find an existing tag by name or insert it if it doesn't exist.
+  /// Mirrors the backend _resolve_tags() helper in tasks.py.
+  Future<TagRow> findOrCreateTag(String name, String userId) async {
+    final existing = await getTagByName(name);
+    if (existing != null) return existing;
+
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final companion = TagsTableCompanion(
+      id: Value(id),
+      userId: Value(userId),
+      name: Value(name),
+    );
+    await into(tagsTable).insert(companion);
+    return TagRow(id: id, userId: userId, name: name);
+  }
+
+  /// Hard-delete a tag and its task_tags junction rows.
+  /// SQLite foreign key cascade handles task_tags cleanup if enabled,
+  /// but we delete explicitly to be safe.
+  Future<void> deleteTag(String id) async {
+    await (delete(taskTagsTable)..where((tt) => tt.tagId.equals(id))).go();
+    await (delete(tagsTable)..where((t) => t.id.equals(id))).go();
+  }
+}
