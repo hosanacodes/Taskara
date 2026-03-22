@@ -1,0 +1,173 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:taskara/database/app_database.dart';
+import 'package:taskara/models/task.dart';
+import 'package:taskara/repositories/task_repository.dart';
+
+// ── Database provider ─────────────────────────────────────────────────────────
+
+/// Singleton AppDatabase instance — shared across all providers.
+/// Override this in tests with AppDatabase.forTesting().
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+});
+
+// ── Repository provider ───────────────────────────────────────────────────────
+
+/// TaskRepository instance — depends on the database.
+final taskRepositoryProvider = Provider<TaskRepository>((ref) {
+  return TaskRepository(ref.read(appDatabaseProvider));
+});
+
+// ── Stream providers — watched by Dashboard and Calendar ─────────────────────
+
+/// Today's tasks — powers Dashboard Today card.
+/// Rebuilds automatically whenever tasks change in SQLite.
+final todayTasksProvider = StreamProvider<List<Task>>((ref) {
+  return ref.watch(taskRepositoryProvider).watchTodayTasks();
+});
+
+/// Overdue tasks — powers Dashboard Overdue card.
+final overdueTasksProvider = StreamProvider<List<Task>>((ref) {
+  return ref.watch(taskRepositoryProvider).watchOverdueTasks();
+});
+
+/// Urgent + High priority tasks — powers Dashboard Priority Flags card.
+final priorityFlagTasksProvider = StreamProvider<List<Task>>((ref) {
+  return ref.watch(taskRepositoryProvider).watchPriorityFlagTasks();
+});
+
+/// Tasks in next 3 days — powers Dashboard Upcoming card.
+final upcomingTasksProvider = StreamProvider<List<Task>>((ref) {
+  return ref.watch(taskRepositoryProvider).watchUpcomingTasks();
+});
+
+/// Recurring tasks due soon — powers Dashboard Recurring Due Soon card.
+final recurringDueSoonProvider = StreamProvider<List<Task>>((ref) {
+  return ref.watch(taskRepositoryProvider).watchRecurringDueSoon();
+});
+
+/// Single task by ID — watched by Task Detail screen.
+final taskByIdProvider =
+    StreamProvider.family<Task?, String>((ref, taskId) {
+  return ref.watch(taskRepositoryProvider).watchTaskById(taskId);
+});
+
+/// Tasks for a specific day — watched by Calendar Day View.
+final tasksForDayProvider =
+    StreamProvider.family<List<Task>, DateTime>((ref, day) {
+  return ref.watch(taskRepositoryProvider).watchTasksForDay(day);
+});
+
+// ── Search provider ───────────────────────────────────────────────────────────
+
+/// Holds the current search query string.
+final searchQueryProvider = StateProvider<String>((ref) => '');
+
+/// Holds the active filter state for the Search screen.
+final searchFiltersProvider = StateProvider<TaskFilters>((ref) {
+  return const TaskFilters();
+});
+
+/// Search results — recomputes when query or filters change.
+/// Uses AsyncNotifier so the UI can show loading state during search.
+final searchResultsProvider = FutureProvider<List<Task>>((ref) async {
+  final query = ref.watch(searchQueryProvider);
+  final filters = ref.watch(searchFiltersProvider);
+
+  if (query.isEmpty && filters.isEmpty) return [];
+
+  final repo = ref.read(taskRepositoryProvider);
+
+  if (query.isNotEmpty) {
+    return repo.searchTasks(query);
+  }
+
+  return repo.filterTasks(
+    status: filters.status,
+    priority: filters.priority,
+    categoryId: filters.categoryId,
+  );
+});
+
+// ── Action notifier ───────────────────────────────────────────────────────────
+
+/// Handles all task write operations — create, update, delete, status change.
+/// Screens call methods on this notifier to mutate task state.
+class TaskNotifier extends AsyncNotifier<void> {
+  @override
+  Future<void> build() async {}
+
+  TaskRepository get _repo => ref.read(taskRepositoryProvider);
+
+  /// Create a new task.
+  Future<Task> createTask({
+    required String userId,
+    required String title,
+    String? description,
+    String status = 'pending',
+    String priority = 'medium',
+    DateTime? startAt,
+    DateTime? dueAt,
+    int? durationMins,
+    String? categoryId,
+    bool isRecurring = false,
+    String? recurrenceId,
+    List<String> tagIds = const [],
+  }) async {
+    return _repo.createTask(
+      userId: userId,
+      title: title,
+      description: description,
+      status: status,
+      priority: priority,
+      startAt: startAt,
+      dueAt: dueAt,
+      durationMins: durationMins,
+      categoryId: categoryId,
+      isRecurring: isRecurring,
+      recurrenceId: recurrenceId,
+      tagIds: tagIds,
+    );
+  }
+
+  /// Update an existing task.
+  Future<Task> updateTask(Task task) => _repo.updateTask(task);
+
+  /// Change a task's status — handles side effects (timestamps).
+  Future<void> updateStatus(String taskId, String newStatus) =>
+      _repo.updateStatus(taskId, newStatus);
+
+  /// Soft-delete a task.
+  Future<void> deleteTask(String taskId) => _repo.deleteTask(taskId);
+}
+
+/// The task notifier — screens use this to create, update, delete tasks.
+final taskNotifierProvider =
+    AsyncNotifierProvider<TaskNotifier, void>(TaskNotifier.new);
+
+// ── Filter model ──────────────────────────────────────────────────────────────
+
+/// Holds the active filter state for the Search screen.
+class TaskFilters {
+  final String? status;
+  final String? priority;
+  final String? categoryId;
+
+  const TaskFilters({this.status, this.priority, this.categoryId});
+
+  bool get isEmpty => status == null && priority == null && categoryId == null;
+
+  TaskFilters copyWith({
+    String? status,
+    String? priority,
+    String? categoryId,
+  }) {
+    return TaskFilters(
+      status: status ?? this.status,
+      priority: priority ?? this.priority,
+      categoryId: categoryId ?? this.categoryId,
+    );
+  }
+}
