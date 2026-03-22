@@ -1,11 +1,4 @@
 // lib/screens/task/task_detail_screen.dart
-//
-// WIDGET CONSTRUCTOR ASSUMPTIONS (adjust if Step 7 signatures differ):
-//   StatusBadge({ required TaskStatus status })  — or StatusBadge.fromString(String s)
-//   PriorityBadge({ required TaskPriority priority, bool dotOnly = false })
-//   CategoryChip({ required Category category })
-//   TagChip({ required Tag tag })
-//   GlassCard({ required Widget child, EdgeInsetsGeometry? padding })
 
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -285,17 +278,17 @@ class _HeaderCard extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (category != null) CategoryChip(category: category!),
-              PriorityBadge(
-                priority: TaskPriority.fromString(task.priority),
-                dotOnly: false,
+              if (category != null) CategoryChip(
+                name: category!.name,
+                color: category!.flutterColor,
               ),
+              PriorityBadge.fromString(task.priority, showLabel: true),
             ],
           ),
           const SizedBox(height: 8),
 
           // Status badge
-          StatusBadge(status: TaskStatus.fromString(task.status)),
+          StatusBadge.fromString(task.status),
 
           // Overdue indicator
           if (task.isOverdue) ...[
@@ -770,7 +763,7 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
     // For now we call the DAO directly.
     try {
       final db = ref.read(appDatabaseProvider);
-      await db.subtasksDao.toggleSubtaskDone(s.id, !s.isDone);
+      await db.subtasksDao.toggleSubtaskDone(s.id, !s.isDone, DateTime.now().millisecondsSinceEpoch);
     } catch (_) {
       // Revert on failure
       if (mounted) setState(() => _localState.remove(s.id));
@@ -857,7 +850,7 @@ class _TagsCard extends StatelessWidget {
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
-        children: tags.map((t) => TagChip(tag: t)).toList(),
+        children: tags.map((t) => TagChip(name: t.name)).toList(),
       ),
     );
   }
