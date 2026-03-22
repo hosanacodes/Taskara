@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:taskara/screens/dashboard/dashboard_screen.dart';
+import 'package:taskara/screens/calendar/day_view_screen.dart';
+import 'package:taskara/screens/calendar/week_view_screen.dart';
+import 'package:taskara/screens/calendar/month_view_screen.dart';
+import 'package:taskara/screens/task/task_detail_screen.dart';
+import 'package:taskara/screens/task/task_form_screen.dart';
+import 'package:taskara/screens/search/search_screen.dart';
+import 'package:taskara/screens/settings/settings_screen.dart';
+
 // ── Route paths ───────────────────────────────────────────────────────────────
 
 abstract class AppRoutes {
@@ -45,7 +54,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.dashboard,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Dashboard'),
+              const DashboardScreen(),
             ),
           ),
 
@@ -57,21 +66,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: AppRoutes.calendarDay,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Day View'),
+                  const DayViewScreen(),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarWeek,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Week View'),
+                  const WeekViewScreen(),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarMonth,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Month View'),
+                  const MonthViewScreen(),
                 ),
               ),
             ],
@@ -88,7 +97,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.search,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Search'),
+              const SearchScreen(),
             ),
           ),
 
@@ -97,7 +106,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Settings'),
+              const SettingsScreen(),
             ),
           ),
         ],
@@ -110,7 +119,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            PlaceholderScreen(label: 'Task Detail — $taskId'),
+            TaskDetailScreen(taskId: taskId),
           );
         },
       ),
@@ -120,7 +129,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.taskNew,
         pageBuilder: (context, state) => _slideUpModal(
           state,
-          const PlaceholderScreen(label: 'Add Task'),
+          const TaskFormScreen(),
         ),
       ),
 
@@ -131,7 +140,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            PlaceholderScreen(label: 'Edit Task — $taskId'),
+            TaskFormScreen(taskId: taskId),
           );
         },
       ),
@@ -477,27 +486,6 @@ class _CalendarTabStrip extends StatelessWidget {
             ),
           );
         }),
-      ),
-    );
-  }
-}
-
-// ── Placeholder screen — replaced as each screen is built ────────────────────
-
-class PlaceholderScreen extends StatelessWidget {
-  final String label;
-
-  const PlaceholderScreen({super.key, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Center(
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
       ),
     );
   }
