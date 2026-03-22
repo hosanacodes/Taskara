@@ -43,7 +43,7 @@ class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
     final topPad    = MediaQuery.of(context).padding.top;
 
     final catMap = <String, Category>{
-      for (final c in ref.watch(categoriesProvider).valueOrNull ?? []) c.id: c,
+      for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
     };
 
     return Scaffold(
@@ -243,7 +243,7 @@ class _MonthGrid extends ConsumerWidget {
                     return Expanded(child: const SizedBox.shrink());
                   }
                   final tasksAsync = ref.watch(tasksForDayProvider(day));
-                  final tasks = tasksAsync.valueOrNull ?? [];
+                  final tasks = tasksAsync.value ?? [];
                   return Expanded(
                     child: _DayCell(
                       day: day,
@@ -421,7 +421,7 @@ class _DaySheet extends ConsumerWidget {
     final bottomPad = MediaQuery.of(context).padding.bottom;
 
     final tasksAsync = ref.watch(tasksForDayProvider(day));
-    final tasks = tasksAsync.valueOrNull ?? [];
+    final tasks = tasksAsync.value ?? [];
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

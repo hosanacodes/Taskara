@@ -73,19 +73,21 @@ class NotificationPreferences {
 
 /// Reads and writes notification preferences to SharedPreferences.
 /// Settings screen uses this to update wake-up time, digest time, etc.
-class NotificationPreferencesNotifier
-    extends StateNotifier<NotificationPreferences> {
-  final SharedPreferences _prefs;
+class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> {
+  SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
-  NotificationPreferencesNotifier(this._prefs)
-      : super(NotificationPreferences(
-          wakeUpHour: _prefs.getInt(_kWakeUpHour) ?? 7,
-          wakeUpMinute: _prefs.getInt(_kWakeUpMinute) ?? 0,
-          digestHour: _prefs.getInt(_kDigestHour) ?? 7,
-          digestMinute: _prefs.getInt(_kDigestMinute) ?? 0,
-          digestEnabled: _prefs.getBool(_kDigestEnabled) ?? true,
-          defaultReminderMins: _prefs.getInt(_kDefaultReminderMins) ?? 60,
-        ));
+  @override
+  NotificationPreferences build() {
+    final prefs = ref.read(sharedPreferencesProvider);
+    return NotificationPreferences(
+      wakeUpHour: prefs.getInt(_kWakeUpHour) ?? 7,
+      wakeUpMinute: prefs.getInt(_kWakeUpMinute) ?? 0,
+      digestHour: prefs.getInt(_kDigestHour) ?? 7,
+      digestMinute: prefs.getInt(_kDigestMinute) ?? 0,
+      digestEnabled: prefs.getBool(_kDigestEnabled) ?? true,
+      defaultReminderMins: prefs.getInt(_kDefaultReminderMins) ?? 60,
+    );
+  }
 
   Future<void> setWakeUpTime(int hour, int minute) async {
     await _prefs.setInt(_kWakeUpHour, hour);
@@ -111,9 +113,7 @@ class NotificationPreferencesNotifier
 }
 
 /// The notification preferences provider — watched by Settings screen
-/// and used by NotificationService (Step 9) to schedule notifications.
-final notificationPreferencesProvider = StateNotifierProvider<
-    NotificationPreferencesNotifier, NotificationPreferences>((ref) {
-  final prefs = ref.read(sharedPreferencesProvider);
-  return NotificationPreferencesNotifier(prefs);
-});
+/// and used by NotificationService to schedule notifications.
+final notificationPreferencesProvider =
+    NotifierProvider<NotificationPreferencesNotifier, NotificationPreferences>(
+        NotificationPreferencesNotifier.new);

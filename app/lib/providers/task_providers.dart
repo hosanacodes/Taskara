@@ -60,18 +60,43 @@ final tasksForDayProvider =
   return ref.watch(taskRepositoryProvider).watchTasksForDay(day);
 });
 
-// ── Search provider ───────────────────────────────────────────────────────────
+// ── Search providers ──────────────────────────────────────────────────────────
 
 /// Holds the current search query string.
-final searchQueryProvider = StateProvider<String>((ref) => '');
+class SearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String query) => state = query;
+  void clear() => state = '';
+}
+
+final searchQueryProvider =
+    NotifierProvider<SearchQueryNotifier, String>(SearchQueryNotifier.new);
 
 /// Holds the active filter state for the Search screen.
-final searchFiltersProvider = StateProvider<TaskFilters>((ref) {
-  return const TaskFilters();
-});
+class SearchFiltersNotifier extends Notifier<TaskFilters> {
+  @override
+  TaskFilters build() => const TaskFilters();
+
+  void set(TaskFilters filters) => state = filters;
+
+  void updateStatus(String? status) =>
+      state = state.copyWith(status: status);
+
+  void updatePriority(String? priority) =>
+      state = state.copyWith(priority: priority);
+
+  void updateCategory(String? categoryId) =>
+      state = state.copyWith(categoryId: categoryId);
+
+  void clear() => state = const TaskFilters();
+}
+
+final searchFiltersProvider =
+    NotifierProvider<SearchFiltersNotifier, TaskFilters>(SearchFiltersNotifier.new);
 
 /// Search results — recomputes when query or filters change.
-/// Uses AsyncNotifier so the UI can show loading state during search.
 final searchResultsProvider = FutureProvider<List<Task>>((ref) async {
   final query = ref.watch(searchQueryProvider);
   final filters = ref.watch(searchFiltersProvider);

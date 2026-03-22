@@ -1,4 +1,4 @@
-import 'package:taskara/database/tables/sync_queue_table.dart';
+import 'package:taskara/database/app_database.dart';
 
 /// App-level model for a single item in the local sync queue.
 ///

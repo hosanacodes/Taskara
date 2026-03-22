@@ -66,28 +66,33 @@ class AuthState {
 /// The actual HTTP calls (Google OAuth, email login) are handled by
 /// AuthService in Step 9. This notifier will call that service.
 /// For now it handles token storage and state transitions.
-class AuthNotifier extends StateNotifier<AuthState> {
-  final FlutterSecureStorage _storage;
-
-  AuthNotifier(this._storage) : super(const AuthState.loading()) {
-    _init();
-  }
-
+class AuthNotifier extends Notifier<AuthState> {
   static const _accessTokenKey = 'access_token';
   static const _refreshTokenKey = 'refresh_token';
   static const _userIdKey = 'user_id';
   static const _guestModeKey = 'guest_mode';
 
+  FlutterSecureStorage get _storage => ref.read(secureStorageProvider);
+
+  @override
+  AuthState build() {
+    // Kick off async init — state starts as loading.
+    _init();
+    return const AuthState.loading();
+  }
+
   /// Called on startup — checks secure storage for existing tokens.
   Future<void> _init() async {
-    final guestMode = await _storage.read(key: _guestModeKey);
+    final storage = ref.read(secureStorageProvider);
+
+    final guestMode = await storage.read(key: _guestModeKey);
     if (guestMode == 'true') {
       state = const AuthState.guest();
       return;
     }
 
-    final accessToken = await _storage.read(key: _accessTokenKey);
-    final userId = await _storage.read(key: _userIdKey);
+    final accessToken = await storage.read(key: _accessTokenKey);
+    final userId = await storage.read(key: _userIdKey);
 
     if (accessToken != null && userId != null) {
       state = AuthState(
@@ -149,11 +154,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
 /// The auth state provider — watched by the router to decide
 /// which screen to show (login vs main app vs loading).
-final authProvider =
-    StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  final storage = ref.read(secureStorageProvider);
-  return AuthNotifier(storage);
-});
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
 
 /// Convenience provider — just the current user ID.
 /// Returns 'guest' in guest mode, null if unauthenticated.

@@ -62,7 +62,7 @@ class DashboardScreen extends ConsumerWidget {
 
     // Build O(1) category lookup map
     final catMap = <String, Category>{
-      for (final c in ref.watch(categoriesProvider).valueOrNull ?? []) c.id: c,
+      for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
     };
 
     return Scaffold(

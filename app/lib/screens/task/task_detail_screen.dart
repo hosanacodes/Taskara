@@ -119,7 +119,7 @@ class _DetailScaffold extends ConsumerWidget {
     final categoryAsync = task.categoryId != null
         ? ref.watch(categoryByIdProvider(task.categoryId!))
         : const AsyncData<Category?>(null);
-    final category = categoryAsync.valueOrNull;
+    final category = categoryAsync.value;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -697,7 +697,7 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
     Color progressColor = AppColors.accent;
     if (widget.task.categoryId != null) {
       final catAsync = ref.watch(categoryByIdProvider(widget.task.categoryId!));
-      progressColor = catAsync.valueOrNull?.flutterColor ?? AppColors.accent;
+      progressColor = catAsync.value?.flutterColor ?? AppColors.accent;
     }
 
     return GlassCard(

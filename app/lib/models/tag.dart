@@ -1,4 +1,4 @@
-import 'package:taskara/database/tables/tags_table.dart';
+import 'package:taskara/database/app_database.dart';
 
 /// App-level Tag model — used by providers, repositories, and screens.
 ///

@@ -1082,7 +1082,7 @@ class _CategoryTagsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final categoriesAsync = ref.watch(categoriesProvider);
-    final categories = categoriesAsync.valueOrNull ?? [];
+    final categories = categoriesAsync.value ?? [];
     final dividerColor = secondary.withOpacity(0.15);
 
     return GlassCard(

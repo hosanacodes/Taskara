@@ -29,7 +29,7 @@ class SettingsScreen extends ConsumerWidget {
     final authState   = ref.watch(authProvider);
     final syncState   = ref.watch(syncStatusProvider);
     final prefs       = ref.watch(notificationPreferencesProvider);
-    final categories  = ref.watch(categoriesProvider).valueOrNull ?? [];
+    final categories  = ref.watch(categoriesProvider).value ?? [];
 
     return Scaffold(
       backgroundColor: Colors.transparent,

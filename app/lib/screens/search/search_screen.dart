@@ -63,7 +63,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _focusNode = FocusNode();
 
   void _onQueryChanged() {
-    ref.read(searchQueryProvider.notifier).state = _searchCtrl.text;
+    ref.read(searchQueryProvider.notifier).set(_searchCtrl.text);
   }
 
   @override
@@ -76,11 +76,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _clearQuery() {
     _searchCtrl.clear();
-    ref.read(searchQueryProvider.notifier).state = '';
+    ref.read(searchQueryProvider.notifier).clear();
   }
 
   void _clearFilters() {
-    ref.read(searchFiltersProvider.notifier).state = const TaskFilters();
+    ref.read(searchFiltersProvider.notifier).clear();
     setState(() => _sortBy = _SortBy.dueDate);
   }
 
@@ -115,7 +115,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final query     = ref.watch(searchQueryProvider);
     final filters   = ref.watch(searchFiltersProvider);
     final results   = ref.watch(searchResultsProvider);
-    final categories = ref.watch(categoriesProvider).valueOrNull ?? [];
+    final categories = ref.watch(categoriesProvider).value ?? [];
 
     final catMap = <String, Category>{
       for (final c in categories) c.id: c,
@@ -147,25 +147,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             secondary: secondary,
             onStatusTap: (s) {
               final current = filters.status;
-              ref.read(searchFiltersProvider.notifier).state =
-                  filters.copyWith(status: current == s ? null : s);
+              ref.read(searchFiltersProvider.notifier).updateStatus(current == s ? null : s);
             },
             onPriorityTap: (p) {
               final current = filters.priority;
-              ref.read(searchFiltersProvider.notifier).state =
-                  filters.copyWith(priority: current == p ? null : p);
+              ref.read(searchFiltersProvider.notifier).updatePriority(current == p ? null : p);
             },
             onCategoryTap: (id) {
               final current = filters.categoryId;
-              ref.read(searchFiltersProvider.notifier).state =
-                  filters.copyWith(categoryId: current == id ? null : id);
+              ref.read(searchFiltersProvider.notifier).updateCategory(current == id ? null : id);
             },
           ),
 
           // ── Sort row ─────────────────────────────────────────────────────
           _SortRow(
             sortBy: _sortBy,
-            resultCount: results.valueOrNull?.length,
+            resultCount: results.value?.length,
             hasActiveFilters: hasActiveFilters,
             secondary: secondary,
             onSortChanged: (s) => setState(() => _sortBy = s),

@@ -48,7 +48,7 @@ class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
     final topPad    = MediaQuery.of(context).padding.top;
 
     final catMap = <String, Category>{
-      for (final c in ref.watch(categoriesProvider).valueOrNull ?? []) c.id: c,
+      for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
     };
 
     return Scaffold(
@@ -278,7 +278,7 @@ class _DayColumn extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasksAsync = ref.watch(tasksForDayProvider(day));
-    final tasks = tasksAsync.valueOrNull ?? [];
+    final tasks = tasksAsync.value ?? [];
     final now   = DateTime.now();
     final isToday = day.year == now.year &&
         day.month == now.month &&

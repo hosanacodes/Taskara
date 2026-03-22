@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:taskara/database/tables/categories_table.dart';
+import 'package:taskara/database/app_database.dart';
 
 /// App-level Category model — used by providers, repositories, and screens.
 ///

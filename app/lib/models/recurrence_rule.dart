@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:taskara/database/tables/recurrence_rules_table.dart';
+import 'package:taskara/database/app_database.dart';
 
 /// App-level RecurrenceRule model — used by providers, repositories, and screens.
 ///

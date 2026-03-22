@@ -82,11 +82,11 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
 
     final tasksAsync = ref.watch(tasksForDayProvider(_selectedDay));
     final catMap = <String, Category>{
-      for (final c in ref.watch(categoriesProvider).valueOrNull ?? []) c.id: c,
+      for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
     };
 
-    final tasks     = tasksAsync.valueOrNull ?? [];
-    final overdue   = ref.watch(overdueTasksProvider).valueOrNull ?? [];
+    final tasks     = tasksAsync.value ?? [];
+    final overdue   = ref.watch(overdueTasksProvider).value ?? [];
     final allDay    = tasks.where((t) => t.startAt == null).toList();
     final timed     = tasks.where((t) => t.startAt != null).toList();
 

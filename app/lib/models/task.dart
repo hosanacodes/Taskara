@@ -1,4 +1,4 @@
-import 'package:taskara/database/tables/tasks_table.dart';
+import 'package:taskara/database/app_database.dart';
 import 'tag.dart';
 import 'subtask.dart';
 import 'recurrence_rule.dart';

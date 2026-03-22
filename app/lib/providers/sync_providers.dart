@@ -80,8 +80,9 @@ class SyncState {
 /// Manages sync status state.
 /// The SyncService calls methods on this notifier to
 /// update the UI as sync progresses.
-class SyncNotifier extends StateNotifier<SyncState> {
-  SyncNotifier() : super(const SyncState.idle());
+class SyncNotifier extends Notifier<SyncState> {
+  @override
+  SyncState build() => const SyncState.idle();
 
   void setSyncing() => state = const SyncState.syncing();
 
@@ -100,9 +101,7 @@ class SyncNotifier extends StateNotifier<SyncState> {
 /// The sync status provider — watched by the app bar sync icon
 /// and the Settings screen "Last synced" row.
 final syncStatusProvider =
-    StateNotifierProvider<SyncNotifier, SyncState>((ref) {
-  return SyncNotifier();
-});
+    NotifierProvider<SyncNotifier, SyncState>(SyncNotifier.new);
 
 /// Count of pending sync queue items — shown as a badge if > 0.
 final pendingSyncCountProvider = FutureProvider<int>((ref) {
