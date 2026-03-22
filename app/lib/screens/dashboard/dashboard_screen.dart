@@ -21,6 +21,8 @@ import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_card.dart';
+import 'package:taskara/widgets/status_badge.dart';
+import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/dashboard_card.dart';
 import 'package:taskara/widgets/glass_container.dart';
 
@@ -323,11 +325,24 @@ class _TaskItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return TaskCard(
-      task: task,
-      category: category,
+      taskId: task.id,
+      title: task.title,
+      status: TaskStatus.values.firstWhere(
+        (s) => s.name == task.status,
+        orElse: () => TaskStatus.pending,
+      ),
+      priority: TaskPriority.values.firstWhere(
+        (p) => p.name == task.priority,
+        orElse: () => TaskPriority.medium,
+      ),
+      categoryName: category?.name,
+      categoryColor: category?.flutterColor,
+      dueAt: task.dueAt,
+      isOverdue: task.isOverdue,
+      isDone: task.isDone,
       onTap: () => context.push(AppRoutes.taskDetailPath(task.id)),
-      onStatusChanged: (newStatus) =>
-          ref.read(taskNotifierProvider.notifier).updateStatus(task.id, newStatus),
+      onMarkDone: () =>
+          ref.read(taskNotifierProvider.notifier).updateStatus(task.id, 'done'),
       onDelete: () =>
           ref.read(taskNotifierProvider.notifier).deleteTask(task.id),
     );
@@ -351,7 +366,7 @@ class _OverdueSection extends StatelessWidget {
       iconColor: AppColors.statusOverdue,
       title: 'Overdue',
       count: tasks.length,
-      items: tasks
+      children: tasks
           .map((t) => _TaskItem(task: t, category: catMap[t.categoryId]))
           .toList(),
       emptyState: const SizedBox.shrink(),
@@ -376,7 +391,7 @@ class _PrioritySection extends StatelessWidget {
       iconColor: AppColors.priorityHigh,
       title: 'Needs Attention',
       count: tasks.length,
-      items: tasks
+      children: tasks
           .map((t) => _TaskItem(task: t, category: catMap[t.categoryId]))
           .toList(),
       emptyState: const SizedBox.shrink(),
@@ -415,7 +430,7 @@ class _TodaySection extends StatelessWidget {
       iconColor: AppColors.accent,
       title: _todayLabel(),
       count: tasks.isEmpty ? null : tasks.length,
-      items: sorted
+      children: sorted
           .map((t) => _TaskItem(task: t, category: catMap[t.categoryId]))
           .toList(),
       emptyState: _EmptyState(
@@ -441,8 +456,8 @@ class _StatusSummaryCard extends ConsumerWidget {
     final done    = tasks.where((t) => t.isDone).length;
 
     void applyFilter(String status) {
-      ref.read(searchFiltersProvider.notifier).state =
-          TaskFilters(status: status);
+      ref.read(searchFiltersProvider.notifier).set(
+          TaskFilters(status: status));
       context.go(AppRoutes.search);
     }
 
@@ -548,7 +563,7 @@ class _RecurringSection extends StatelessWidget {
       iconColor: AppColors.accent,
       title: 'Recurring Due Soon',
       count: tasks.length,
-      items: tasks
+      children: tasks
           .map((t) => _TaskItem(task: t, category: catMap[t.categoryId]))
           .toList(),
       emptyState: const SizedBox.shrink(),
@@ -644,7 +659,7 @@ class _UpcomingSection extends StatelessWidget {
       icon: Icons.date_range_rounded,
       iconColor: AppColors.accent,
       title: 'Next 3 Days',
-      items: children,
+      children: children,
       emptyState: _EmptyState(
         icon: Icons.wb_sunny_outlined,
         message: 'Clear skies ahead ☀️',
