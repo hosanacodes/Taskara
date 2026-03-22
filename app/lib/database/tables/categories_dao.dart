@@ -1,0 +1,76 @@
+import 'package:drift/drift.dart';
+import '../app_database.dart';
+import '../tables/categories_table.dart';
+
+part 'categories_dao.g.dart';
+
+/// Data Access Object for categories.
+///
+/// Categories are user-defined named + coloured groups.
+/// The Settings screen manages them; tasks reference them by ID.
+@DriftAccessor(tables: [CategoriesTable])
+class CategoriesDao extends DatabaseAccessor<AppDatabase>
+    with _$CategoriesDaoMixin {
+  CategoriesDao(super.db);
+
+  // ── Watches ───────────────────────────────────────────────────────────────
+
+  /// Stream of all non-deleted categories, alphabetically sorted.
+  /// Watched by the category provider — rebuilds UI whenever categories change.
+  Stream<List<CategoryRow>> watchAllCategories() {
+    return (select(categoriesTable)
+          ..where((c) => c.deletedAt.isNull())
+          ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+        .watch();
+  }
+
+  // ── One-shot reads ────────────────────────────────────────────────────────
+
+  /// Get all categories — used when building the task form category picker.
+  Future<List<CategoryRow>> getAllCategories() {
+    return (select(categoriesTable)
+          ..where((c) => c.deletedAt.isNull())
+          ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+        .get();
+  }
+
+  /// Get a single category by ID — used when rendering task cards.
+  Future<CategoryRow?> getCategoryById(String id) {
+    return (select(categoriesTable)
+          ..where((c) => c.id.equals(id) & c.deletedAt.isNull()))
+        .getSingleOrNull();
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  /// Insert a new category.
+  Future<void> insertCategory(CategoriesTableCompanion category) {
+    return into(categoriesTable).insert(category);
+  }
+
+  /// Update an existing category (name or colour).
+  Future<bool> updateCategory(CategoriesTableCompanion category) {
+    return update(categoriesTable).replace(category);
+  }
+
+  /// Soft-delete a category — mirrors backend deleted_at pattern.
+  /// Tasks that reference this category will retain the category_id
+  /// but the category won't appear in pickers.
+  Future<void> softDeleteCategory(String id, int deletedAt) {
+    return (update(categoriesTable)..where((c) => c.id.equals(id))).write(
+      CategoriesTableCompanion(
+        deletedAt: Value(deletedAt),
+        updatedAt: Value(deletedAt),
+      ),
+    );
+  }
+
+  /// Update synced_at after a successful backend sync.
+  Future<void> markCategorySynced(String id, int syncedAt) {
+    return (update(categoriesTable)..where((c) => c.id.equals(id))).write(
+      CategoriesTableCompanion(
+        updatedAt: Value(syncedAt),
+      ),
+    );
+  }
+}
