@@ -11,6 +11,7 @@ import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_chip.dart';
+import 'package:taskara/widgets/status_badge.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
@@ -311,8 +312,12 @@ class _DayColumn extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
                 child: TaskChip(
-                  task: t,
-                  category: cat,
+                  title: t.title,
+                  categoryColor: cat?.flutterColor ?? AppColors.accent,
+                  status: TaskStatus.values.firstWhere(
+                    (s) => s.name == t.status,
+                    orElse: () => TaskStatus.pending,
+                  ),
                   onTap: () => context.push(AppRoutes.taskDetailPath(t.id)),
                 ),
               );

@@ -538,9 +538,7 @@ class _TimelineTaskCard extends ConsumerWidget {
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 6, top: 6),
-                child: StatusBadge(
-                  status: TaskStatus.fromString(task.status),
-                ),
+                child: StatusBadge.fromString(task.status),
               ),
             ],
           ),

@@ -13,6 +13,7 @@ import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_card.dart';
 import 'package:taskara/widgets/status_badge.dart';
+import 'package:taskara/widgets/priority_badge.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
@@ -504,10 +505,23 @@ class _DaySheet extends ConsumerWidget {
                         itemCount: tasks.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 6),
                         itemBuilder: (ctx, i) {
-                          final t = tasks[i];
+                          final cat = catMap[t.categoryId];
                           return TaskCard(
-                            task: t,
-                            category: catMap[t.categoryId],
+                            taskId: t.id,
+                            title: t.title,
+                            status: TaskStatus.values.firstWhere(
+                              (s) => s.name == t.status,
+                              orElse: () => TaskStatus.pending,
+                            ),
+                            priority: TaskPriority.values.firstWhere(
+                              (p) => p.name == t.priority,
+                              orElse: () => TaskPriority.medium,
+                            ),
+                            categoryName: cat?.name,
+                            categoryColor: cat?.flutterColor,
+                            dueAt: t.dueAt,
+                            isOverdue: t.isOverdue,
+                            isDone: t.isDone,
                             onTap: () {
                               Navigator.pop(ctx);
                               ctx.push(AppRoutes.taskDetailPath(t.id));
