@@ -112,6 +112,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
+      // ── New Task — modal slide-up, outside shell ──────────────────────────
+      GoRoute(
+        path: AppRoutes.taskNew,
+        pageBuilder: (context, state) => _slideUpModal(
+          state,
+          const TaskFormScreen(),
+        ),
+      ),
+
       // ── Task Detail — modal slide-up, outside shell ───────────────────────
       GoRoute(
         path: AppRoutes.taskDetail,
@@ -122,15 +131,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             TaskDetailScreen(taskId: taskId),
           );
         },
-      ),
-
-      // ── New Task — modal slide-up, outside shell ──────────────────────────
-      GoRoute(
-        path: AppRoutes.taskNew,
-        pageBuilder: (context, state) => _slideUpModal(
-          state,
-          const TaskFormScreen(),
-        ),
       ),
 
       // ── Edit Task — modal slide-up, outside shell ─────────────────────────
