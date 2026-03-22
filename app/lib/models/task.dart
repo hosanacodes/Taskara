@@ -1,0 +1,232 @@
+import 'package:taskara/database/tables/tasks_table.dart';
+import 'tag.dart';
+import 'subtask.dart';
+import 'recurrence_rule.dart';
+
+/// App-level Task model — used by providers, repositories, and screens.
+///
+/// Fields mirror the backend Task model and Pydantic TaskResponse schema
+/// exactly so JSON serialisation maps cleanly with no field name translation.
+class Task {
+  final String id;
+  final String userId;
+  final String title;
+  final String? description;
+
+  /// 'pending' | 'ongoing' | 'done'
+  final String status;
+
+  /// 'low' | 'medium' | 'high' | 'urgent'
+  final String priority;
+
+  final DateTime? startAt;
+  final DateTime? dueAt;
+  final int? durationMins;
+  final String? categoryId;
+  final String? recurrenceId;
+  final bool isRecurring;
+  final DateTime? completedAt;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+
+  // Related objects — populated by the repository when needed
+  final List<Tag> tags;
+  final List<Subtask> subtasks;
+  final RecurrenceRule? recurrence;
+
+  const Task({
+    required this.id,
+    required this.userId,
+    required this.title,
+    this.description,
+    required this.status,
+    required this.priority,
+    this.startAt,
+    this.dueAt,
+    this.durationMins,
+    this.categoryId,
+    this.recurrenceId,
+    required this.isRecurring,
+    this.completedAt,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    this.tags = const [],
+    this.subtasks = const [],
+    this.recurrence,
+  });
+
+  // ── Convenience getters ───────────────────────────────────────────────────
+
+  bool get isPending => status == 'pending';
+  bool get isOngoing => status == 'ongoing';
+  bool get isDone => status == 'done';
+
+  bool get isOverdue {
+    if (isDone || dueAt == null) return false;
+    return dueAt!.isBefore(DateTime.now());
+  }
+
+  int get daysOverdue {
+    if (!isOverdue) return 0;
+    return DateTime.now().difference(dueAt!).inDays;
+  }
+
+  // ── fromRow — converts a Drift TaskRow into a Task model ─────────────────
+
+  factory Task.fromRow(
+    TaskRow row, {
+    List<Tag> tags = const [],
+    List<Subtask> subtasks = const [],
+    RecurrenceRule? recurrence,
+  }) {
+    return Task(
+      id: row.id,
+      userId: row.userId,
+      title: row.title,
+      description: row.description,
+      status: row.status,
+      priority: row.priority,
+      startAt: row.startAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.startAt!)
+          : null,
+      dueAt: row.dueAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
+          : null,
+      durationMins: row.durationMins,
+      categoryId: row.categoryId,
+      recurrenceId: row.recurrenceId,
+      isRecurring: row.isRecurring,
+      completedAt: row.completedAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.completedAt!)
+          : null,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(row.createdAt),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(row.updatedAt),
+      deletedAt: row.deletedAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.deletedAt!)
+          : null,
+      tags: tags,
+      subtasks: subtasks,
+      recurrence: recurrence,
+    );
+  }
+
+  // ── fromJson — converts backend API JSON into a Task model ───────────────
+
+  factory Task.fromJson(Map<String, dynamic> json) {
+    return Task(
+      id: json['id'] as String,
+      userId: json['user_id'] as String? ?? '',
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      status: json['status'] as String? ?? 'pending',
+      priority: json['priority'] as String? ?? 'medium',
+      startAt: json['start_at'] != null
+          ? DateTime.parse(json['start_at'] as String)
+          : null,
+      dueAt: json['due_at'] != null
+          ? DateTime.parse(json['due_at'] as String)
+          : null,
+      durationMins: json['duration_mins'] as int?,
+      categoryId: json['category_id'] as String?,
+      recurrenceId: json['recurrence_id'] as String?,
+      isRecurring: json['is_recurring'] as bool? ?? false,
+      completedAt: json['completed_at'] != null
+          ? DateTime.parse(json['completed_at'] as String)
+          : null,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+      tags: (json['tags'] as List<dynamic>?)
+              ?.map((t) => Tag.fromJson(t as Map<String, dynamic>))
+              .toList() ??
+          [],
+      subtasks: (json['subtasks'] as List<dynamic>?)
+              ?.map((s) => Subtask.fromJson(s as Map<String, dynamic>))
+              .toList() ??
+          [],
+      recurrence: json['recurrence'] != null
+          ? RecurrenceRule.fromJson(json['recurrence'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+
+  // ── toJson — converts Task to JSON for the sync queue payload ────────────
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'user_id': userId,
+      'title': title,
+      'description': description,
+      'status': status,
+      'priority': priority,
+      'start_at': startAt?.toIso8601String(),
+      'due_at': dueAt?.toIso8601String(),
+      'duration_mins': durationMins,
+      'category_id': categoryId,
+      'recurrence_id': recurrenceId,
+      'is_recurring': isRecurring,
+      'completed_at': completedAt?.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
+      'tags': tags.map((t) => t.toJson()).toList(),
+    };
+  }
+
+  // ── copyWith — returns a modified copy (used by Riverpod state updates) ──
+
+  Task copyWith({
+    String? id,
+    String? userId,
+    String? title,
+    String? description,
+    String? status,
+    String? priority,
+    DateTime? startAt,
+    DateTime? dueAt,
+    int? durationMins,
+    String? categoryId,
+    String? recurrenceId,
+    bool? isRecurring,
+    DateTime? completedAt,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    DateTime? deletedAt,
+    List<Tag>? tags,
+    List<Subtask>? subtasks,
+    RecurrenceRule? recurrence,
+  }) {
+    return Task(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      status: status ?? this.status,
+      priority: priority ?? this.priority,
+      startAt: startAt ?? this.startAt,
+      dueAt: dueAt ?? this.dueAt,
+      durationMins: durationMins ?? this.durationMins,
+      categoryId: categoryId ?? this.categoryId,
+      recurrenceId: recurrenceId ?? this.recurrenceId,
+      isRecurring: isRecurring ?? this.isRecurring,
+      completedAt: completedAt ?? this.completedAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      tags: tags ?? this.tags,
+      subtasks: subtasks ?? this.subtasks,
+      recurrence: recurrence ?? this.recurrence,
+    );
+  }
+
+  @override
+  String toString() => 'Task(id: $id, title: $title, status: $status)';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is Task && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
