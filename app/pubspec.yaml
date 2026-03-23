@@ -38,6 +38,7 @@ dependencies:
 
   # ── UI & Fonts ────────────────────────────────────────────────────────────
   google_fonts: ^6.2.0
+  flutter_svg: ^2.0.10+1
 
   # ── Utilities ─────────────────────────────────────────────────────────────
   uuid: ^4.4.0
@@ -60,3 +61,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/icons/google_logo.svg

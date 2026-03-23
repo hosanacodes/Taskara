@@ -1,5 +1,5 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
@@ -54,10 +54,10 @@ class GoogleButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SizedBox(
+            SvgPicture.asset(
+              'assets/icons/google_logo.svg',
               width: 18,
               height: 18,
-              child: CustomPaint(painter: _GoogleIconPainter()),
             ),
             const SizedBox(width: 10),
             Text(
@@ -75,36 +75,6 @@ class GoogleButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Paints the Google multicolour circle icon via canvas arcs.
-class _GoogleIconPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final r  = size.width / 2;
-
-    const colors = [
-      Color(0xFF4285F4), // blue   — top
-      Color(0xFFEA4335), // red    — right
-      Color(0xFFFBBC05), // yellow — bottom
-      Color(0xFF34A853), // green  — left
-    ];
-
-    for (int i = 0; i < 4; i++) {
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, cy), radius: r),
-        (i * 90 - 90) * math.pi / 180,
-        90 * math.pi / 180,
-        true,
-        Paint()..color = colors[i],
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GoogleIconPainter old) => false;
 }
 
 // ── OR divider ────────────────────────────────────────────────────────────────
