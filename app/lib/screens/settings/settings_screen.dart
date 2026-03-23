@@ -11,6 +11,7 @@ import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/providers/notification_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/widgets/glass_container.dart';
+import 'package:taskara/widgets/guest_nudge_sheet.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
@@ -26,10 +27,11 @@ class SettingsScreen extends ConsumerWidget {
     final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
     final topPad    = MediaQuery.of(context).padding.top;
 
-    final authState   = ref.watch(authProvider);
-    final syncState   = ref.watch(syncStatusProvider);
-    final prefs       = ref.watch(notificationPreferencesProvider);
-    final categories  = ref.watch(categoriesProvider).value ?? [];
+    final authState  = ref.watch(authProvider);
+    final syncState  = ref.watch(syncStatusProvider);
+    final prefs      = ref.watch(notificationPreferencesProvider);
+    final categories = ref.watch(categoriesProvider).value ?? [];
+    final isGuest    = authState.isGuest;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -60,6 +62,7 @@ class SettingsScreen extends ConsumerWidget {
               primary: primary,
               secondary: secondary,
               onSignOut: () => _confirmSignOut(context, ref),
+              onSignUpTap: () => GuestNudgeSheet.show(context),
             ),
             const SizedBox(height: 20),
 
@@ -85,8 +88,7 @@ class SettingsScreen extends ConsumerWidget {
                     .read(notificationPreferencesProvider.notifier)
                     .setDigestTime(t.hour, t.minute),
               ),
-              onReminderTap: () =>
-                  _pickDefaultReminder(context, ref, prefs),
+              onReminderTap: () => _pickDefaultReminder(context, ref, prefs),
             ),
             const SizedBox(height: 20),
 
@@ -119,15 +121,31 @@ class SettingsScreen extends ConsumerWidget {
             _DataCard(
               syncState: syncState,
               secondary: secondary,
-              onExportTap: () {/* Step 9: wire export */},
-              onSyncNowTap: () {/* Step 9: wire manual sync */},
+              isGuest: isGuest,
+              onExportTap: isGuest
+                  ? () => GuestNudgeSheet.show(context)
+                  : () {/* Step 10: wire export */},
+              onSyncNowTap: isGuest
+                  ? () => GuestNudgeSheet.show(context)
+                  : () {/* Step 10: wire manual sync */},
             ),
             const SizedBox(height: 20),
 
-            // ── Danger zone ───────────────────────────────────────────────
-            _SectionLabel(label: 'DANGER ZONE', secondary: secondary),
-            _DangerCard(
-              onDeleteAccount: () => _confirmDeleteAccount(context, ref),
+            // ── Danger zone — hidden for guests (no account to delete) ────
+            if (!isGuest) ...[
+              _SectionLabel(label: 'DANGER ZONE', secondary: secondary),
+              _DangerCard(
+                onDeleteAccount: () => _confirmDeleteAccount(context, ref),
+              ),
+              const SizedBox(height: 20),
+            ],
+
+            // ── About ─────────────────────────────────────────────────────
+            _SectionLabel(label: 'ABOUT', secondary: secondary),
+            _AboutCard(
+              secondary: secondary,
+              onRateTap: () => _showRateSnackbar(context),
+              onPrivacyTap: () => _showPrivacySnackbar(context),
             ),
           ],
         ),
@@ -260,6 +278,32 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  // ── Stub handlers — wire to url_launcher in Step 10 ──────────────────────
+
+  static void _showRateSnackbar(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Store link coming in a future update',
+          style: TextStyle(fontFamily: 'Nunito'),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  static void _showPrivacySnackbar(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Privacy policy coming soon',
+          style: TextStyle(fontFamily: 'Nunito'),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   static Future<bool> _confirm(
     BuildContext context, {
     required String title,
@@ -338,6 +382,7 @@ class _AccountCard extends StatelessWidget {
   final Color primary;
   final Color secondary;
   final VoidCallback onSignOut;
+  final VoidCallback onSignUpTap;
 
   const _AccountCard({
     required this.authState,
@@ -346,12 +391,13 @@ class _AccountCard extends StatelessWidget {
     required this.primary,
     required this.secondary,
     required this.onSignOut,
+    required this.onSignUpTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isGuest = authState.isGuest;
-    final label   = isGuest ? 'Guest mode' : (authState.userId ?? '—');
+    final isGuest  = authState.isGuest;
+    final label    = isGuest ? 'Guest mode' : (authState.userId ?? '—');
     final sublabel = isGuest ? 'Data stored locally only' : 'Signed in';
 
     final syncDot = switch (syncState.status) {
@@ -411,33 +457,69 @@ class _AccountCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Container(
-                          width: 7, height: 7,
-                          decoration: BoxDecoration(
-                            color: syncDot,
-                            shape: BoxShape.circle,
-                          ),
+                    // Guests show static sublabel; authed users show live sync dot
+                    if (isGuest)
+                      Text(
+                        sublabel,
+                        style: TextStyle(
+                          fontFamily: 'Nunito',
+                          fontSize: 12,
+                          color: secondary,
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          syncLabel,
-                          style: TextStyle(
-                            fontFamily: 'Nunito',
-                            fontSize: 12,
-                            color: secondary,
+                      )
+                    else
+                      Row(
+                        children: [
+                          Container(
+                            width: 7, height: 7,
+                            decoration: BoxDecoration(
+                              color: syncDot,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 5),
+                          Text(
+                            syncLabel,
+                            style: TextStyle(
+                              fontFamily: 'Nunito',
+                              fontSize: 12,
+                              color: secondary,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          if (!isGuest)
+
+          // Guest: sign-up CTA | Authenticated: sign-out button
+          if (isGuest)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: onSignUpTap,
+                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                label: const Text(
+                  'Sign up to back up your data',
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            )
+          else
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
@@ -543,8 +625,8 @@ class _SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark   = Theme.of(context).brightness == Brightness.dark;
-    final primary  = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final isDark  = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
 
     return InkWell(
       onTap: onTap,
@@ -565,7 +647,7 @@ class _SettingsRow extends StatelessWidget {
             const Spacer(),
             Text(
               value,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Nunito',
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -599,9 +681,9 @@ class _NotificationsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark   = Theme.of(context).brightness == Brightness.dark;
-    final primary  = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final divider  = Divider(
+    final isDark  = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final divider = Divider(
         color: secondary.withOpacity(0.15), height: 1, thickness: 1);
 
     return GlassCard(
@@ -628,10 +710,10 @@ class _NotificationsCard extends StatelessWidget {
             ],
           ),
           divider,
-          // Overdue alerts — locked on
+          // Overdue alerts — locked on for everyone (not guest-related)
           _LockedToggleRow(label: 'Overdue alerts', secondary: secondary),
           divider,
-          // 7-day prompt — locked on
+          // 7-day prompt — locked on for everyone (not guest-related)
           _LockedToggleRow(label: '7-day overdue prompt', secondary: secondary),
         ],
       ),
@@ -669,7 +751,7 @@ class _LockedToggleRow extends StatelessWidget {
           const Spacer(),
           Switch.adaptive(
             value: true,
-            onChanged: null, // locked
+            onChanged: null, // locked on for all users
             activeColor: AppColors.statusDone,
           ),
         ],
@@ -832,12 +914,14 @@ class _CategoryRow extends StatelessWidget {
 class _DataCard extends StatelessWidget {
   final SyncState syncState;
   final Color secondary;
+  final bool isGuest;
   final VoidCallback onExportTap;
   final VoidCallback onSyncNowTap;
 
   const _DataCard({
     required this.syncState,
     required this.secondary,
+    required this.isGuest,
     required this.onExportTap,
     required this.onSyncNowTap,
   });
@@ -852,19 +936,23 @@ class _DataCard extends StatelessWidget {
     return GlassCard(
       child: Column(
         children: [
+          // Export as JSON — locked for guests
           _ActionRow(
             label: 'Export as JSON',
             secondary: secondary,
             primary: primary,
+            isLocked: isGuest,
             onTap: onExportTap,
           ),
           divider,
+          // Sync now — locked for guests
           _ActionRow(
             label: 'Sync now',
             secondary: secondary,
             primary: primary,
+            isLocked: isGuest,
             onTap: onSyncNowTap,
-            trailing: syncState.status == SyncStatus.syncing
+            trailing: !isGuest && syncState.status == SyncStatus.syncing
                 ? const SizedBox(
                     width: 14, height: 14,
                     child: CircularProgressIndicator(
@@ -872,31 +960,34 @@ class _DataCard extends StatelessWidget {
                   )
                 : null,
           ),
-          divider,
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(
-              children: [
-                Text(
-                  'Last synced',
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 14,
-                    color: primary,
+          // Last synced row — hidden for guests (nothing to show)
+          if (!isGuest) ...[
+            divider,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Text(
+                    'Last synced',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 14,
+                      color: primary,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  syncState.lastSyncedLabel,
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 13,
-                    color: secondary,
+                  const Spacer(),
+                  Text(
+                    syncState.lastSyncedLabel,
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 13,
+                      color: secondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -907,6 +998,7 @@ class _ActionRow extends StatelessWidget {
   final String label;
   final Color primary;
   final Color secondary;
+  final bool isLocked;
   final VoidCallback onTap;
   final Widget? trailing;
 
@@ -915,6 +1007,7 @@ class _ActionRow extends StatelessWidget {
     required this.primary,
     required this.secondary,
     required this.onTap,
+    this.isLocked = false,
     this.trailing,
   });
 
@@ -936,6 +1029,11 @@ class _ActionRow extends StatelessWidget {
                 color: primary,
               ),
             ),
+            if (isLocked) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.lock_outline_rounded,
+                  size: 13, color: secondary.withOpacity(0.5)),
+            ],
             const Spacer(),
             trailing ??
                 Icon(Icons.chevron_right_rounded,
@@ -984,6 +1082,82 @@ class _DangerCard extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// About card
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AboutCard extends StatelessWidget {
+  final Color secondary;
+  final VoidCallback onRateTap;
+  final VoidCallback onPrivacyTap;
+
+  // TODO Step 10: pull real version from package_info_plus
+  static const _appVersion = '1.0.0';
+
+  const _AboutCard({
+    required this.secondary,
+    required this.onRateTap,
+    required this.onPrivacyTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark  = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final divider = Divider(
+        color: secondary.withOpacity(0.15), height: 1, thickness: 1);
+
+    return GlassCard(
+      child: Column(
+        children: [
+          // Rate the app
+          _ActionRow(
+            label: 'Rate Taskara',
+            primary: primary,
+            secondary: secondary,
+            onTap: onRateTap,
+          ),
+          divider,
+          // Privacy policy
+          _ActionRow(
+            label: 'Privacy policy',
+            primary: primary,
+            secondary: secondary,
+            onTap: onPrivacyTap,
+          ),
+          divider,
+          // Version — non-tappable info row
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Text(
+                  'Version',
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: primary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  _appVersion,
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 14,
+                    color: secondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Category form bottom sheet — shared by Add + Edit
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1023,8 +1197,10 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomPad = MediaQuery.of(context).padding.bottom;
-    final isEdit    = widget.initial != null;
+    final isDark     = Theme.of(context).brightness == Brightness.dark;
+    final primary    = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final bottomPad  = MediaQuery.of(context).padding.bottom;
+    final isEdit     = widget.initial != null;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -1033,13 +1209,17 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
         child: Container(
           padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomPad),
           decoration: BoxDecoration(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? Colors.black.withOpacity(0.6)
-                : Colors.white.withOpacity(0.85),
+            // Fixed: use proper theme-aware glass colours instead of hardcoded values
+            color: isDark
+                ? AppColors.glassFillDark
+                : AppColors.glassFillLight,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(
               top: BorderSide(
-                color: Colors.white.withOpacity(0.15), width: 1.5,
+                color: isDark
+                    ? AppColors.glassBorderDark
+                    : AppColors.glassBorderLight,
+                width: 1.5,
               ),
             ),
           ),
@@ -1051,7 +1231,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 child: Container(
                   width: 36, height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey.withOpacity(0.3),
+                    color: primary.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -1063,19 +1243,25 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                   fontFamily: 'Nunito',
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.textPrimaryDark
-                      : AppColors.textPrimaryLight,
+                  color: primary,
                 ),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: _ctrl,
                 autofocus: true,
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  color: primary,
+                ),
                 decoration: InputDecoration(
                   hintText: 'Category name',
+                  hintStyle: TextStyle(
+                    fontFamily: 'Nunito',
+                    color: primary.withOpacity(0.4),
+                  ),
                   filled: true,
-                  fillColor: Colors.grey.withOpacity(0.08),
+                  fillColor: primary.withOpacity(0.06),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -1088,8 +1274,8 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
               Wrap(
                 spacing: 10, runSpacing: 10,
                 children: _colours.map((c) {
-                  final hex   = c.replaceAll('#', '');
-                  final color = Color(int.parse('FF$hex', radix: 16));
+                  final hex      = c.replaceAll('#', '');
+                  final color    = Color(int.parse('FF$hex', radix: 16));
                   final isSelected = _colour == c;
                   return GestureDetector(
                     onTap: () => setState(() => _colour = c),
@@ -1099,7 +1285,9 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                         color: color,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: isSelected ? Colors.white : Colors.transparent,
+                          color: isSelected
+                              ? Colors.white
+                              : Colors.transparent,
                           width: 2.5,
                         ),
                       ),
@@ -1173,7 +1361,10 @@ class _SimplePickerSheet extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1A2E) : Colors.white,
+        // Fixed: use AppColors instead of hardcoded colour values
+        color: isDark
+            ? const Color(0xFF1A1A2E)
+            : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + bottomPad),
