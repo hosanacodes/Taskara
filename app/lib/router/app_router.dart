@@ -77,10 +77,10 @@ class _RouterNotifier extends ChangeNotifier {
     final authState = _ref.read(authStateProvider);
     final location  = state.matchedLocation;
 
-    final isLoading       = authState.status == AuthStatus.loading;
-    final isAuthenticated = authState.status == AuthStatus.authenticated
-                         || authState.status == AuthStatus.guest;
-    final isOnPublicRoute = AppRoutes.publicRoutes.any(
+    final isLoading          = authState.status == AuthStatus.loading;
+    final isFullyAuthed      = authState.status == AuthStatus.authenticated;
+    final isGuestOrAuthed    = isFullyAuthed || authState.status == AuthStatus.guest;
+    final isOnPublicRoute    = AppRoutes.publicRoutes.any(
       (r) => location.startsWith(r),
     );
 
@@ -89,15 +89,15 @@ class _RouterNotifier extends ChangeNotifier {
       return AppRoutes.splash;
     }
 
-    // 2. Authenticated user trying to access a public screen (login/register)
-    //    → push straight to dashboard. Splash handles its own navigation so
-    //    we skip it here to avoid a redirect loop.
-    if (isAuthenticated && isOnPublicRoute && location != AppRoutes.splash) {
+    // 2. Fully authenticated users have no reason to be on login/register
+    //    → push to dashboard. Guests are allowed through so they can sign up.
+    //    Splash handles its own navigation so we skip it to avoid a redirect loop.
+    if (isFullyAuthed && isOnPublicRoute && location != AppRoutes.splash) {
       return AppRoutes.dashboard;
     }
 
     // 3. Unauthenticated user on a protected route → send to login
-    if (!isAuthenticated && !isLoading && !isOnPublicRoute) {
+    if (!isGuestOrAuthed && !isLoading && !isOnPublicRoute) {
       return AppRoutes.login;
     }
 
