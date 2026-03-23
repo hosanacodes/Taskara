@@ -1,0 +1,382 @@
+import 'dart:async';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest.dart' as tz_data;
+
+import '../models/task.dart';
+import 'sync_service.dart'; // sharedPrefsProvider lives there
+
+// ── Notification ID ranges ────────────────────────────────────────────────────
+//   0              — morning digest (daily repeating)
+//   1              — rollover alarm
+//   1_000_000+     — task reminders   (derived from task UUID)
+//   2_000_000+     — overdue alerts
+//   3_000_000+     — 7-day prompts
+
+abstract class _NotifIds {
+  static const morningDigest = 0;
+  static const rollover      = 1;
+
+  static int forReminder(String taskId) => 1000000 + _hash(taskId);
+  static int forOverdue(String taskId)  => 2000000 + _hash(taskId);
+  static int forSevenDay(String taskId) => 3000000 + _hash(taskId);
+
+  static int _hash(String id) {
+    final clean = id.replaceAll('-', '');
+    final hex   = clean.length >= 8 ? clean.substring(clean.length - 8) : clean;
+    return int.parse(hex, radix: 16) & 0x0FFFFFFF;
+  }
+}
+
+// ── Android notification channels ─────────────────────────────────────────────
+
+abstract class _Channels {
+  static const AndroidNotificationChannel reminders = AndroidNotificationChannel(
+    'taskara_reminders', 'Task Reminders',
+    description: 'Reminders before a task starts',
+    importance:  Importance.high,
+    enableVibration: true,
+  );
+  static const AndroidNotificationChannel digest = AndroidNotificationChannel(
+    'taskara_digest', 'Morning Digest',
+    description: 'Daily summary of today\'s tasks',
+    importance:  Importance.defaultImportance,
+  );
+  static const AndroidNotificationChannel overdue = AndroidNotificationChannel(
+    'taskara_overdue', 'Overdue Alerts',
+    description: 'Alerts for overdue tasks',
+    importance:  Importance.high,
+    enableVibration: true,
+  );
+  static const AndroidNotificationChannel rollover = AndroidNotificationChannel(
+    'taskara_rollover', 'Daily Rollover',
+    description: 'Wake-up time rollover summary',
+    importance:  Importance.defaultImportance,
+  );
+}
+
+// ── NotificationService ───────────────────────────────────────────────────────
+
+class NotificationService {
+  NotificationService({required SharedPreferences prefs}) : _prefs = prefs;
+
+  final SharedPreferences _prefs;
+  final _plugin = FlutterLocalNotificationsPlugin();
+  bool  _initialised = false;
+
+  static const _digestHourKey    = 'digest_hour';
+  static const _digestMinuteKey  = 'digest_minute';
+  static const _digestEnabledKey = 'digest_enabled';
+  static const _defaultDigestHour   = 7;
+  static const _defaultDigestMinute = 0;
+
+  // ── Initialisation ────────────────────────────────────────────────────────
+
+  Future<void> initialise() async {
+    if (_initialised) return;
+    tz_data.initializeTimeZones();
+
+    await _plugin.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS:     DarwinInitializationSettings(
+          requestAlertPermission: true,
+          requestBadgePermission: true,
+          requestSoundPermission: true,
+        ),
+      ),
+      onDidReceiveNotificationResponse:           _onTap,
+      onDidReceiveBackgroundNotificationResponse: _onBackgroundTap,
+    );
+
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) {
+      await android.createNotificationChannel(_Channels.reminders);
+      await android.createNotificationChannel(_Channels.digest);
+      await android.createNotificationChannel(_Channels.overdue);
+      await android.createNotificationChannel(_Channels.rollover);
+      await android.requestExactAlarmsPermission();
+    }
+
+    _initialised = true;
+  }
+
+  Future<bool> requestPermission() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) {
+      return await android.requestNotificationsPermission() ?? false;
+    }
+    return true;
+  }
+
+  // ── Task Reminders ────────────────────────────────────────────────────────
+
+  /// Schedule reminders for a task based on its startAt time.
+  /// [reminderOffsets] — how far before startAt to fire (default: 1 hour).
+  Future<void> scheduleTaskReminders(
+    Task task, {
+    List<Duration> reminderOffsets = const [Duration(hours: 1)],
+  }) async {
+    if (task.startAt == null) return;
+    await cancelTaskReminders(task.id);
+
+    for (final offset in reminderOffsets) {
+      final triggerAt = task.startAt!.subtract(offset);
+      if (!triggerAt.isAfter(DateTime.now())) continue;
+
+      await _scheduleExact(
+        id:      _NotifIds.forReminder(task.id),
+        title:   task.title,
+        body:    _offsetLabel(offset),
+        at:      triggerAt,
+        channel: _Channels.reminders,
+        payload: 'task:${task.id}',
+      );
+    }
+  }
+
+  Future<void> cancelTaskReminders(String taskId) async {
+    await _plugin.cancel(_NotifIds.forReminder(taskId));
+  }
+
+  // ── Overdue alerts ────────────────────────────────────────────────────────
+
+  Future<void> scheduleOverdueAlert(Task task) async {
+    if (task.dueAt == null) return;
+    if (task.dueAt!.isBefore(DateTime.now())) {
+      await showOverdueNotification(taskId: task.id, taskTitle: task.title);
+      return;
+    }
+    await _scheduleExact(
+      id:      _NotifIds.forOverdue(task.id),
+      title:   'Task overdue',
+      body:    task.title,
+      at:      task.dueAt!,
+      channel: _Channels.overdue,
+      payload: 'overdue:${task.id}',
+    );
+  }
+
+  Future<void> cancelOverdueAlert(String taskId) async {
+    await _plugin.cancel(_NotifIds.forOverdue(taskId));
+  }
+
+  Future<void> showOverdueNotification({
+    required String taskId,
+    required String taskTitle,
+  }) async {
+    await _show(
+      id: _NotifIds.forOverdue(taskId),
+      title: 'Task overdue',
+      body: taskTitle,
+      channel: _Channels.overdue,
+      payload: 'overdue:$taskId',
+    );
+  }
+
+  // ── 7-day overdue prompt ──────────────────────────────────────────────────
+
+  Future<void> showSevenDayOverdueNotification({
+    required String taskId,
+    required String taskTitle,
+  }) async {
+    await _show(
+      id:      _NotifIds.forSevenDay(taskId),
+      title:   'Still waiting on this one',
+      body:    '"$taskTitle" has been overdue for 7 days — tap to action it.',
+      channel: _Channels.overdue,
+      payload: 'seven_day:$taskId',
+    );
+  }
+
+  // ── Morning Digest ────────────────────────────────────────────────────────
+
+  Future<void> scheduleMorningDigest({int? hour, int? minute}) async {
+    final h = hour   ?? _prefs.getInt(_digestHourKey)   ?? _defaultDigestHour;
+    final m = minute ?? _prefs.getInt(_digestMinuteKey) ?? _defaultDigestMinute;
+
+    if (hour   != null) await _prefs.setInt(_digestHourKey,   h);
+    if (minute != null) await _prefs.setInt(_digestMinuteKey, m);
+
+    await _plugin.cancel(_NotifIds.morningDigest);
+    if (!(_prefs.getBool(_digestEnabledKey) ?? true)) return;
+
+    final now = DateTime.now();
+    var trigger = DateTime(now.year, now.month, now.day, h, m);
+    if (!trigger.isAfter(now)) trigger = trigger.add(const Duration(days: 1));
+
+    await _scheduleDailyRepeating(
+      id:      _NotifIds.morningDigest,
+      title:   'Good morning ☀️',
+      body:    'Here\'s what\'s on for today',
+      at:      trigger,
+      channel: _Channels.digest,
+      payload: 'digest',
+    );
+  }
+
+  Future<void> setDigestEnabled(bool enabled) async {
+    await _prefs.setBool(_digestEnabledKey, enabled);
+    if (enabled) {
+      await scheduleMorningDigest();
+    } else {
+      await _plugin.cancel(_NotifIds.morningDigest);
+    }
+  }
+
+  // ── Rollover alarm ────────────────────────────────────────────────────────
+
+  /// Schedule the one-shot rollover alarm for a specific DateTime.
+  /// Called by RolloverService after each rollover completes.
+  Future<void> scheduleRolloverAlarm({required DateTime triggerAt}) async {
+    await _plugin.cancel(_NotifIds.rollover);
+    await _scheduleExact(
+      id:      _NotifIds.rollover,
+      title:   'Good morning',
+      body:    'Checking on your tasks for today…',
+      at:      triggerAt,
+      channel: _Channels.rollover,
+      payload: 'rollover',
+    );
+  }
+
+  /// Show the rollover result (called by RolloverService after it runs).
+  Future<void> showRolloverNotification({required int overdueCount}) async {
+    await _show(
+      id:    _NotifIds.rollover,
+      title: 'Daily rollover',
+      body:  overdueCount == 1
+          ? '1 task has rolled over to today'
+          : '$overdueCount tasks have rolled over to today',
+      channel: _Channels.rollover,
+      payload: 'rollover',
+    );
+  }
+
+  // ── Cancel helpers ────────────────────────────────────────────────────────
+
+  Future<void> cancelAllForTask(String taskId) async {
+    await cancelTaskReminders(taskId);
+    await cancelOverdueAlert(taskId);
+    await _plugin.cancel(_NotifIds.forSevenDay(taskId));
+  }
+
+  Future<void> cancelAll() async {
+    await _plugin.cancelAll();
+  }
+
+  // ── Platform wrappers ─────────────────────────────────────────────────────
+
+  Future<void> _show({
+    required int id,
+    required String title,
+    required String body,
+    required AndroidNotificationChannel channel,
+    String? payload,
+  }) async {
+    await _plugin.show(
+      id, title, body,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          channel.id, channel.name,
+          channelDescription: channel.description,
+          importance:         channel.importance,
+          enableVibration:    channel.enableVibration,
+          icon:               '@mipmap/ic_launcher',
+        ),
+      ),
+      payload: payload,
+    );
+  }
+
+  Future<void> _scheduleExact({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime at,
+    required AndroidNotificationChannel channel,
+    String? payload,
+  }) async {
+    final tzAt = tz.TZDateTime.from(at, tz.local);
+    await _plugin.zonedSchedule(
+      id, title, body, tzAt,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          channel.id, channel.name,
+          channelDescription: channel.description,
+          importance:         channel.importance,
+          enableVibration:    channel.enableVibration,
+          icon:               '@mipmap/ic_launcher',
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: payload,
+    );
+  }
+
+  Future<void> _scheduleDailyRepeating({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime at,
+    required AndroidNotificationChannel channel,
+    String? payload,
+  }) async {
+    final tzAt = tz.TZDateTime.from(at, tz.local);
+    await _plugin.zonedSchedule(
+      id, title, body, tzAt,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          channel.id, channel.name,
+          channelDescription: channel.description,
+          importance:         channel.importance,
+          icon:               '@mipmap/ic_launcher',
+        ),
+      ),
+      matchDateTimeComponents: DateTimeComponents.time, // repeats daily at same time
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: payload,
+    );
+  }
+
+  // ── Notification tap stream ───────────────────────────────────────────────
+  //
+  // The router can listen to this to deep-link into the right screen.
+  // Payload format:
+  //   'task:<taskId>'      → open Task Detail
+  //   'overdue:<taskId>'   → open Task Detail
+  //   'seven_day:<taskId>' → open Task Detail
+  //   'digest'             → open Dashboard
+  //   'rollover'           → open Dashboard
+
+  static final _tapController = StreamController<String>.broadcast();
+  static Stream<String> get onTap => _tapController.stream;
+
+  static void _onTap(NotificationResponse r) {
+    _tapController.add(r.payload ?? '');
+  }
+
+  @pragma('vm:entry-point')
+  static void _onBackgroundTap(NotificationResponse r) {
+    _tapController.add(r.payload ?? '');
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  String _offsetLabel(Duration offset) {
+    if (offset.inMinutes < 60) return 'Starting in ${offset.inMinutes} minutes';
+    if (offset.inHours == 1)   return 'Starting in 1 hour';
+    if (offset.inHours < 24)   return 'Starting in ${offset.inHours} hours';
+    return 'Starting tomorrow';
+  }
+}
+
+// ── Provider ──────────────────────────────────────────────────────────────────
+
+final notificationServiceProvider = Provider<NotificationService>((ref) {
+  return NotificationService(prefs: ref.read(sharedPrefsProvider));
+});
