@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../providers/auth_providers.dart';
 import '../router/app_router.dart';
+import '../widgets/auth_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -25,7 +26,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _obscurePassword = true;
   bool _isLoading       = false;
 
-  // Entrance animation
   late final AnimationController _entryController;
   late final Animation<double>   _entryFade;
   late final Animation<Offset>   _entrySlide;
@@ -101,10 +101,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: AppTheme.bodyMedium.copyWith(color: Colors.white)),
+        content: Text(
+          message,
+          style: AppTheme.bodyMedium.copyWith(color: Colors.white),
+        ),
         backgroundColor: AppColors.statusOverdue,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusMD)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
+        ),
         margin: const EdgeInsets.all(AppSpacing.spaceMD),
       ),
     );
@@ -121,10 +126,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          // Background orbs
-          _buildOrbs(isDark),
+          // Shared background orbs from auth_widgets.dart
+          const AuthBackgroundOrbs(),
 
-          // Scrollable content
           SafeArea(
             child: FadeTransition(
               opacity: _entryFade,
@@ -137,15 +141,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   child: Column(
                     children: [
                       const SizedBox(height: AppSpacing.spaceXL),
-
-                      // Logo + wordmark
                       _buildLogoSection(isDark),
-
                       const SizedBox(height: AppSpacing.spaceLG),
-
-                      // Glass card
                       _buildCard(isDark),
-
                       const SizedBox(height: AppSpacing.spaceXXL),
                     ],
                   ),
@@ -154,8 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
 
-          // Full-screen loading overlay
-          if (_isLoading) _buildLoadingOverlay(),
+          if (_isLoading) const AuthLoadingOverlay(),
         ],
       ),
     );
@@ -167,7 +164,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Logomark
         SizedBox(
           width: 36,
           height: 36,
@@ -238,22 +234,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
 
-                // Google button
-                _GoogleButton(onTap: _isLoading ? null : _signInWithGoogle),
+                // ── Google OAuth — primary action ─────────────────────────
+                GoogleButton(
+                  onTap: _isLoading ? null : _signInWithGoogle,
+                ),
 
                 const SizedBox(height: AppSpacing.spaceMD),
 
-                // OR divider
-                _OrDivider(isDark: isDark),
+                const OrDivider(),
 
                 const SizedBox(height: AppSpacing.spaceMD),
 
-                // Email field
-                _GlassInput(
+                // ── Email ─────────────────────────────────────────────────
+                GlassInput(
                   controller: _emailController,
                   hint: 'Email address',
                   keyboardType: TextInputType.emailAddress,
-                  isDark: isDark,
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return 'Email is required';
                     if (!v.contains('@')) return 'Enter a valid email';
@@ -263,19 +259,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
                 const SizedBox(height: AppSpacing.spaceSM),
 
-                // Password field
-                _GlassInput(
+                // ── Password ──────────────────────────────────────────────
+                GlassInput(
                   controller: _passwordController,
                   hint: 'Password',
                   obscure: _obscurePassword,
-                  isDark: isDark,
                   suffixIcon: IconButton(
                     icon: Icon(
-                      _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                       size: 18,
-                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
                     ),
-                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
                   ),
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Password is required';
@@ -283,7 +283,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   },
                 ),
 
-                // Forgot password
+                // ── Forgot password ───────────────────────────────────────
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
@@ -309,15 +309,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
                 const SizedBox(height: AppSpacing.spaceSM),
 
-                // Sign in button
-                _PrimaryButton(
+                // ── Sign in CTA ───────────────────────────────────────────
+                PrimaryButton(
                   label: 'Sign in',
                   onPressed: _isLoading ? null : _signInWithEmail,
                 ),
 
                 const SizedBox(height: AppSpacing.spaceMD),
 
-                // Guest mode
+                // ── Guest mode ────────────────────────────────────────────
                 Center(
                   child: TextButton(
                     onPressed: _continueAsGuest,
@@ -332,7 +332,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     child: Text(
                       'Continue as Guest',
                       style: AppTheme.bodyMedium.copyWith(
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -341,14 +343,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
                 const SizedBox(height: AppSpacing.spaceXS),
 
-                // Sign up link
+                // ── Sign up link ──────────────────────────────────────────
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
                       "Don't have an account? ",
                       style: AppTheme.bodyMedium.copyWith(
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
                         fontSize: 12,
                       ),
                     ),
@@ -367,300 +371,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── Orbs ──────────────────────────────────────────────────────────────────
-
-  Widget _buildOrbs(bool isDark) {
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          Positioned(
-            top: -80, right: -80,
-            child: Container(
-              width: 260, height: 260,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.accent.withOpacity(isDark ? 0.18 : 0.1),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 80, left: -60,
-            child: Container(
-              width: 200, height: 200,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.statusOngoing.withOpacity(isDark ? 0.12 : 0.07),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Loading overlay ───────────────────────────────────────────────────────
-
-  Widget _buildLoadingOverlay() {
-    return Positioned.fill(
-      child: ColoredBox(
-        color: Colors.black.withOpacity(0.15),
-        child: const Center(
-          child: CircularProgressIndicator(
-            color: AppColors.accent,
-            strokeWidth: 2.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Shared sub-widgets ────────────────────────────────────────────────────────
-
-/// Google sign-in button
-class _GoogleButton extends StatelessWidget {
-  final VoidCallback? onTap;
-  const _GoogleButton({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 48,
-        decoration: BoxDecoration(
-          color: isDark
-              ? Colors.white.withOpacity(0.1)
-              : Colors.white.withOpacity(0.92),
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withOpacity(0.15)
-                : Colors.white,
-            width: 1.5,
-          ),
-          boxShadow: isDark
-              ? null
-              : [BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                )],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Google G — painted via CustomPainter for pixel accuracy
-            SizedBox(
-              width: 18, height: 18,
-              child: CustomPaint(painter: _GoogleIconPainter()),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'Continue with Google',
-              style: AppTheme.bodyMedium.copyWith(
-                color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Paints the Google multicolour circle icon
-class _GoogleIconPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final r  = size.width / 2;
-
-    final colors = [
-      const Color(0xFF4285F4), // blue
-      const Color(0xFFEA4335), // red
-      const Color(0xFFFBBC05), // yellow
-      const Color(0xFF34A853), // green
-    ];
-
-    for (int i = 0; i < 4; i++) {
-      final paint = Paint()..color = colors[i];
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, cy), radius: r),
-        (i * 90 - 90) * 3.14159 / 180,
-        90 * 3.14159 / 180,
-        true,
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GoogleIconPainter old) => false;
-}
-
-/// OR divider
-class _OrDivider extends StatelessWidget {
-  final bool isDark;
-  const _OrDivider({required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    final dividerColor = isDark
-        ? Colors.white.withOpacity(0.1)
-        : Colors.black.withOpacity(0.1);
-
-    return Row(
-      children: [
-        Expanded(child: Divider(color: dividerColor, thickness: 1)),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.spaceSM),
-          child: Text(
-            'OR',
-            style: AppTheme.labelSmall.copyWith(
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              fontSize: 10,
-              letterSpacing: 1.5,
-            ),
-          ),
-        ),
-        Expanded(child: Divider(color: dividerColor, thickness: 1)),
-      ],
-    );
-  }
-}
-
-/// Glass-styled text input
-class _GlassInput extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final bool obscure;
-  final TextInputType keyboardType;
-  final Widget? suffixIcon;
-  final bool isDark;
-  final String? Function(String?)? validator;
-
-  const _GlassInput({
-    required this.controller,
-    required this.hint,
-    required this.isDark,
-    this.obscure = false,
-    this.keyboardType = TextInputType.text,
-    this.suffixIcon,
-    this.validator,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      obscureText: obscure,
-      keyboardType: keyboardType,
-      validator: validator,
-      style: AppTheme.bodyMedium.copyWith(
-        color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-      ),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: AppTheme.bodyMedium.copyWith(
-          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-          fontSize: 13,
-        ),
-        suffixIcon: suffixIcon,
-        filled: true,
-        fillColor: isDark
-            ? Colors.white.withOpacity(0.06)
-            : Colors.white.withOpacity(0.72),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.spaceMD,
-          vertical: AppSpacing.spaceSM + 4,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          borderSide: BorderSide(
-            color: isDark
-                ? Colors.white.withOpacity(0.1)
-                : Colors.white.withOpacity(0.95),
-            width: 1.5,
-          ),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          borderSide: BorderSide(
-            color: isDark
-                ? Colors.white.withOpacity(0.1)
-                : Colors.white.withOpacity(0.95),
-            width: 1.5,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          borderSide: const BorderSide(
-            color: AppColors.accent,
-            width: 1.5,
-          ),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          borderSide: const BorderSide(
-            color: AppColors.statusOverdue,
-            width: 1.5,
-          ),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          borderSide: const BorderSide(
-            color: AppColors.statusOverdue,
-            width: 1.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Purple CTA button
-class _PrimaryButton extends StatelessWidget {
-  final String label;
-  final VoidCallback? onPressed;
-
-  const _PrimaryButton({required this.label, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.accent,
-          disabledBackgroundColor: AppColors.accent.withOpacity(0.5),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-          ),
-        ).copyWith(
-          overlayColor: WidgetStateProperty.all(Colors.white.withOpacity(0.1)),
-        ),
-        child: Text(
-          label,
-          style: AppTheme.bodyLarge.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 14,
           ),
         ),
       ),
