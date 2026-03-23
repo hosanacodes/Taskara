@@ -2,19 +2,20 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
-import 'package:taskara/screens/dashboard/dashboard_screen.dart';
-import 'package:taskara/screens/calendar/day_view_screen.dart';
-import 'package:taskara/screens/calendar/week_view_screen.dart';
-import 'package:taskara/screens/calendar/month_view_screen.dart';
-import 'package:taskara/screens/task/task_detail_screen.dart';
-import 'package:taskara/screens/task/task_form_screen.dart';
-import 'package:taskara/screens/search/search_screen.dart';
-import 'package:taskara/screens/settings/settings_screen.dart';
+import '../providers/auth_providers.dart';
+import '../screens/auth/splash_screen.dart';
+import '../screens/auth/login_screen.dart';
+import '../screens/auth/register_screen.dart';
 
 // ── Route paths ───────────────────────────────────────────────────────────────
 
 abstract class AppRoutes {
+  // Auth screens — outside the shell, no bottom nav
+  static const String splash         = '/splash';
+  static const String login          = '/login';
+  static const String register       = '/register';
+  static const String forgotPassword = '/forgot-password';
+
   // Bottom nav tabs
   static const String dashboard  = '/';
   static const String calendar   = '/calendar';
@@ -32,17 +33,119 @@ abstract class AppRoutes {
   static const String taskEdit   = '/task/:id/edit';
 
   // Helpers to build concrete paths
-  static String taskDetailPath(String id)  => '/task/$id';
-  static String taskEditPath(String id)    => '/task/$id/edit';
+  static String taskDetailPath(String id) => '/task/$id';
+  static String taskEditPath(String id)   => '/task/$id/edit';
+
+  // Routes that don't require authentication
+  static const List<String> publicRoutes = [
+    splash,
+    login,
+    register,
+    forgotPassword,
+  ];
+}
+
+// ── Router notifier — bridges Riverpod auth state → GoRouter refresh ─────────
+//
+// Extends ChangeNotifier so GoRouter's refreshListenable can trigger a
+// redirect re-evaluation whenever auth state changes.
+
+class _RouterNotifier extends ChangeNotifier {
+  final Ref _ref;
+
+  _RouterNotifier(this._ref) {
+    // Re-run redirect every time auth state changes
+    _ref.listen<AuthState>(authStateProvider, (_, __) {
+      notifyListeners();
+    });
+  }
+
+  /// Called by GoRouter on every navigation attempt and on every notifyListeners().
+  String? redirect(BuildContext context, GoRouterState state) {
+    final authState = _ref.read(authStateProvider);
+    final location  = state.matchedLocation;
+
+    final isLoading        = authState.status == AuthStatus.loading;
+    final isAuthenticated  = authState.status == AuthStatus.authenticated
+                          || authState.status == AuthStatus.guest;
+    final isOnPublicRoute  = AppRoutes.publicRoutes.any(
+      (r) => location.startsWith(r),
+    );
+
+    // 1. Auth still resolving — hold on splash unless already there
+    if (isLoading && location != AppRoutes.splash) {
+      return AppRoutes.splash;
+    }
+
+    // 2. Authenticated user trying to access a public screen (login/register)
+    //    → push straight to dashboard. Splash handles its own navigation so
+    //    we skip it here to avoid a redirect loop.
+    if (isAuthenticated && isOnPublicRoute && location != AppRoutes.splash) {
+      return AppRoutes.dashboard;
+    }
+
+    // 3. Unauthenticated user on a protected route → send to login
+    if (!isAuthenticated && !isLoading && !isOnPublicRoute) {
+      return AppRoutes.login;
+    }
+
+    // No redirect needed
+    return null;
+  }
 }
 
 // ── Router provider ───────────────────────────────────────────────────────────
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final notifier = _RouterNotifier(ref);
+
   return GoRouter(
-    initialLocation: AppRoutes.dashboard,
+    // Start on splash — it resolves auth and navigates from there
+    initialLocation: AppRoutes.splash,
     debugLogDiagnostics: true,
+
+    // Refresh router whenever auth state changes
+    refreshListenable: notifier,
+
+    // Auth guard
+    redirect: notifier.redirect,
+
     routes: [
+
+      // ── Auth screens — no shell, no bottom nav ────────────────────────────
+
+      GoRoute(
+        path: AppRoutes.splash,
+        pageBuilder: (context, state) => _fadeTransition(
+          state,
+          const SplashScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.login,
+        pageBuilder: (context, state) => _fadeTransition(
+          state,
+          const LoginScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.register,
+        pageBuilder: (context, state) => _slideUpModal(
+          state,
+          const RegisterScreen(),
+        ),
+      ),
+
+      // Forgot password placeholder — implement in Step 10
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        pageBuilder: (context, state) => _slideUpModal(
+          state,
+          const PlaceholderScreen(label: 'Forgot Password'),
+        ),
+      ),
 
       // ── Outer shell — bottom nav persists across all 4 tabs ───────────────
       ShellRoute(
@@ -54,7 +157,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.dashboard,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const DashboardScreen(),
+              const PlaceholderScreen(label: 'Dashboard'),
             ),
           ),
 
@@ -66,21 +169,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: AppRoutes.calendarDay,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const DayViewScreen(),
+                  const PlaceholderScreen(label: 'Day View'),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarWeek,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const WeekViewScreen(),
+                  const PlaceholderScreen(label: 'Week View'),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarMonth,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const MonthViewScreen(),
+                  const PlaceholderScreen(label: 'Month View'),
                 ),
               ),
             ],
@@ -97,7 +200,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.search,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const SearchScreen(),
+              const PlaceholderScreen(label: 'Search'),
             ),
           ),
 
@@ -106,41 +209,41 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const SettingsScreen(),
+              const PlaceholderScreen(label: 'Settings'),
             ),
           ),
         ],
       ),
 
-      // ── New Task — modal slide-up, outside shell ──────────────────────────
+      // ── Task screens — modal slide-up, outside shell ──────────────────────
+
+      // /task/new must come BEFORE /task/:id to prevent "new" matching as an id
       GoRoute(
         path: AppRoutes.taskNew,
         pageBuilder: (context, state) => _slideUpModal(
           state,
-          const TaskFormScreen(),
+          const PlaceholderScreen(label: 'Add Task'),
         ),
       ),
 
-      // ── Task Detail — modal slide-up, outside shell ───────────────────────
       GoRoute(
         path: AppRoutes.taskDetail,
         pageBuilder: (context, state) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            TaskDetailScreen(taskId: taskId),
+            PlaceholderScreen(label: 'Task Detail — $taskId'),
           );
         },
       ),
 
-      // ── Edit Task — modal slide-up, outside shell ─────────────────────────
       GoRoute(
         path: AppRoutes.taskEdit,
         pageBuilder: (context, state) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            TaskFormScreen(taskId: taskId),
+            PlaceholderScreen(label: 'Edit Task — $taskId'),
           );
         },
       ),
@@ -150,7 +253,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
 // ── Page transition helpers ───────────────────────────────────────────────────
 
-/// Fade — used for bottom nav tab switching.
+/// Fade — used for bottom nav tab switching and auth screen transitions.
 CustomTransitionPage<void> _fadeTransition(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -183,7 +286,7 @@ CustomTransitionPage<void> _horizontalSlide(GoRouterState state, Widget child) {
   );
 }
 
-/// Slide up from bottom — used for task detail and task form modals.
+/// Slide up from bottom — used for task modals and register/forgot-password.
 CustomTransitionPage<void> _slideUpModal(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -216,7 +319,6 @@ class MainShell extends ConsumerWidget {
     return 0;
   }
 
-  /// FAB is visible on Dashboard (index 0) and Calendar (index 1) only.
   bool _showFab(int index) => index == 0 || index == 1;
 
   @override
@@ -227,18 +329,12 @@ class MainShell extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      extendBody: true, // lets content flow under the glass nav bar
+      extendBody: true,
       body: child,
-
-      // ── Glass FAB ──────────────────────────────────────────────────────────
       floatingActionButton: _showFab(currentIndex)
-          ? _GlassFab(
-              onTap: () => context.push(AppRoutes.taskNew),
-            )
+          ? _GlassFab(onTap: () => context.push(AppRoutes.taskNew))
           : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-
-      // ── Glass bottom nav bar ───────────────────────────────────────────────
       bottomNavigationBar: _GlassBottomNav(
         currentIndex: currentIndex,
         isDark: isDark,
@@ -255,7 +351,7 @@ class MainShell extends ConsumerWidget {
   }
 }
 
-// ── Glass bottom nav bar widget ───────────────────────────────────────────────
+// ── Glass bottom nav bar ──────────────────────────────────────────────────────
 
 class _GlassBottomNav extends StatelessWidget {
   final int currentIndex;
@@ -269,10 +365,10 @@ class _GlassBottomNav extends StatelessWidget {
   });
 
   static const _tabs = [
-    _NavTab(label: 'Dashboard', icon: Icons.dashboard_outlined,      activeIcon: Icons.dashboard),
-    _NavTab(label: 'Calendar',  icon: Icons.calendar_month_outlined,  activeIcon: Icons.calendar_month),
-    _NavTab(label: 'Search',    icon: Icons.search_outlined,           activeIcon: Icons.search),
-    _NavTab(label: 'Settings',  icon: Icons.settings_outlined,         activeIcon: Icons.settings),
+    _NavTab(label: 'Dashboard', icon: Icons.dashboard_outlined,     activeIcon: Icons.dashboard),
+    _NavTab(label: 'Calendar',  icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month),
+    _NavTab(label: 'Search',    icon: Icons.search_outlined,          activeIcon: Icons.search),
+    _NavTab(label: 'Settings',  icon: Icons.settings_outlined,        activeIcon: Icons.settings),
   ];
 
   static const _accent = Color(0xFF7C4DFF);
@@ -296,10 +392,7 @@ class _GlassBottomNav extends StatelessWidget {
               ),
             ),
           ),
-          padding: EdgeInsets.only(
-            top: 8,
-            bottom: bottomPad + 8,
-          ),
+          padding: EdgeInsets.only(top: 8, bottom: bottomPad + 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: List.generate(_tabs.length, (i) {
@@ -386,7 +479,7 @@ class _GlassFab extends StatelessWidget {
   }
 }
 
-// ── Calendar shell — nested shell with Day / Week / Month top tabs ────────────
+// ── Calendar shell ────────────────────────────────────────────────────────────
 
 class CalendarShell extends StatelessWidget {
   final Widget child;
@@ -396,7 +489,7 @@ class CalendarShell extends StatelessWidget {
   int _pathToIndex(String location) {
     if (location.startsWith('/calendar/week'))  return 1;
     if (location.startsWith('/calendar/month')) return 2;
-    return 0; // day is default
+    return 0;
   }
 
   @override
@@ -407,7 +500,6 @@ class CalendarShell extends StatelessWidget {
 
     return Column(
       children: [
-        // ── Calendar top tab strip ─────────────────────────────────────────
         _CalendarTabStrip(
           currentIndex: currentIndex,
           isDark: isDark,
@@ -419,7 +511,6 @@ class CalendarShell extends StatelessWidget {
             }
           },
         ),
-        // ── Sub-view content ───────────────────────────────────────────────
         Expanded(child: child),
       ],
     );
@@ -459,14 +550,10 @@ class _CalendarTabStrip extends StatelessWidget {
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: isActive
-                      ? _accent.withOpacity(0.15)
-                      : Colors.transparent,
+                  color: isActive ? _accent.withOpacity(0.15) : Colors.transparent,
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: isActive
-                        ? _accent.withOpacity(0.6)
-                        : Colors.transparent,
+                    color: isActive ? _accent.withOpacity(0.6) : Colors.transparent,
                     width: 1.5,
                   ),
                 ),
@@ -486,6 +573,27 @@ class _CalendarTabStrip extends StatelessWidget {
             ),
           );
         }),
+      ),
+    );
+  }
+}
+
+// ── Placeholder screen ────────────────────────────────────────────────────────
+
+class PlaceholderScreen extends StatelessWidget {
+  final String label;
+
+  const PlaceholderScreen({super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Center(
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
       ),
     );
   }
