@@ -2,12 +2,12 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_theme.dart';
-import '../theme/glass_theme.dart';
-import '../providers/auth_providers.dart';
-import '../router/app_router.dart';
-import '../widgets/auth_widgets.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/glass_theme.dart';
+import '../../providers/auth_providers.dart';
+import '../../router/app_router.dart';
+import '../../widgets/auth_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
