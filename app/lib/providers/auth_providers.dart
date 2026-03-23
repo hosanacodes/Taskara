@@ -18,8 +18,7 @@ final secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
 
 final googleSignInProvider = Provider<GoogleSignIn>((ref) {
   return GoogleSignIn(
-    // Your Android OAuth 2.0 client ID from Google Cloud Console.
-    clientId: '223525461744-dun06akcpiepoegjhr8eobaeh8ce3stv.apps.googleusercontent.com',
+    serverClientId: '223525461744-8en93cosjm02kp6ekvqr7ndtffjccebm.apps.googleusercontent.com',
     scopes: ['email', 'profile'],
   );
 });
