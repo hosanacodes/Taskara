@@ -33,25 +33,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void initState() {
     super.initState();
-
     _entryController = AnimationController(
       duration: const Duration(milliseconds: 550),
       vsync: this,
     );
-
-    _entryFade = CurvedAnimation(
-      parent: _entryController,
-      curve: Curves.easeOut,
-    );
-
+    _entryFade = CurvedAnimation(parent: _entryController, curve: Curves.easeOut);
     _entrySlide = Tween<Offset>(
-      begin: const Offset(0, 0.08),
+      begin: const Offset(0, 0.06),
       end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _entryController,
-      curve: Curves.easeOutCubic,
-    ));
-
+    ).animate(CurvedAnimation(parent: _entryController, curve: Curves.easeOutCubic));
     _entryController.forward();
   }
 
@@ -99,20 +89,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: AppTheme.bodyMedium.copyWith(color: Colors.white),
-        ),
-        backgroundColor: AppColors.statusOverdue,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-        ),
-        margin: const EdgeInsets.all(AppSpacing.spaceMD),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message, style: AppTheme.bodyMedium.copyWith(color: Colors.white)),
+      backgroundColor: AppColors.statusOverdue,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
       ),
-    );
+      margin: const EdgeInsets.all(AppSpacing.spaceMD),
+    ));
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -120,14 +105,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final size   = MediaQuery.of(context).size;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          // Shared background orbs from auth_widgets.dart
-          const AuthBackgroundOrbs(),
+          // Orbs
+          _buildOrbs(isDark, size),
 
           SafeArea(
             child: FadeTransition(
@@ -135,17 +121,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               child: SlideTransition(
                 position: _entrySlide,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.screenPadding,
-                  ),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: AppSpacing.spaceXL),
-                      _buildLogoSection(isDark),
-                      const SizedBox(height: AppSpacing.spaceLG),
-                      _buildCard(isDark),
-                      const SizedBox(height: AppSpacing.spaceXXL),
-                    ],
+                  physics: const ClampingScrollPhysics(),
+                  child: ConstrainedBox(
+                    // Minimum height = full screen so content can be centred
+                    // even when keyboard is not shown
+                    constraints: BoxConstraints(
+                      minHeight: size.height -
+                          MediaQuery.of(context).padding.top -
+                          MediaQuery.of(context).padding.bottom,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.screenPadding,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(height: 48),
+                          _buildLogoSection(isDark),
+                          const SizedBox(height: 32),
+                          _buildCard(isDark),
+                          const SizedBox(height: 48),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -164,15 +163,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Logomark
         SizedBox(
-          width: 36,
-          height: 36,
+          width: 40, height: 40,
           child: Stack(
             children: [
               Positioned(
                 left: 0, top: 0,
                 child: Container(
-                  width: 19, height: 19,
+                  width: 21, height: 21,
                   decoration: BoxDecoration(
                     color: AppColors.accent.withOpacity(0.45),
                     shape: BoxShape.circle,
@@ -182,7 +181,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               Positioned(
                 right: 0, bottom: 0,
                 child: Container(
-                  width: 19, height: 19,
+                  width: 21, height: 21,
                   decoration: const BoxDecoration(
                     color: AppColors.accent,
                     shape: BoxShape.circle,
@@ -192,7 +191,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Text(
           'Taskara',
           style: AppTheme.titleLarge.copyWith(
@@ -227,25 +226,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
             ],
           ),
-          padding: const EdgeInsets.all(AppSpacing.spaceMD),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 28,
+          ),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
 
-                // ── Google OAuth — primary action ─────────────────────────
-                GoogleButton(
-                  onTap: _isLoading ? null : _signInWithGoogle,
-                ),
+                GoogleButton(onTap: _isLoading ? null : _signInWithGoogle),
 
-                const SizedBox(height: AppSpacing.spaceMD),
-
+                const SizedBox(height: 24),
                 const OrDivider(),
+                const SizedBox(height: 24),
 
-                const SizedBox(height: AppSpacing.spaceMD),
-
-                // ── Email ─────────────────────────────────────────────────
                 GlassInput(
                   controller: _emailController,
                   hint: 'Email address',
@@ -257,9 +253,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   },
                 ),
 
-                const SizedBox(height: AppSpacing.spaceSM),
+                const SizedBox(height: 14),
 
-                // ── Password ──────────────────────────────────────────────
                 GlassInput(
                   controller: _passwordController,
                   hint: 'Password',
@@ -283,15 +278,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   },
                 ),
 
-                // ── Forgot password ───────────────────────────────────────
+                // Forgot password
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () => context.push(AppRoutes.forgotPassword),
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.spaceSM,
-                        vertical: AppSpacing.spaceXS,
+                        horizontal: 8, vertical: 4,
                       ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -307,24 +301,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.spaceSM),
+                const SizedBox(height: 8),
 
-                // ── Sign in CTA ───────────────────────────────────────────
                 PrimaryButton(
                   label: 'Sign in',
                   onPressed: _isLoading ? null : _signInWithEmail,
                 ),
 
-                const SizedBox(height: AppSpacing.spaceMD),
+                const SizedBox(height: 20),
 
-                // ── Guest mode ────────────────────────────────────────────
+                // Guest
                 Center(
                   child: TextButton(
                     onPressed: _continueAsGuest,
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.spaceSM,
-                        vertical: AppSpacing.spaceXS,
+                        horizontal: 8, vertical: 4,
                       ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -341,9 +333,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.spaceXS),
+                const SizedBox(height: 8),
 
-                // ── Sign up link ──────────────────────────────────────────
+                // Sign up
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -353,7 +345,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         color: isDark
                             ? AppColors.textSecondaryDark
                             : AppColors.textSecondaryLight,
-                        fontSize: 12,
+                        fontSize: 13,
                       ),
                     ),
                     GestureDetector(
@@ -363,7 +355,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         style: AppTheme.bodyMedium.copyWith(
                           color: AppColors.accent,
                           fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ),
@@ -373,6 +365,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // ── Orbs ──────────────────────────────────────────────────────────────────
+
+  Widget _buildOrbs(bool isDark, Size size) {
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            top: -size.height * 0.1,
+            right: -size.width * 0.2,
+            child: _BlurOrb(
+              size: size.width * 0.75,
+              color: AppColors.accent.withOpacity(isDark ? 0.2 : 0.11),
+            ),
+          ),
+          Positioned(
+            bottom: size.height * 0.1,
+            left: -size.width * 0.18,
+            child: _BlurOrb(
+              size: size.width * 0.65,
+              color: AppColors.statusOngoing.withOpacity(isDark ? 0.13 : 0.07),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Shared blur orb (used by both login + register) ───────────────────────────
+
+class _BlurOrb extends StatelessWidget {
+  final double size;
+  final Color color;
+  const _BlurOrb({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return ImageFiltered(
+      imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+      child: Container(
+        width: size, height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       ),
     );
   }

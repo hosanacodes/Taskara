@@ -35,25 +35,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   @override
   void initState() {
     super.initState();
-
     _entryController = AnimationController(
       duration: const Duration(milliseconds: 500),
       vsync: this,
     );
-
-    _entryFade = CurvedAnimation(
-      parent: _entryController,
-      curve: Curves.easeOut,
-    );
-
+    _entryFade = CurvedAnimation(parent: _entryController, curve: Curves.easeOut);
     _entrySlide = Tween<Offset>(
       begin: const Offset(0, 0.06),
       end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _entryController,
-      curve: Curves.easeOutCubic,
-    ));
-
+    ).animate(CurvedAnimation(parent: _entryController, curve: Curves.easeOutCubic));
     _entryController.forward();
   }
 
@@ -97,20 +87,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: AppTheme.bodyMedium.copyWith(color: Colors.white),
-        ),
-        backgroundColor: AppColors.statusOverdue,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
-        ),
-        margin: const EdgeInsets.all(AppSpacing.spaceMD),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message, style: AppTheme.bodyMedium.copyWith(color: Colors.white)),
+      backgroundColor: AppColors.statusOverdue,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMD),
       ),
-    );
+      margin: const EdgeInsets.all(AppSpacing.spaceMD),
+    ));
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -118,17 +103,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final size   = MediaQuery.of(context).size;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          // Green secondary orb to subtly differentiate from login
-          AuthBackgroundOrbs(
-            secondOrbColor: AppColors.statusDone
-                .withOpacity(isDark ? 0.1 : 0.06),
-          ),
+          // Orbs — green tint to differentiate from login
+          _buildOrbs(isDark, size),
 
           SafeArea(
             child: FadeTransition(
@@ -136,19 +119,45 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               child: SlideTransition(
                 position: _entrySlide,
                 child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.screenPadding,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: AppSpacing.spaceMD),
+                      const SizedBox(height: 20),
+
+                      // Back button
                       _BackButton(),
-                      const SizedBox(height: AppSpacing.spaceLG),
-                      _buildHeading(isDark),
-                      const SizedBox(height: AppSpacing.spaceMD),
+
+                      const SizedBox(height: 28),
+
+                      // Heading — outside the card
+                      Text(
+                        'Create account',
+                        style: AppTheme.displayLarge.copyWith(
+                          color: isDark
+                              ? AppColors.textPrimaryDark
+                              : AppColors.textPrimaryLight,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Start organising your life',
+                        style: AppTheme.bodyLarge.copyWith(
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+
+                      const SizedBox(height: 28),
+
+                      // Glass card
                       _buildCard(isDark),
-                      const SizedBox(height: AppSpacing.spaceXXL),
+
+                      const SizedBox(height: 48),
                     ],
                   ),
                 ),
@@ -159,31 +168,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           if (_isLoading) const AuthLoadingOverlay(),
         ],
       ),
-    );
-  }
-
-  // ── Heading — lives outside the card ─────────────────────────────────────
-
-  Widget _buildHeading(bool isDark) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Create account',
-          style: AppTheme.displayLarge.copyWith(
-            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Start organising your life',
-          style: AppTheme.bodyLarge.copyWith(
-            color: isDark
-                ? AppColors.textSecondaryDark
-                : AppColors.textSecondaryLight,
-          ),
-        ),
-      ],
     );
   }
 
@@ -210,25 +194,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               ),
             ],
           ),
-          padding: const EdgeInsets.all(AppSpacing.spaceMD),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 28,
+          ),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
 
-                // ── Google OAuth — primary action ─────────────────────────
-                GoogleButton(
-                  onTap: _isLoading ? null : _signUpWithGoogle,
-                ),
+                GoogleButton(onTap: _isLoading ? null : _signUpWithGoogle),
 
-                const SizedBox(height: AppSpacing.spaceMD),
-
+                const SizedBox(height: 24),
                 const OrDivider(),
+                const SizedBox(height: 24),
 
-                const SizedBox(height: AppSpacing.spaceMD),
-
-                // ── Email ─────────────────────────────────────────────────
+                // Email
                 GlassInput(
                   controller: _emailController,
                   hint: 'Email address',
@@ -240,9 +222,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                   },
                 ),
 
-                const SizedBox(height: AppSpacing.spaceSM),
+                const SizedBox(height: 14),
 
-                // ── Password ──────────────────────────────────────────────
+                // Password
                 GlassInput(
                   controller: _passwordController,
                   hint: 'Password',
@@ -267,9 +249,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                   },
                 ),
 
-                const SizedBox(height: AppSpacing.spaceSM),
+                const SizedBox(height: 14),
 
-                // ── Confirm password ──────────────────────────────────────
+                // Confirm password
                 GlassInput(
                   controller: _confirmPasswordController,
                   hint: 'Confirm password',
@@ -294,17 +276,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                   },
                 ),
 
-                const SizedBox(height: AppSpacing.spaceLG),
+                const SizedBox(height: 28),
 
-                // ── Create account CTA ────────────────────────────────────
                 PrimaryButton(
                   label: 'Create account',
                   onPressed: _isLoading ? null : _createAccount,
                 ),
 
-                const SizedBox(height: AppSpacing.spaceMD),
+                const SizedBox(height: 20),
 
-                // ── Sign in link ──────────────────────────────────────────
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -314,7 +294,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                         color: isDark
                             ? AppColors.textSecondaryDark
                             : AppColors.textSecondaryLight,
-                        fontSize: 12,
+                        fontSize: 13,
                       ),
                     ),
                     GestureDetector(
@@ -324,7 +304,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                         style: AppTheme.bodyMedium.copyWith(
                           color: AppColors.accent,
                           fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ),
@@ -337,15 +317,41 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
       ),
     );
   }
+
+  // ── Orbs ──────────────────────────────────────────────────────────────────
+
+  Widget _buildOrbs(bool isDark, Size size) {
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            top: -size.height * 0.1,
+            right: -size.width * 0.2,
+            child: _BlurOrb(
+              size: size.width * 0.75,
+              color: AppColors.accent.withOpacity(isDark ? 0.2 : 0.11),
+            ),
+          ),
+          Positioned(
+            bottom: size.height * 0.1,
+            left: -size.width * 0.18,
+            child: _BlurOrb(
+              size: size.width * 0.65,
+              color: AppColors.statusDone.withOpacity(isDark ? 0.1 : 0.06),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-// ── Glass back button ─────────────────────────────────────────────────────────
+// ── Back button ───────────────────────────────────────────────────────────────
 
 class _BackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return GestureDetector(
       onTap: () => context.pop(),
       child: ClipRRect(
@@ -353,8 +359,7 @@ class _BackButton extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
           child: Container(
-            width: 36,
-            height: 36,
+            width: 38, height: 38,
             decoration: BoxDecoration(
               color: isDark
                   ? Colors.white.withOpacity(0.07)
@@ -370,12 +375,29 @@ class _BackButton extends StatelessWidget {
             child: Icon(
               Icons.arrow_back_ios_new_rounded,
               size: 14,
-              color: isDark
-                  ? AppColors.textPrimaryDark
-                  : AppColors.textPrimaryLight,
+              color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Blur orb ──────────────────────────────────────────────────────────────────
+
+class _BlurOrb extends StatelessWidget {
+  final double size;
+  final Color color;
+  const _BlurOrb({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return ImageFiltered(
+      imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+      child: Container(
+        width: size, height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       ),
     );
   }
