@@ -13,6 +13,8 @@ import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/widgets/glass_container.dart';
 import 'package:taskara/widgets/guest_nudge_sheet.dart';
 
+// ignore_for_file: use_build_context_synchronously
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -30,6 +32,7 @@ class SettingsScreen extends ConsumerWidget {
     final authState  = ref.watch(authProvider);
     final syncState  = ref.watch(syncStatusProvider);
     final prefs      = ref.watch(notificationPreferencesProvider);
+    final themeMode  = ref.watch(themeModeProvider);
     final categories = ref.watch(categoriesProvider).value ?? [];
     final isGuest    = authState.isGuest;
 
@@ -70,8 +73,11 @@ class SettingsScreen extends ConsumerWidget {
             _SectionLabel(label: 'PREFERENCES', secondary: secondary),
             _PreferencesCard(
               prefs: prefs,
+              themeMode: themeMode,
               isDark: isDark,
               secondary: secondary,
+              onThemeChanged: (mode) =>
+                  ref.read(themeModeProvider.notifier).setThemeMode(mode),
               onWakeUpTap: () => _pickTime(
                 context,
                 initial: TimeOfDay(
@@ -550,16 +556,20 @@ class _AccountCard extends StatelessWidget {
 
 class _PreferencesCard extends StatelessWidget {
   final NotificationPreferences prefs;
+  final ThemeMode themeMode;
   final bool isDark;
   final Color secondary;
+  final void Function(ThemeMode) onThemeChanged;
   final VoidCallback onWakeUpTap;
   final VoidCallback onDigestTap;
   final VoidCallback onReminderTap;
 
   const _PreferencesCard({
     required this.prefs,
+    required this.themeMode,
     required this.isDark,
     required this.secondary,
+    required this.onThemeChanged,
     required this.onWakeUpTap,
     required this.onDigestTap,
     required this.onReminderTap,
@@ -578,12 +588,22 @@ class _PreferencesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark2 = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark2 ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
     final divider = Divider(
         color: secondary.withOpacity(0.15), height: 1, thickness: 1);
 
     return GlassCard(
       child: Column(
         children: [
+          // Theme
+          _ThemeModeRow(
+            current: themeMode,
+            secondary: secondary,
+            primary: primary,
+            onChanged: onThemeChanged,
+          ),
+          divider,
           _SettingsRow(
             label: 'Wake-up time',
             value: _fmt(prefs.wakeUpHour, prefs.wakeUpMinute),
@@ -605,6 +625,121 @@ class _PreferencesCard extends StatelessWidget {
             onTap: onReminderTap,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ThemeModeRow extends StatelessWidget {
+  final ThemeMode current;
+  final Color primary;
+  final Color secondary;
+  final void Function(ThemeMode) onChanged;
+
+  const _ThemeModeRow({
+    required this.current,
+    required this.primary,
+    required this.secondary,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Text(
+            'Appearance',
+            style: TextStyle(
+              fontFamily: 'Nunito',
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: primary,
+            ),
+          ),
+          const Spacer(),
+          // Compact 3-segment pill: System · Light · Dark
+          Container(
+            decoration: BoxDecoration(
+              color: secondary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ThemeSegment(
+                  label: 'System',
+                  icon: Icons.brightness_auto_rounded,
+                  selected: current == ThemeMode.system,
+                  onTap: () => onChanged(ThemeMode.system),
+                ),
+                _ThemeSegment(
+                  label: 'Light',
+                  icon: Icons.light_mode_rounded,
+                  selected: current == ThemeMode.light,
+                  onTap: () => onChanged(ThemeMode.light),
+                ),
+                _ThemeSegment(
+                  label: 'Dark',
+                  icon: Icons.dark_mode_rounded,
+                  selected: current == ThemeMode.dark,
+                  onTap: () => onChanged(ThemeMode.dark),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeSegment extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeSegment({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13,
+              color: selected ? Colors.white : AppColors.accent,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Nunito',
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : AppColors.accent,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
