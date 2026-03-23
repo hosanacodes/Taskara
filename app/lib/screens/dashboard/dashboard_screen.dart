@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:taskara/models/task.dart';
 import 'package:taskara/models/category.dart';
+import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/providers/sync_providers.dart';
@@ -25,6 +26,7 @@ import 'package:taskara/widgets/status_badge.dart';
 import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/dashboard_card.dart';
 import 'package:taskara/widgets/glass_container.dart';
+import 'package:taskara/widgets/guest_nudge_sheet.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Main screen
@@ -55,12 +57,13 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final overdue   = ref.watch(overdueTasksProvider);
-    final priority  = ref.watch(priorityFlagTasksProvider);
-    final today     = ref.watch(todayTasksProvider);
-    final upcoming  = ref.watch(upcomingTasksProvider);
-    final recurring = ref.watch(recurringDueSoonProvider);
-    final syncState = ref.watch(syncStatusProvider);
+    final authState  = ref.watch(authProvider);
+    final overdue    = ref.watch(overdueTasksProvider);
+    final priority   = ref.watch(priorityFlagTasksProvider);
+    final today      = ref.watch(todayTasksProvider);
+    final upcoming   = ref.watch(upcomingTasksProvider);
+    final recurring  = ref.watch(recurringDueSoonProvider);
+    final syncState  = ref.watch(syncStatusProvider);
 
     // Build O(1) category lookup map
     final catMap = <String, Category>{
@@ -70,7 +73,7 @@ class DashboardScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: RefreshIndicator(
-        // Step 9 — wire to SyncService.manualSync()
+        // Step 10 — wire to SyncService.manualSync()
         onRefresh: () async {},
         color: AppColors.accent,
         child: CustomScrollView(
@@ -79,15 +82,26 @@ class DashboardScreen extends ConsumerWidget {
           ),
           slivers: [
             _DashboardAppBar(
-              greeting: _greeting(),
-              dateLabel: _dateLabel(),
-              syncState: syncState,
+              greeting:   _greeting(),
+              dateLabel:  _dateLabel(),
+              syncState:  syncState,
+              isGuest:    authState.isGuest,
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
-                  // ── Overdue ─────────────────────────────────────────────
+
+                  // ── Guest nudge banner (7-day soft prompt) ───────────────
+                  if (authState.showNudgeBanner) ...[
+                    _GuestNudgeBanner(
+                      onDismiss: () =>
+                          ref.read(authProvider.notifier).dismissNudge(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // ── Overdue ───────────────────────────────────────────────
                   overdue.when(
                     data: (tasks) => tasks.isEmpty
                         ? const SizedBox.shrink()
@@ -97,7 +111,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── Priority flags ───────────────────────────────────────
+                  // ── Priority flags ────────────────────────────────────────
                   priority.when(
                     data: (tasks) => tasks.isEmpty
                         ? const SizedBox.shrink()
@@ -107,7 +121,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── Today ────────────────────────────────────────────────
+                  // ── Today ─────────────────────────────────────────────────
                   today.when(
                     data: (tasks) => _TodaySection(tasks: tasks, catMap: catMap),
                     loading: () => const _SkeletonCard(),
@@ -115,7 +129,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── Status summary ───────────────────────────────────────
+                  // ── Status summary ────────────────────────────────────────
                   today.when(
                     data: (tasks) => _StatusSummaryCard(tasks: tasks),
                     loading: () => const _SkeletonCard(height: 72),
@@ -123,7 +137,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── Recurring due soon ───────────────────────────────────
+                  // ── Recurring due soon ────────────────────────────────────
                   recurring.when(
                     data: (tasks) => tasks.isEmpty
                         ? const SizedBox.shrink()
@@ -135,7 +149,7 @@ class DashboardScreen extends ConsumerWidget {
                     error: (_, __) => const SizedBox.shrink(),
                   ),
 
-                  // ── Upcoming ─────────────────────────────────────────────
+                  // ── Upcoming ──────────────────────────────────────────────
                   upcoming.when(
                     data: (tasks) => tasks.isEmpty
                         ? const SizedBox.shrink()
@@ -161,19 +175,21 @@ class _DashboardAppBar extends StatelessWidget {
   final String greeting;
   final String dateLabel;
   final SyncState syncState;
+  final bool isGuest;
 
   const _DashboardAppBar({
     required this.greeting,
     required this.dateLabel,
     required this.syncState,
+    required this.isGuest,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark     = Theme.of(context).brightness == Brightness.dark;
-    final primary    = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final secondary  = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final topPad     = MediaQuery.of(context).padding.top;
+    final isDark    = Theme.of(context).brightness == Brightness.dark;
+    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
+    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final topPad    = MediaQuery.of(context).padding.top;
 
     return SliverAppBar(
       floating: true,
@@ -221,7 +237,22 @@ class _DashboardAppBar extends StatelessWidget {
                 ],
               ),
             ),
-            _SyncIcon(state: syncState),
+            // Guest: tappable lock icon → nudge sheet
+            // Authenticated: live sync status icon
+            isGuest
+                ? GestureDetector(
+                    onTap: () => GuestNudgeSheet.show(context),
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 22,
+                        color: secondary,
+                      ),
+                    ),
+                  )
+                : _SyncIcon(state: syncState),
           ],
         ),
       ),
@@ -309,6 +340,99 @@ class _SyncIconState extends State<_SyncIcon>
       case SyncStatus.idle:
         return Icon(Icons.cloud_done_outlined, size: 22, color: mutedClr);
     }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Guest nudge banner — shown after 7 days in guest mode
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _GuestNudgeBanner extends StatelessWidget {
+  final VoidCallback onDismiss;
+
+  const _GuestNudgeBanner({required this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark    = Theme.of(context).brightness == Brightness.dark;
+    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
+    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.accent.withOpacity(isDark ? 0.12 : 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.accent.withOpacity(0.25),
+          width: 1.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          // Icon
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.accent.withOpacity(0.15),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.cloud_upload_outlined,
+              size: 18,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(width: 12),
+
+          // Text + CTA
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Back up your tasks',
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                GestureDetector(
+                  onTap: () => GuestNudgeSheet.show(context),
+                  child: Text(
+                    'Sign up to sync to the cloud →',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Dismiss button
+          GestureDetector(
+            onTap: onDismiss,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: secondary.withOpacity(0.6),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -607,8 +731,8 @@ class _UpcomingSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final subClr = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final isDark  = Theme.of(context).brightness == Brightness.dark;
+    final subClr  = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
     final grouped = _groupByDay();
     if (grouped.isEmpty) return const SizedBox.shrink();
 
