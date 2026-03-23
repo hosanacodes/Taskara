@@ -3,9 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_providers.dart';
+
+// ── Auth screens ──────────────────────────────────────────────────────────────
 import '../screens/auth/splash_screen.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
+
+// ── App screens ───────────────────────────────────────────────────────────────
+import '../screens/dashboard/dashboard_screen.dart';
+import '../screens/calendar/day_view_screen.dart';
+import '../screens/calendar/week_view_screen.dart';
+import '../screens/calendar/month_view_screen.dart';
+import '../screens/task/task_detail_screen.dart';
+import '../screens/task/task_form_screen.dart';
+import '../screens/search/search_screen.dart';
+import '../screens/settings/settings_screen.dart';
 
 // ── Route paths ───────────────────────────────────────────────────────────────
 
@@ -65,10 +77,10 @@ class _RouterNotifier extends ChangeNotifier {
     final authState = _ref.read(authStateProvider);
     final location  = state.matchedLocation;
 
-    final isLoading        = authState.status == AuthStatus.loading;
-    final isAuthenticated  = authState.status == AuthStatus.authenticated
-                          || authState.status == AuthStatus.guest;
-    final isOnPublicRoute  = AppRoutes.publicRoutes.any(
+    final isLoading       = authState.status == AuthStatus.loading;
+    final isAuthenticated = authState.status == AuthStatus.authenticated
+                         || authState.status == AuthStatus.guest;
+    final isOnPublicRoute = AppRoutes.publicRoutes.any(
       (r) => location.startsWith(r),
     );
 
@@ -138,7 +150,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
-      // Forgot password placeholder — implement in Step 10
+      // Forgot password — implement in Step 10
       GoRoute(
         path: AppRoutes.forgotPassword,
         pageBuilder: (context, state) => _slideUpModal(
@@ -157,11 +169,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.dashboard,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Dashboard'),
+              const DashboardScreen(),
             ),
           ),
 
-          // Calendar shell — has its own nested shell for Day/Week/Month
+          // Calendar shell — nested shell for Day/Week/Month
           ShellRoute(
             builder: (context, state, child) => CalendarShell(child: child),
             routes: [
@@ -169,21 +181,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: AppRoutes.calendarDay,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Day View'),
+                  const DayViewScreen(),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarWeek,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Week View'),
+                  const WeekViewScreen(),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarMonth,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const PlaceholderScreen(label: 'Month View'),
+                  const MonthViewScreen(),
                 ),
               ),
             ],
@@ -200,7 +212,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.search,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Search'),
+              const SearchScreen(),
             ),
           ),
 
@@ -209,7 +221,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _fadeTransition(
               state,
-              const PlaceholderScreen(label: 'Settings'),
+              const SettingsScreen(),
             ),
           ),
         ],
@@ -222,7 +234,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.taskNew,
         pageBuilder: (context, state) => _slideUpModal(
           state,
-          const PlaceholderScreen(label: 'Add Task'),
+          const TaskFormScreen(),
         ),
       ),
 
@@ -232,7 +244,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            PlaceholderScreen(label: 'Task Detail — $taskId'),
+            TaskDetailScreen(taskId: taskId),
           );
         },
       ),
@@ -243,7 +255,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final taskId = state.pathParameters['id']!;
           return _slideUpModal(
             state,
-            PlaceholderScreen(label: 'Edit Task — $taskId'),
+            TaskFormScreen(taskId: taskId),
           );
         },
       ),
@@ -578,7 +590,7 @@ class _CalendarTabStrip extends StatelessWidget {
   }
 }
 
-// ── Placeholder screen ────────────────────────────────────────────────────────
+// ── Placeholder screen — only Forgot Password remains until Step 10 ───────────
 
 class PlaceholderScreen extends StatelessWidget {
   final String label;

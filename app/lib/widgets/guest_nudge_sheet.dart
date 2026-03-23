@@ -1,8 +1,3 @@
-// lib/widgets/guest_nudge_sheet.dart
-//
-// Reusable bottom sheet shown when a guest taps the lock icon (dashboard app bar)
-// or tries to access a locked feature (export, sync). Also used by settings screen.
-//
 // Usage:
 //   GuestNudgeSheet.show(context);
 
