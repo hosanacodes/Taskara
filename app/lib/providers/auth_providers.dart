@@ -150,11 +150,41 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<String?> getRefreshToken() {
     return _storage.read(key: _refreshTokenKey);
   }
+
+  // ── Stubs — implemented in Step 10 (auth_service.dart) ───────────────────
+
+  /// Sign in with Google OAuth.
+  /// Full implementation wired in Step 10 via AuthService.
+  Future<void> signInWithGoogle() async {
+    throw UnimplementedError('signInWithGoogle: implement in Step 10');
+  }
+
+  /// Sign in with email and password.
+  /// Full implementation wired in Step 10 via AuthService.
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    throw UnimplementedError('signInWithEmail: implement in Step 10');
+  }
+
+  /// Register a new account with email and password.
+  /// Full implementation wired in Step 10 via AuthService.
+  Future<void> register({
+    required String email,
+    required String password,
+  }) async {
+    throw UnimplementedError('register: implement in Step 10');
+  }
 }
 
 /// The auth state provider — watched by the router to decide
 /// which screen to show (login vs main app vs loading).
 final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+
+/// Alias used by screens and the router.
+/// Both names point to the same provider instance.
+final authStateProvider = authProvider;
 
 /// Convenience provider — just the current user ID.
 /// Returns 'guest' in guest mode, null if unauthenticated.
