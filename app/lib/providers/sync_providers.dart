@@ -1,37 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/repositories/sync_repository.dart';
 import 'task_providers.dart';
+import '../services/sync_service.dart';
 
 // ── Repository provider ───────────────────────────────────────────────────────
 
-/// SyncRepository instance.
 final syncRepositoryProvider = Provider<SyncRepository>((ref) {
   return SyncRepository(ref.read(appDatabaseProvider));
 });
 
 // ── Sync status ───────────────────────────────────────────────────────────────
 
-/// The current sync status — shown in the app bar sync icon.
-enum SyncStatus {
-  /// No pending items, last sync was successful
-  idle,
+enum SyncStatus { idle, syncing, offline, error }
 
-  /// Actively pushing items to the backend
-  syncing,
-
-  /// Device has no internet connection
-  offline,
-
-  /// Last sync attempt failed
-  error,
-}
-
-/// Holds sync status and metadata for display in the app bar.
 class SyncState {
   final SyncStatus status;
-  final DateTime? lastSyncedAt;
-  final String? errorMessage;
-  final int pendingCount;
+  final DateTime?  lastSyncedAt;
+  final String?    errorMessage;
+  final int        pendingCount;
 
   const SyncState({
     required this.status,
@@ -41,69 +27,97 @@ class SyncState {
   });
 
   const SyncState.idle({DateTime? lastSyncedAt, int pendingCount = 0})
-      : status = SyncStatus.idle,
+      : status       = SyncStatus.idle,
         lastSyncedAt = lastSyncedAt,
         errorMessage = null,
         pendingCount = pendingCount;
 
   const SyncState.syncing()
-      : status = SyncStatus.syncing,
+      : status       = SyncStatus.syncing,
         lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
   const SyncState.offline()
-      : status = SyncStatus.offline,
+      : status       = SyncStatus.offline,
         lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
   const SyncState.error(String message)
-      : status = SyncStatus.error,
+      : status       = SyncStatus.error,
         lastSyncedAt = null,
         errorMessage = message,
         pendingCount = 0;
 
-  /// Human-readable label for Settings screen "Last synced" row.
   String get lastSyncedLabel {
     if (lastSyncedAt == null) return 'Never';
     final diff = DateTime.now().difference(lastSyncedAt!);
     if (diff.inSeconds < 60) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24) return '${diff.inHours} hours ago';
+    if (diff.inHours < 24)   return '${diff.inHours} hours ago';
     return '${diff.inDays} days ago';
   }
 }
 
 // ── Sync notifier ─────────────────────────────────────────────────────────────
 
-/// Manages sync status state.
-/// The SyncService calls methods on this notifier to
-/// update the UI as sync progresses.
 class SyncNotifier extends Notifier<SyncState> {
   @override
   SyncState build() => const SyncState.idle();
 
-  void setSyncing() => state = const SyncState.syncing();
+  // ── State setters (called internally + by SyncService) ───────────────────
 
-  void setOffline() => state = const SyncState.offline();
-
-  void setError(String message) => state = SyncState.error(message);
-
+  void setSyncing()              => state = const SyncState.syncing();
+  void setOffline()              => state = const SyncState.offline();
+  void setError(String message)  => state = SyncState.error(message);
   void setIdle({int pendingCount = 0}) {
     state = SyncState.idle(
       lastSyncedAt: DateTime.now(),
       pendingCount: pendingCount,
     );
   }
+
+  // ── Actions (called from main.dart and Settings screen) ──────────────────
+
+  /// Called once after the user authenticates.
+  /// Starts the connectivity listener, runs delta sync, then flushes queue.
+  Future<void> initialise() async {
+    setSyncing();
+    try {
+      await ref.read(syncServiceProvider).initialise();
+      setIdle();
+    } catch (_) {
+      setError('Sync failed on startup');
+    }
+  }
+
+  /// Manual sync — triggered by pull-to-refresh or "Sync now" in Settings.
+  Future<void> sync() async {
+    if (state.status == SyncStatus.syncing) return;
+    setSyncing();
+    try {
+      final service = ref.read(syncServiceProvider);
+      await service.deltaSync();
+      final result  = await service.processQueue();
+
+      switch (result) {
+        case ServiceSyncResult.synced:
+          setIdle();
+        case ServiceSyncResult.offline:
+          setOffline();
+        case ServiceSyncResult.error:
+          setError('Sync failed — tap to retry');
+      }
+    } catch (_) {
+      setError('Sync failed — tap to retry');
+    }
+  }
 }
 
-/// The sync status provider — watched by the app bar sync icon
-/// and the Settings screen "Last synced" row.
 final syncStatusProvider =
     NotifierProvider<SyncNotifier, SyncState>(SyncNotifier.new);
 
-/// Count of pending sync queue items — shown as a badge if > 0.
 final pendingSyncCountProvider = FutureProvider<int>((ref) {
   return ref.read(syncRepositoryProvider).getPendingCount();
 });

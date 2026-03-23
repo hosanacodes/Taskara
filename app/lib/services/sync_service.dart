@@ -10,37 +10,19 @@ import '../database/app_database.dart';
 import '../database/tables/tasks_table.dart';
 import '../database/tables/categories_table.dart';
 import '../repositories/sync_repository.dart';
-import '../services/api_client.dart';
+import '../providers/sync_providers.dart';
+import '../providers/task_providers.dart';         // appDatabaseProvider
+import '../providers/notification_providers.dart'; // sharedPreferencesProvider
+import 'api_client.dart';
 
-// ── Sync state ────────────────────────────────────────────────────────────────
-
-enum SyncStatus { idle, syncing, synced, offline, error }
-
-class SyncState {
-  final SyncStatus status;
-  final String?    errorMessage;
-  final DateTime?  lastSyncedAt;
-
-  const SyncState({
-    this.status       = SyncStatus.idle,
-    this.errorMessage,
-    this.lastSyncedAt,
-  });
-
-  SyncState copyWith({
-    SyncStatus? status,
-    String?     errorMessage,
-    DateTime?   lastSyncedAt,
-  }) =>
-      SyncState(
-        status:       status       ?? this.status,
-        errorMessage: errorMessage ?? this.errorMessage,
-        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
-      );
-}
+// Result type returned by processQueue() — SyncNotifier maps this to SyncState
+enum ServiceSyncResult { synced, offline, error }
 
 // ── SyncService ───────────────────────────────────────────────────────────────
 
+/// Handles all HTTP sync operations between local SQLite and FastAPI backend.
+/// State management lives in SyncNotifier (sync_providers.dart).
+/// This class only does the actual network work.
 class SyncService {
   SyncService({
     required Dio               dio,
@@ -85,39 +67,33 @@ class SyncService {
 
   Future<void> deltaSync() async {
     if (!await _isOnline()) return;
-
     try {
       final response = await _dio.get('/sync/delta', queryParameters: {
         'since': _lastSyncTimestamp().toIso8601String(),
       });
-
       final data = response.data as Map<String, dynamic>;
-
-      for (final t in (data['tasks'] as List? ?? [])) {
+      for (final t in (data['tasks']      as List? ?? [])) {
         await _mergeRemoteTask(t as Map<String, dynamic>);
       }
       for (final c in (data['categories'] as List? ?? [])) {
         await _mergeRemoteCategory(c as Map<String, dynamic>);
       }
-
-      await _saveLastSyncTimestamp(
-        DateTime.parse(data['server_time'] as String),
-      );
+      await _saveLastSyncTimestamp(DateTime.parse(data['server_time'] as String));
     } on DioException {
-      // Offline or backend unreachable — will retry next launch
+      // Offline or backend unreachable — silently skip
     }
   }
 
   // ── Queue processing — POST /sync ─────────────────────────────────────────
 
-  Future<SyncStatus> processQueue() async {
-    if (_isSyncing) return SyncStatus.syncing;
-    if (!await _isOnline()) return SyncStatus.offline;
+  Future<ServiceSyncResult> processQueue() async {
+    if (_isSyncing) return ServiceSyncResult.synced;
+    if (!await _isOnline()) return ServiceSyncResult.offline;
 
     _isSyncing = true;
     try {
       final pending = await _syncRepository.getPendingItems();
-      if (pending.isEmpty) return SyncStatus.synced;
+      if (pending.isEmpty) return ServiceSyncResult.synced;
 
       for (var i = 0; i < pending.length; i += _batchSize) {
         final batch   = pending.skip(i).take(_batchSize).toList();
@@ -153,11 +129,11 @@ class SyncService {
       }
 
       await _saveLastSyncTimestamp(DateTime.now().toUtc());
-      return SyncStatus.synced;
+      return ServiceSyncResult.synced;
     } on DioException {
-      return SyncStatus.offline;
+      return ServiceSyncResult.offline;
     } catch (_) {
-      return SyncStatus.error;
+      return ServiceSyncResult.error;
     } finally {
       _isSyncing = false;
     }
@@ -168,27 +144,21 @@ class SyncService {
   Future<void> _mergeRemoteTask(Map<String, dynamic> r) async {
     final id = r['id'] as String?;
     if (id == null) return;
-
     final existing = await _db.tasksDao.getTaskById(id);
 
     if (r['deleted_at'] != null) {
       if (existing != null) {
-        await _db.tasksDao.softDeleteTask(
-          id, DateTime.now().millisecondsSinceEpoch,
-        );
+        await _db.tasksDao.softDeleteTask(id, DateTime.now().millisecondsSinceEpoch);
       }
       return;
     }
 
-    final companion = _taskCompanion(r);
-
     if (existing == null) {
-      await _db.tasksDao.insertTask(companion);
+      await _db.tasksDao.insertTask(_taskCompanion(r));
     } else {
-      // Last-write-wins: only overwrite if remote is newer
       final remoteMs = _parseMs(r['updated_at']);
       if (remoteMs != null && remoteMs > existing.updatedAt) {
-        await _db.tasksDao.updateTask(companion);
+        await _db.tasksDao.updateTask(_taskCompanion(r));
       }
     }
   }
@@ -196,26 +166,21 @@ class SyncService {
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r) async {
     final id = r['id'] as String?;
     if (id == null) return;
-
     final existing = await _db.categoriesDao.getCategoryById(id);
 
     if (r['deleted_at'] != null) {
       if (existing != null) {
-        await _db.categoriesDao.softDeleteCategory(
-          id, DateTime.now().millisecondsSinceEpoch,
-        );
+        await _db.categoriesDao.softDeleteCategory(id, DateTime.now().millisecondsSinceEpoch);
       }
       return;
     }
 
-    final companion = _categoryCompanion(r);
-
     if (existing == null) {
-      await _db.categoriesDao.insertCategory(companion);
+      await _db.categoriesDao.insertCategory(_categoryCompanion(r));
     } else {
       final remoteMs = _parseMs(r['updated_at']);
       if (remoteMs != null && remoteMs > existing.updatedAt) {
-        await _db.categoriesDao.updateCategory(companion);
+        await _db.categoriesDao.updateCategory(_categoryCompanion(r));
       }
     }
   }
@@ -288,52 +253,13 @@ class SyncService {
   }
 }
 
-// ── SyncNotifier ─────────────────────────────────────────────────────────────
-
-class SyncNotifier extends Notifier<SyncState> {
-  @override
-  SyncState build() => const SyncState(status: SyncStatus.idle);
-
-  Future<void> initialise() async {
-    state = state.copyWith(status: SyncStatus.syncing);
-    await ref.read(syncServiceProvider).initialise();
-    state = state.copyWith(status: SyncStatus.synced, lastSyncedAt: DateTime.now());
-  }
-
-  Future<void> sync() async {
-    if (state.status == SyncStatus.syncing) return;
-    state = state.copyWith(status: SyncStatus.syncing);
-    final result = await ref.read(syncServiceProvider).processQueue();
-    state = state.copyWith(
-      status:       result,
-      lastSyncedAt: result == SyncStatus.synced ? DateTime.now() : state.lastSyncedAt,
-      errorMessage: result == SyncStatus.error ? 'Sync failed — tap to retry' : null,
-    );
-  }
-}
-
-// ── Providers ─────────────────────────────────────────────────────────────────
-
-/// SharedPreferences — override this in main.dart ProviderScope.
-/// Your main.dart already does SharedPreferences.getInstance() before runApp,
-/// so just add: sharedPrefsProvider.overrideWithValue(prefs)
-final sharedPrefsProvider = Provider<SharedPreferences>((ref) {
-  throw UnimplementedError('Override sharedPrefsProvider in ProviderScope');
-});
+// ── Provider ──────────────────────────────────────────────────────────────────
 
 final syncServiceProvider = Provider<SyncService>((ref) {
   return SyncService(
     dio:            ref.read(dioProvider),
     syncRepository: ref.read(syncRepositoryProvider),
     db:             ref.read(appDatabaseProvider),
-    prefs:          ref.read(sharedPrefsProvider),
+    prefs:          ref.read(sharedPreferencesProvider),
   );
-});
-
-final syncNotifierProvider = NotifierProvider<SyncNotifier, SyncState>(
-  SyncNotifier.new,
-);
-
-final syncStatusProvider = Provider<SyncStatus>((ref) {
-  return ref.watch(syncNotifierProvider).status;
 });

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../providers/auth_providers.dart';
 
 // Storage keys — single source of truth, shared with AuthNotifier
 abstract class AuthKeys {
@@ -9,7 +10,7 @@ abstract class AuthKeys {
   static const userId       = 'user_id';
 }
 
-const _baseUrl = 'https://taskara.up.railway.app/api/v1';
+const _baseUrl = 'http://192.168.0.101:8000/api/v1';
 
 /// The single Dio instance used across the entire app.
 ///
@@ -131,5 +132,3 @@ class _AuthInterceptor extends Interceptor {
     }
   }
 }
-
-import '../providers/auth_providers.dart';

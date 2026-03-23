@@ -2,8 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/app_database.dart';
+import '../providers/task_providers.dart';       // appDatabaseProvider
+import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'notification_service.dart';
-import 'sync_service.dart'; // for sharedPrefsProvider
 
 // ── RolloverService ───────────────────────────────────────────────────────────
 
@@ -137,6 +138,6 @@ final rolloverServiceProvider = Provider<RolloverService>((ref) {
   return RolloverService(
     db:                  ref.read(appDatabaseProvider),
     notificationService: ref.read(notificationServiceProvider),
-    prefs:               ref.read(sharedPrefsProvider),
+    prefs:               ref.read(sharedPreferencesProvider),
   );
 });

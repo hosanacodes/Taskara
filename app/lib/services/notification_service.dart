@@ -6,7 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz_data;
 
 import '../models/task.dart';
-import 'sync_service.dart'; // sharedPrefsProvider lives there
+import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 
 // ── Notification ID ranges ────────────────────────────────────────────────────
 //   0              — morning digest (daily repeating)
@@ -314,6 +314,8 @@ class NotificationService {
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
       payload: payload,
     );
   }
@@ -337,8 +339,10 @@ class NotificationService {
           icon:               '@mipmap/ic_launcher',
         ),
       ),
-      matchDateTimeComponents: DateTimeComponents.time, // repeats daily at same time
+      matchDateTimeComponents: DateTimeComponents.time,
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
       payload: payload,
     );
   }
@@ -378,5 +382,5 @@ class NotificationService {
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 final notificationServiceProvider = Provider<NotificationService>((ref) {
-  return NotificationService(prefs: ref.read(sharedPrefsProvider));
+  return NotificationService(prefs: ref.read(sharedPreferencesProvider));
 });

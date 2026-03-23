@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -15,15 +16,10 @@ final secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
 
 // ── Google Sign-In provider ───────────────────────────────────────────────────
 
-/// The Google Sign-In instance.
-/// Flutter uses this SDK only to get the ID token from Google.
-/// The actual user creation / JWT issuing is done by your FastAPI backend.
 final googleSignInProvider = Provider<GoogleSignIn>((ref) {
   return GoogleSignIn(
     // Your Android OAuth 2.0 client ID from Google Cloud Console.
-    // Format: XXXXXXXXXX-xxxx.apps.googleusercontent.com
-    // Found at: console.cloud.google.com → APIs & Services → Credentials
-    clientId: 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com',
+    clientId: '223525461744-dun06akcpiepoegjhr8eobaeh8ce3stv.apps.googleusercontent.com',
     scopes: ['email', 'profile'],
   );
 });
@@ -34,16 +30,10 @@ enum AuthStatus { loading, authenticated, unauthenticated, guest }
 
 class AuthState {
   final AuthStatus status;
-  final String? userId;
-  final String? accessToken;
-  final DateTime? guestStartedAt;
-  final DateTime? nudgeDismissedAt;
-
-  /// Set during sign-in so the UI can show a loading overlay.
-  final bool isLoading;
-
-  /// Set if the last sign-in attempt failed.
-  final String? errorMessage;
+  final String?    userId;
+  final String?    accessToken;
+  final DateTime?  guestStartedAt;
+  final DateTime?  nudgeDismissedAt;
 
   const AuthState({
     required this.status,
@@ -51,8 +41,6 @@ class AuthState {
     this.accessToken,
     this.guestStartedAt,
     this.nudgeDismissedAt,
-    this.isLoading  = false,
-    this.errorMessage,
   });
 
   const AuthState.loading()
@@ -60,18 +48,14 @@ class AuthState {
         userId = null,
         accessToken = null,
         guestStartedAt = null,
-        nudgeDismissedAt = null,
-        isLoading = false,
-        errorMessage = null;
+        nudgeDismissedAt = null;
 
   const AuthState.unauthenticated()
       : status = AuthStatus.unauthenticated,
         userId = null,
         accessToken = null,
         guestStartedAt = null,
-        nudgeDismissedAt = null,
-        isLoading = false,
-        errorMessage = null;
+        nudgeDismissedAt = null;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
   bool get isGuest         => status == AuthStatus.guest;
@@ -90,12 +74,10 @@ class AuthState {
 
   AuthState copyWith({
     AuthStatus? status,
-    String? userId,
-    String? accessToken,
-    DateTime? guestStartedAt,
-    DateTime? nudgeDismissedAt,
-    bool? isLoading,
-    String? errorMessage,
+    String?     userId,
+    String?     accessToken,
+    DateTime?   guestStartedAt,
+    DateTime?   nudgeDismissedAt,
   }) {
     return AuthState(
       status:           status           ?? this.status,
@@ -103,8 +85,6 @@ class AuthState {
       accessToken:      accessToken      ?? this.accessToken,
       guestStartedAt:   guestStartedAt   ?? this.guestStartedAt,
       nudgeDismissedAt: nudgeDismissedAt ?? this.nudgeDismissedAt,
-      isLoading:        isLoading        ?? this.isLoading,
-      errorMessage:     errorMessage,   // always replace (null clears it)
     );
   }
 }
@@ -119,9 +99,9 @@ class AuthNotifier extends Notifier<AuthState> {
   static const _guestStartedAtKey = 'guest_started_at';
   static const _nudgeDismissedKey = 'nudge_dismissed_at';
 
-  FlutterSecureStorage get _storage  => ref.read(secureStorageProvider);
-  Dio                  get _dio      => ref.read(dioProvider);
-  GoogleSignIn         get _google   => ref.read(googleSignInProvider);
+  FlutterSecureStorage get _storage => ref.read(secureStorageProvider);
+  Dio                  get _dio     => ref.read(dioProvider);
+  GoogleSignIn         get _google  => ref.read(googleSignInProvider);
 
   @override
   AuthState build() {
@@ -162,57 +142,32 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   // ── Google Sign-In ────────────────────────────────────────────────────────
-  //
-  // Flow:
-  //   1. Google SDK opens the consent screen on device
-  //   2. Google returns an ID token (proves the user is who they say they are)
-  //   3. We send that ID token to POST /auth/google on your FastAPI backend
-  //   4. FastAPI verifies it with Google, creates/finds the user, returns JWTs
-  //   5. We store the JWTs and update state
 
   Future<void> signInWithGoogle() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final account = await _google.signIn();
-      if (account == null) {
-        // User cancelled the picker
-        state = state.copyWith(isLoading: false);
-        return;
-      }
+      if (account == null) return; // user cancelled
 
       final googleAuth = await account.authentication;
       final idToken    = googleAuth.idToken;
       if (idToken == null) throw Exception('Google did not return an ID token');
 
-      // Send to your FastAPI backend
-      final response = await _dio.post('/auth/google', data: {
-        'id_token': idToken,
-      });
-
+      final response = await _dio.post('/auth/google', data: {'id_token': idToken});
       await _handleTokenResponse(response.data);
     } on DioException catch (e) {
-      state = state.copyWith(
-        isLoading:    false,
-        errorMessage: _parseDioError(e),
-      );
+      // Rethrow so the login/register screen catch block can show the error
+      throw Exception(_parseDioError(e));
     } catch (e) {
-      state = state.copyWith(
-        isLoading:    false,
-        errorMessage: 'Sign-in failed. Please try again.',
-      );
+      throw Exception('Sign-in failed. Please try again.');
     }
   }
 
   // ── Email / Password Login ────────────────────────────────────────────────
-  //
-  // Calls POST /auth/login on your FastAPI backend.
-  // Backend verifies the password hash and returns JWTs.
 
   Future<void> signInWithEmail({
     required String email,
     required String password,
   }) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final response = await _dio.post('/auth/login', data: {
         'email':    email,
@@ -220,23 +175,16 @@ class AuthNotifier extends Notifier<AuthState> {
       });
       await _handleTokenResponse(response.data);
     } on DioException catch (e) {
-      state = state.copyWith(
-        isLoading:    false,
-        errorMessage: _parseDioError(e),
-      );
+      throw Exception(_parseDioError(e));
     }
   }
 
   // ── Register ──────────────────────────────────────────────────────────────
-  //
-  // Calls POST /auth/register on your FastAPI backend.
-  // Backend creates the account and returns JWTs immediately (no verify email in v1).
 
   Future<void> register({
     required String email,
     required String password,
   }) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final response = await _dio.post('/auth/register', data: {
         'email':    email,
@@ -244,17 +192,12 @@ class AuthNotifier extends Notifier<AuthState> {
       });
       await _handleTokenResponse(response.data);
     } on DioException catch (e) {
-      state = state.copyWith(
-        isLoading:    false,
-        errorMessage: _parseDioError(e),
-      );
+      throw Exception(_parseDioError(e));
     }
   }
 
   // ── Token handling ────────────────────────────────────────────────────────
 
-  /// Called by all three auth methods — stores tokens and flips state.
-  /// Also called externally after a silent refresh.
   Future<void> onLoginSuccess({
     required String userId,
     required String accessToken,
@@ -274,13 +217,11 @@ class AuthNotifier extends Notifier<AuthState> {
     );
   }
 
-  /// Called by the Dio interceptor after a silent token refresh.
   Future<void> onTokenRefresh(String newAccessToken) async {
     await _storage.write(key: _accessTokenKey, value: newAccessToken);
     state = state.copyWith(accessToken: newAccessToken);
   }
 
-  /// Get the stored refresh token — used by the Dio interceptor.
   Future<String?> getRefreshToken() {
     return _storage.read(key: _refreshTokenKey);
   }
@@ -314,25 +255,15 @@ class AuthNotifier extends Notifier<AuthState> {
 
   // ── Private helpers ───────────────────────────────────────────────────────
 
-  /// Parses the token response from any of the three auth endpoints.
-  /// All three return the same shape: { access_token, refresh_token, token_type }.
-  /// The backend doesn't currently return user_id in the token response,
-  /// so we decode it from the JWT payload (middle segment, base64).
   Future<void> _handleTokenResponse(Map<String, dynamic> data) async {
     final accessToken  = data['access_token']  as String?;
     final refreshToken = data['refresh_token'] as String?;
 
     if (accessToken == null || refreshToken == null) {
-      state = state.copyWith(
-        isLoading:    false,
-        errorMessage: 'Invalid response from server',
-      );
-      return;
+      throw Exception('Invalid response from server');
     }
 
-    // Decode user ID from JWT payload (no library needed — just base64)
     final userId = _decodeUserIdFromJwt(accessToken) ?? 'unknown';
-
     await onLoginSuccess(
       userId:       userId,
       accessToken:  accessToken,
@@ -340,21 +271,20 @@ class AuthNotifier extends Notifier<AuthState> {
     );
   }
 
-  /// Extracts the `sub` claim from a JWT without a library.
-  /// JWT structure: header.payload.signature (base64url encoded)
+  /// Extracts the `sub` claim from a JWT without any extra packages.
   String? _decodeUserIdFromJwt(String token) {
     try {
       final parts   = token.split('.');
       if (parts.length != 3) return null;
-      final payload = parts[1];
-      // Base64url → base64 (pad to multiple of 4)
-      final padded  = payload.padRight((payload.length + 3) ~/ 4 * 4, '=')
+      var payload   = parts[1];
+      // Pad base64url to a multiple of 4, convert to standard base64
+      payload = payload
+          .padRight((payload.length + 3) ~/ 4 * 4, '=')
           .replaceAll('-', '+')
           .replaceAll('_', '/');
-      final decoded = String.fromCharCodes(
-        Uri.decodeFull(padded).codeUnits,
+      final decoded = Uri.decodeFull(
+        String.fromCharCodes(base64Decode(payload)),
       );
-      // Simple extraction of "sub" without dart:convert to keep import clean
       final match = RegExp(r'"sub"\s*:\s*"([^"]+)"').firstMatch(decoded);
       return match?.group(1);
     } catch (_) {
