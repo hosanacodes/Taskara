@@ -238,11 +238,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
+      // Task detail is primarily opened via TaskDetailScreen.show(context, id)
+      // as a draggable bottom sheet. This route is kept only as a deep-link
+      // fallback — it renders the full-screen variant.
       GoRoute(
         path: AppRoutes.taskDetail,
         pageBuilder: (context, state) {
           final taskId = state.pathParameters['id']!;
-          return _slideUpModal(
+          return _fadeTransition(
             state,
             TaskDetailScreen(taskId: taskId),
           );

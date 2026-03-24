@@ -27,7 +27,49 @@ import 'package:taskara/database/app_database.dart';
 
 class TaskDetailScreen extends ConsumerStatefulWidget {
   final String taskId;
-  const TaskDetailScreen({super.key, required this.taskId});
+
+  /// When true the widget renders as a bottom sheet panel (no Scaffold/AppBar).
+  /// Pass [scrollController] from DraggableScrollableSheet so scroll and drag
+  /// work together seamlessly.
+  final bool asSheet;
+  final ScrollController? scrollController;
+
+  const TaskDetailScreen({
+    super.key,
+    required this.taskId,
+    this.asSheet = false,
+    this.scrollController,
+  });
+
+  // ── Static helper — open as a draggable bottom sheet ─────────────────────
+  //
+  // Usage (in any widget):
+  //   TaskDetailScreen.show(context, task.id);
+  //
+  // Replace every: context.push(AppRoutes.taskDetailPath(task.id))
+  // With:          TaskDetailScreen.show(context, task.id)
+
+  static Future<void> show(BuildContext context, String taskId) {
+    return showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      useRootNavigator: true,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        expand: false,
+        snap: true,
+        snapSizes: const [0.6, 0.95],
+        builder: (ctx, scrollController) => TaskDetailScreen(
+          taskId: taskId,
+          asSheet: true,
+          scrollController: scrollController,
+        ),
+      ),
+    );
+  }
 
   @override
   ConsumerState<TaskDetailScreen> createState() => _TaskDetailScreenState();
@@ -41,10 +83,34 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     final taskAsync = ref.watch(taskByIdProvider(widget.taskId));
 
     return taskAsync.when(
-      loading: () => const _LoadingScaffold(),
-      error: (_, __) => _ErrorScaffold(onBack: () => context.pop()),
+      loading: () => widget.asSheet
+          ? const _SheetLoadingState()
+          : const _LoadingScaffold(),
+      error: (_, __) => widget.asSheet
+          ? _SheetErrorState(onClose: () => Navigator.pop(context))
+          : _ErrorScaffold(onBack: () => context.pop()),
       data: (task) {
-        if (task == null) return _ErrorScaffold(onBack: () => context.pop());
+        if (task == null) {
+          return widget.asSheet
+              ? _SheetErrorState(onClose: () => Navigator.pop(context))
+              : _ErrorScaffold(onBack: () => context.pop());
+        }
+
+        if (widget.asSheet) {
+          return _DetailSheet(
+            task: task,
+            scrollController: widget.scrollController,
+            isChangingStatus: _isChangingStatus,
+            onStatusChange: _changeStatus,
+            onDelete: () => _showDeleteSheet(task),
+            onEdit: () {
+              // Dismiss the sheet first, then open the full-screen edit form
+              Navigator.pop(context);
+              context.push(AppRoutes.taskEditPath(task.id));
+            },
+          );
+        }
+
         return _DetailScaffold(
           task: task,
           isChangingStatus: _isChangingStatus,
@@ -71,12 +137,13 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      useRootNavigator: true,
       builder: (_) => _DeleteSheet(
         taskTitle: task.title,
         onConfirm: () async {
-          Navigator.pop(context);
+          Navigator.pop(context);  // close delete confirmation
+          Navigator.pop(context);  // close task detail sheet
           await ref.read(taskNotifierProvider.notifier).deleteTask(task.id);
-          if (mounted) context.pop();
         },
       ),
     );
@@ -84,7 +151,257 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Main content scaffold
+// Bottom sheet variant — glass container with drag handle
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _DetailSheet extends StatelessWidget {
+  final Task task;
+  final ScrollController? scrollController;
+  final bool isChangingStatus;
+  final void Function(Task, String) onStatusChange;
+  final VoidCallback onDelete;
+  final VoidCallback onEdit;
+
+  const _DetailSheet({
+    required this.task,
+    required this.scrollController,
+    required this.isChangingStatus,
+    required this.onStatusChange,
+    required this.onDelete,
+    required this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark    = Theme.of(context).brightness == Brightness.dark;
+    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
+    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.white.withOpacity(0.08)
+                : Colors.white.withOpacity(0.75),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withOpacity(isDark ? 0.14 : 0.55),
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Column(
+            children: [
+              // ── Drag handle + top bar ─────────────────────────────────────
+              _SheetTopBar(
+                primary: primary,
+                secondary: secondary,
+                onEdit: onEdit,
+                onClose: () => Navigator.pop(context),
+              ),
+
+              // ── Scrollable content ────────────────────────────────────────
+              Expanded(
+                child: _DetailContent(
+                  task: task,
+                  scrollController: scrollController,
+                  isChangingStatus: isChangingStatus,
+                  onStatusChange: onStatusChange,
+                  onDelete: onDelete,
+                  isDark: isDark,
+                  primary: primary,
+                  secondary: secondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sheet top bar — drag handle + title row + edit/close actions
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SheetTopBar extends StatelessWidget {
+  final Color primary;
+  final Color secondary;
+  final VoidCallback onEdit;
+  final VoidCallback onClose;
+
+  const _SheetTopBar({
+    required this.primary,
+    required this.secondary,
+    required this.onEdit,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+      child: Column(
+        children: [
+          // Drag handle
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: primary.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Edit / close row
+          Row(
+            children: [
+              Text(
+                'Task',
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: secondary,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: onEdit,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Edit',
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              GestureDetector(
+                onTap: onClose,
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: primary.withOpacity(0.08),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared scrollable content — used by both sheet and full-screen variants
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _DetailContent extends ConsumerWidget {
+  final Task task;
+  final ScrollController? scrollController;
+  final bool isChangingStatus;
+  final void Function(Task, String) onStatusChange;
+  final VoidCallback onDelete;
+  final bool isDark;
+  final Color primary;
+  final Color secondary;
+
+  const _DetailContent({
+    required this.task,
+    required this.scrollController,
+    required this.isChangingStatus,
+    required this.onStatusChange,
+    required this.onDelete,
+    required this.isDark,
+    required this.primary,
+    required this.secondary,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categoryAsync = task.categoryId != null
+        ? ref.watch(categoryByIdProvider(task.categoryId!))
+        : const AsyncData<Category?>(null);
+    final category = categoryAsync.value;
+
+    return SingleChildScrollView(
+      controller: scrollController,
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _HeaderCard(task: task, category: category, isDark: isDark),
+          const SizedBox(height: 12),
+          _ActionButtons(
+            task: task,
+            isLoading: isChangingStatus,
+            onStatusChange: (s) => onStatusChange(task, s),
+          ),
+          const SizedBox(height: 12),
+          _DetailsCard(task: task, isDark: isDark, secondary: secondary),
+          const SizedBox(height: 12),
+          if (task.description != null && task.description!.isNotEmpty) ...[
+            _NotesCard(notes: task.description!, isDark: isDark, primary: primary),
+            const SizedBox(height: 12),
+          ],
+          if (task.subtasks.isNotEmpty) ...[
+            _SubtasksCard(task: task, isDark: isDark, primary: primary),
+            const SizedBox(height: 12),
+          ],
+          if (task.tags.isNotEmpty) ...[
+            _TagsCard(tags: task.tags),
+            const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: onDelete,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.statusOverdue,
+              ),
+              child: const Text(
+                'Delete Task',
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Full-screen scaffold variant (kept for router deep-link fallback)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DetailScaffold extends ConsumerWidget {
@@ -104,15 +421,9 @@ class _DetailScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isDark     = Theme.of(context).brightness == Brightness.dark;
-    final primary    = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final secondary  = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-
-    // Resolve category
-    final categoryAsync = task.categoryId != null
-        ? ref.watch(categoryByIdProvider(task.categoryId!))
-        : const AsyncData<Category?>(null);
-    final category = categoryAsync.value;
+    final isDark    = Theme.of(context).brightness == Brightness.dark;
+    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
+    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -121,73 +432,22 @@ class _DetailScaffold extends ConsumerWidget {
         onEdit: onEdit,
         isDark: isDark,
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ── Header ───────────────────────────────────────────────────
-            _HeaderCard(task: task, category: category, isDark: isDark),
-            const SizedBox(height: 12),
-
-            // ── Action buttons ────────────────────────────────────────────
-            _ActionButtons(
-              task: task,
-              isLoading: isChangingStatus,
-              onStatusChange: (s) => onStatusChange(task, s),
-            ),
-            const SizedBox(height: 12),
-
-            // ── Details ───────────────────────────────────────────────────
-            _DetailsCard(task: task, isDark: isDark, secondary: secondary),
-            const SizedBox(height: 12),
-
-            // ── Notes ─────────────────────────────────────────────────────
-            if (task.description != null && task.description!.isNotEmpty) ...[
-              _NotesCard(notes: task.description!, isDark: isDark, primary: primary),
-              const SizedBox(height: 12),
-            ],
-
-            // ── Subtasks ──────────────────────────────────────────────────
-            if (task.subtasks.isNotEmpty) ...[
-              _SubtasksCard(task: task, isDark: isDark, primary: primary),
-              const SizedBox(height: 12),
-            ],
-
-            // ── Tags ──────────────────────────────────────────────────────
-            if (task.tags.isNotEmpty) ...[
-              _TagsCard(tags: task.tags),
-              const SizedBox(height: 12),
-            ],
-
-            // ── Delete ────────────────────────────────────────────────────
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton(
-                onPressed: onDelete,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.statusOverdue,
-                ),
-                child: const Text(
-                  'Delete Task',
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      body: _DetailContent(
+        task: task,
+        scrollController: null,
+        isChangingStatus: isChangingStatus,
+        onStatusChange: onStatusChange,
+        onDelete: onDelete,
+        isDark: isDark,
+        primary: primary,
+        secondary: secondary,
       ),
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// App bar
+// App bar — full-screen variant only
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DetailAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -257,7 +517,6 @@ class _HeaderCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Title
           Text(
             task.title,
             style: TextStyle(
@@ -271,8 +530,6 @@ class _HeaderCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Category + Priority row
           Wrap(
             spacing: 8,
             runSpacing: 6,
@@ -286,11 +543,7 @@ class _HeaderCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-
-          // Status badge
           StatusBadge.fromString(task.status),
-
-          // Overdue indicator
           if (task.isOverdue) ...[
             const SizedBox(height: 6),
             _OverdueChip(days: task.daysOverdue),
@@ -364,9 +617,7 @@ class _ActionButtons extends StatelessWidget {
 
     return GlassCard(
       padding: const EdgeInsets.all(12),
-      child: Row(
-        children: _buildButtons(),
-      ),
+      child: Row(children: _buildButtons()),
     );
   }
 
@@ -392,7 +643,6 @@ class _ActionButtons extends StatelessWidget {
         ),
       ];
     }
-
     if (task.isOngoing) {
       return [
         Expanded(
@@ -405,8 +655,6 @@ class _ActionButtons extends StatelessWidget {
         ),
       ];
     }
-
-    // Done
     return [
       Expanded(
         child: _ActionBtn(
@@ -521,8 +769,8 @@ class _DetailsCard extends StatelessWidget {
     if (rows.isEmpty) return const SizedBox.shrink();
 
     final dividerColor = (isDark
-        ? AppColors.textSecondaryDark
-        : AppColors.textSecondaryLight)
+            ? AppColors.textSecondaryDark
+            : AppColors.textSecondaryLight)
         .withOpacity(0.2);
 
     return GlassCard(
@@ -541,11 +789,9 @@ class _DetailsCard extends StatelessWidget {
   static String _formatDateTime(DateTime dt) {
     const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    final day    = days[dt.weekday - 1];
-    final month  = months[dt.month - 1];
     final hour   = dt.hour.toString().padLeft(2, '0');
     final min    = dt.minute.toString().padLeft(2, '0');
-    return '$day ${dt.day} $month ${dt.year}  $hour:$min';
+    return '${days[dt.weekday - 1]} ${dt.day} ${months[dt.month - 1]} ${dt.year}  $hour:$min';
   }
 
   static String _formatDuration(int mins) {
@@ -674,19 +920,15 @@ class _SubtasksCard extends ConsumerStatefulWidget {
 }
 
 class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
-  // Optimistic toggle state: subtaskId → isDone
   final Map<String, bool> _localState = {};
 
   @override
   Widget build(BuildContext context) {
-    final subtasks = widget.task.subtasks;
-    final doneCount = subtasks.where((s) {
-      return _localState[s.id] ?? s.isDone;
-    }).length;
-    final total = subtasks.length;
-    final progress = total == 0 ? 0.0 : doneCount / total;
+    final subtasks  = widget.task.subtasks;
+    final doneCount = subtasks.where((s) => _localState[s.id] ?? s.isDone).length;
+    final total     = subtasks.length;
+    final progress  = total == 0 ? 0.0 : doneCount / total;
 
-    // Get category colour for the progress bar
     Color progressColor = AppColors.accent;
     if (widget.task.categoryId != null) {
       final catAsync = ref.watch(categoryByIdProvider(widget.task.categoryId!));
@@ -697,14 +939,9 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
           Row(
             children: [
-              Icon(
-                Icons.checklist_rounded,
-                size: 16,
-                color: widget.primary.withOpacity(0.6),
-              ),
+              Icon(Icons.checklist_rounded, size: 16, color: widget.primary.withOpacity(0.6)),
               const SizedBox(width: 8),
               Text(
                 'Sub-tasks',
@@ -727,8 +964,6 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
             ],
           ),
           const SizedBox(height: 8),
-
-          // Progress bar
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
@@ -739,8 +974,6 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Subtask rows
           ...subtasks.map((s) {
             final done = _localState[s.id] ?? s.isDone;
             return _SubtaskRow(
@@ -756,16 +989,12 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
   }
 
   Future<void> _toggle(Subtask s) async {
-    // Optimistic update
     setState(() => _localState[s.id] = !((_localState[s.id] ?? s.isDone)));
-
-    // Persist via DAO — Step 9 will wire this through a proper SubtaskNotifier.
-    // For now we call the DAO directly.
     try {
       final db = ref.read(appDatabaseProvider);
-      await db.subtasksDao.toggleSubtaskDone(s.id, !s.isDone, DateTime.now().millisecondsSinceEpoch);
+      await db.subtasksDao.toggleSubtaskDone(
+          s.id, !s.isDone, DateTime.now().millisecondsSinceEpoch);
     } catch (_) {
-      // Revert on failure
       if (mounted) setState(() => _localState.remove(s.id));
     }
   }
@@ -801,18 +1030,12 @@ class _SubtaskRow extends StatelessWidget {
                 color: isDone ? AppColors.statusDone : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
-                  color: isDone
-                      ? AppColors.statusDone
-                      : primary.withOpacity(0.35),
+                  color: isDone ? AppColors.statusDone : primary.withOpacity(0.35),
                   width: 1.5,
                 ),
               ),
               child: isDone
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 13,
-                      color: Colors.white,
-                    )
+                  ? const Icon(Icons.check_rounded, size: 13, color: Colors.white)
                   : null,
             ),
             const SizedBox(width: 10),
@@ -894,17 +1117,14 @@ class _DeleteSheet extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Drag handle
               Container(
-                width: 36,
-                height: 4,
+                width: 36, height: 4,
                 decoration: BoxDecoration(
                   color: primary.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               const SizedBox(height: 20),
-
               Text(
                 'Delete this task?',
                 style: TextStyle(
@@ -926,7 +1146,6 @@ class _DeleteSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-
               Row(
                 children: [
                   Expanded(
@@ -942,10 +1161,7 @@ class _DeleteSheet extends StatelessWidget {
                       ),
                       child: const Text(
                         'Cancel',
-                        style: TextStyle(
-                          fontFamily: 'Nunito',
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
@@ -964,10 +1180,7 @@ class _DeleteSheet extends StatelessWidget {
                       ),
                       child: const Text(
                         'Delete',
-                        style: TextStyle(
-                          fontFamily: 'Nunito',
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -982,7 +1195,54 @@ class _DeleteSheet extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Loading / error states
+// Sheet loading / error states
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SheetLoadingState extends StatelessWidget {
+  const _SheetLoadingState();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: Container(
+        color: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0E8FD),
+        child: const Center(
+          child: CircularProgressIndicator(color: AppColors.accent),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetErrorState extends StatelessWidget {
+  final VoidCallback onClose;
+  const _SheetErrorState({required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark   = Theme.of(context).brightness == Brightness.dark;
+    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: Container(
+        color: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0E8FD),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text('Task not found', style: TextStyle(fontFamily: 'Nunito', color: secondary)),
+            const SizedBox(height: 16),
+            TextButton(onPressed: onClose, child: const Text('Close')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Full-screen loading / error states
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _LoadingScaffold extends StatelessWidget {
@@ -990,11 +1250,9 @@ class _LoadingScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return const Scaffold(
       backgroundColor: Colors.transparent,
-      body: const Center(
-        child: CircularProgressIndicator(color: AppColors.accent),
-      ),
+      body: Center(child: CircularProgressIndicator(color: AppColors.accent)),
     );
   }
 }
@@ -1015,10 +1273,7 @@ class _ErrorScaffold extends StatelessWidget {
         ),
       ),
       body: Center(
-        child: Text(
-          'Task not found',
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
+        child: Text('Task not found', style: Theme.of(context).textTheme.bodyLarge),
       ),
     );
   }

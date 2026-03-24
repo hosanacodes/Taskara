@@ -21,6 +21,7 @@ import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/guest_nudge_sheet.dart';
+import 'package:taskara/screens/task/task_detail_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen
@@ -628,7 +629,7 @@ class _TaskRow extends ConsumerWidget {
     final catColor  = category?.flutterColor ?? AppColors.accent;
 
     return GestureDetector(
-      onTap: () => context.push(AppRoutes.taskDetailPath(task.id)),
+      onTap: () => TaskDetailScreen.show(context, task.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(

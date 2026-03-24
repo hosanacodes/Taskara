@@ -15,6 +15,7 @@ import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/overdue_banner.dart';
 import 'package:taskara/widgets/status_badge.dart';
 import 'package:taskara/widgets/glass_container.dart';
+import 'package:taskara/screens/task/task_detail_screen.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -480,7 +481,7 @@ class _TimelineTaskCard extends ConsumerWidget {
     final isOver  = task.isOverdue;
 
     return GestureDetector(
-      onTap: () => context.push(AppRoutes.taskDetailPath(task.id)),
+      onTap: () => TaskDetailScreen.show(context, task.id),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: Container(
