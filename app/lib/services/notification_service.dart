@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -302,22 +303,38 @@ class NotificationService {
     String? payload,
   }) async {
     final tzAt = tz.TZDateTime.from(at, tz.local);
-    await _plugin.zonedSchedule(
-      id, title, body, tzAt,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id, channel.name,
-          channelDescription: channel.description,
-          importance:         channel.importance,
-          enableVibration:    channel.enableVibration,
-          icon:               '@mipmap/ic_launcher',
-        ),
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        channel.id, channel.name,
+        channelDescription: channel.description,
+        importance:         channel.importance,
+        enableVibration:    channel.enableVibration,
+        icon:               '@mipmap/ic_launcher',
       ),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      payload: payload,
     );
+    try {
+      await _plugin.zonedSchedule(
+        id, title, body, tzAt, details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: payload,
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'exact_alarms_not_permitted') {
+        // Android 12+ device has not granted SCHEDULE_EXACT_ALARM permission.
+        // Fall back to inexact — fires within a few minutes of the scheduled time.
+        await _plugin.zonedSchedule(
+          id, title, body, tzAt, details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          payload: payload,
+        );
+      } else {
+        rethrow;
+      }
+    }
   }
 
   Future<void> _scheduleDailyRepeating({
@@ -329,22 +346,37 @@ class NotificationService {
     String? payload,
   }) async {
     final tzAt = tz.TZDateTime.from(at, tz.local);
-    await _plugin.zonedSchedule(
-      id, title, body, tzAt,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id, channel.name,
-          channelDescription: channel.description,
-          importance:         channel.importance,
-          icon:               '@mipmap/ic_launcher',
-        ),
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        channel.id, channel.name,
+        channelDescription: channel.description,
+        importance:         channel.importance,
+        icon:               '@mipmap/ic_launcher',
       ),
-      matchDateTimeComponents: DateTimeComponents.time,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      payload: payload,
     );
+    try {
+      await _plugin.zonedSchedule(
+        id, title, body, tzAt, details,
+        matchDateTimeComponents: DateTimeComponents.time,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: payload,
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'exact_alarms_not_permitted') {
+        await _plugin.zonedSchedule(
+          id, title, body, tzAt, details,
+          matchDateTimeComponents: DateTimeComponents.time,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          payload: payload,
+        );
+      } else {
+        rethrow;
+      }
+    }
   }
 
   // ── Notification tap stream ───────────────────────────────────────────────

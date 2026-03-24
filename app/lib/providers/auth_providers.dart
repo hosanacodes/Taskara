@@ -18,6 +18,9 @@ final secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
 
 final googleSignInProvider = Provider<GoogleSignIn>((ref) {
   return GoogleSignIn(
+    // serverClientId must be the WEB client ID — this tells Google to return
+    // an ID token that the FastAPI backend can verify via POST /auth/google.
+    // Do NOT use the Android client ID here — that causes ApiException error 10.
     serverClientId: '223525461744-8en93cosjm02kp6ekvqr7ndtffjccebm.apps.googleusercontent.com',
     scopes: ['email', 'profile'],
   );
@@ -31,6 +34,8 @@ class AuthState {
   final AuthStatus status;
   final String?    userId;
   final String?    accessToken;
+  final String?    displayName;
+  final String?    email;
   final DateTime?  guestStartedAt;
   final DateTime?  nudgeDismissedAt;
 
@@ -38,6 +43,8 @@ class AuthState {
     required this.status,
     this.userId,
     this.accessToken,
+    this.displayName,
+    this.email,
     this.guestStartedAt,
     this.nudgeDismissedAt,
   });
@@ -46,6 +53,8 @@ class AuthState {
       : status = AuthStatus.loading,
         userId = null,
         accessToken = null,
+        displayName = null,
+        email = null,
         guestStartedAt = null,
         nudgeDismissedAt = null;
 
@@ -53,12 +62,34 @@ class AuthState {
       : status = AuthStatus.unauthenticated,
         userId = null,
         accessToken = null,
+        displayName = null,
+        email = null,
         guestStartedAt = null,
         nudgeDismissedAt = null;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
   bool get isGuest         => status == AuthStatus.guest;
   bool get canSync         => isAuthenticated;
+
+  /// Best available display label — name → email → userId (if not a UUID) → dash.
+  String get displayLabel {
+    if (displayName != null && displayName!.isNotEmpty) return displayName!;
+    if (email != null && email!.isNotEmpty) return email!;
+    // Don't surface raw UUIDs to the user
+    final id = userId;
+    if (id == null) return '—';
+    final isUuid = RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    ).hasMatch(id);
+    return isUuid ? '—' : id;
+  }
+
+  /// First character for the avatar, uppercased.
+  String get avatarInitial {
+    final src = displayName ?? email;
+    if (src != null && src.isNotEmpty) return src.substring(0, 1).toUpperCase();
+    return '?';
+  }
 
   bool get isGuestOver7Days {
     if (guestStartedAt == null) return false;
@@ -75,6 +106,8 @@ class AuthState {
     AuthStatus? status,
     String?     userId,
     String?     accessToken,
+    String?     displayName,
+    String?     email,
     DateTime?   guestStartedAt,
     DateTime?   nudgeDismissedAt,
   }) {
@@ -82,6 +115,8 @@ class AuthState {
       status:           status           ?? this.status,
       userId:           userId           ?? this.userId,
       accessToken:      accessToken      ?? this.accessToken,
+      displayName:      displayName      ?? this.displayName,
+      email:            email            ?? this.email,
       guestStartedAt:   guestStartedAt   ?? this.guestStartedAt,
       nudgeDismissedAt: nudgeDismissedAt ?? this.nudgeDismissedAt,
     );
@@ -94,6 +129,8 @@ class AuthNotifier extends Notifier<AuthState> {
   static const _accessTokenKey    = 'access_token';
   static const _refreshTokenKey   = 'refresh_token';
   static const _userIdKey         = 'user_id';
+  static const _displayNameKey    = 'display_name';
+  static const _emailKey          = 'email';
   static const _guestModeKey      = 'guest_mode';
   static const _guestStartedAtKey = 'guest_started_at';
   static const _nudgeDismissedKey = 'nudge_dismissed_at';
@@ -128,12 +165,16 @@ class AuthNotifier extends Notifier<AuthState> {
 
     final accessToken = await storage.read(key: _accessTokenKey);
     final userId      = await storage.read(key: _userIdKey);
+    final displayName = await storage.read(key: _displayNameKey);
+    final email       = await storage.read(key: _emailKey);
 
     if (accessToken != null && userId != null) {
       state = AuthState(
         status:      AuthStatus.authenticated,
         userId:      userId,
         accessToken: accessToken,
+        displayName: displayName,
+        email:       email,
       );
     } else {
       state = const AuthState.unauthenticated();
@@ -152,9 +193,12 @@ class AuthNotifier extends Notifier<AuthState> {
       if (idToken == null) throw Exception('Google did not return an ID token');
 
       final response = await _dio.post('/auth/google', data: {'id_token': idToken});
-      await _handleTokenResponse(response.data);
+      await _handleTokenResponse(
+        response.data,
+        displayName: account.displayName,
+        email:       account.email,
+      );
     } on DioException catch (e) {
-      // Rethrow so the login/register screen catch block can show the error
       throw Exception(_parseDioError(e));
     } catch (e) {
       throw Exception('Sign-in failed. Please try again.');
@@ -201,10 +245,14 @@ class AuthNotifier extends Notifier<AuthState> {
     required String userId,
     required String accessToken,
     required String refreshToken,
+    String? displayName,
+    String? email,
   }) async {
     await _storage.write(key: _accessTokenKey,  value: accessToken);
     await _storage.write(key: _refreshTokenKey, value: refreshToken);
     await _storage.write(key: _userIdKey,       value: userId);
+    if (displayName != null) await _storage.write(key: _displayNameKey, value: displayName);
+    if (email != null)       await _storage.write(key: _emailKey,       value: email);
     await _storage.delete(key: _guestModeKey);
     await _storage.delete(key: _guestStartedAtKey);
     await _storage.delete(key: _nudgeDismissedKey);
@@ -213,6 +261,8 @@ class AuthNotifier extends Notifier<AuthState> {
       status:      AuthStatus.authenticated,
       userId:      userId,
       accessToken: accessToken,
+      displayName: displayName,
+      email:       email,
     );
   }
 
@@ -247,14 +297,31 @@ class AuthNotifier extends Notifier<AuthState> {
   // ── Sign out ──────────────────────────────────────────────────────────────
 
   Future<void> signOut() async {
-    await _storage.deleteAll();
-    try { await _google.signOut(); } catch (_) {}
+    for (final key in [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _userIdKey,
+      _displayNameKey,
+      _emailKey,
+      _guestModeKey,
+      _guestStartedAtKey,
+      _nudgeDismissedKey,
+    ]) {
+      try { await _storage.delete(key: key); } catch (_) {}
+    }
+    // Do NOT call _google.signOut() here — it corrupts the GoogleSignIn
+    // instance state on Android and causes ApiException error 10 on the
+    // next signIn() call. Clearing local tokens is sufficient.
     state = const AuthState.unauthenticated();
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
 
-  Future<void> _handleTokenResponse(Map<String, dynamic> data) async {
+  Future<void> _handleTokenResponse(
+    Map<String, dynamic> data, {
+    String? displayName,
+    String? email,
+  }) async {
     final accessToken  = data['access_token']  as String?;
     final refreshToken = data['refresh_token'] as String?;
 
@@ -267,6 +334,8 @@ class AuthNotifier extends Notifier<AuthState> {
       userId:       userId,
       accessToken:  accessToken,
       refreshToken: refreshToken,
+      displayName:  displayName,
+      email:        email,
     );
   }
 

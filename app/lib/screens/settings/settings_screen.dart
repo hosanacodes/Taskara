@@ -214,7 +214,7 @@ class SettingsScreen extends ConsumerWidget {
       confirmLabel: 'Sign out',
       destructive: false,
     );
-    if (ok) ref.read(authProvider.notifier).signOut();
+    if (ok) await ref.read(authProvider.notifier).signOut();
   }
 
   static Future<void> _confirmDeleteAccount(
@@ -319,7 +319,8 @@ class SettingsScreen extends ConsumerWidget {
   }) async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
         title: Text(title,
             style: const TextStyle(
                 fontFamily: 'Nunito', fontWeight: FontWeight.w700)),
@@ -327,12 +328,12 @@ class SettingsScreen extends ConsumerWidget {
             style: const TextStyle(fontFamily: 'Nunito')),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel',
                 style: TextStyle(fontFamily: 'Nunito')),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             style: TextButton.styleFrom(
               foregroundColor: destructive
                   ? AppColors.statusOverdue
@@ -403,8 +404,8 @@ class _AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isGuest  = authState.isGuest;
-    final label    = isGuest ? 'Guest mode' : (authState.userId ?? '—');
-    final sublabel = isGuest ? 'Data stored locally only' : 'Signed in';
+    final label    = isGuest ? 'Guest mode' : authState.displayLabel;
+    final sublabel = isGuest ? 'Data stored locally only' : (authState.email ?? 'Signed in');
 
     final syncDot = switch (syncState.status) {
       SyncStatus.idle    => AppColors.statusDone,
@@ -436,7 +437,7 @@ class _AccountCard extends StatelessWidget {
                 ),
                 child: Center(
                   child: Text(
-                    isGuest ? 'G' : (authState.userId?.substring(0, 1).toUpperCase() ?? '?'),
+                    isGuest ? 'G' : authState.avatarInitial,
                     style: const TextStyle(
                       fontFamily: 'Nunito',
                       fontSize: 18,
