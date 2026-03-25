@@ -3,22 +3,13 @@ import 'tag.dart';
 import 'subtask.dart';
 import 'recurrence_rule.dart';
 
-/// App-level Task model — used by providers, repositories, and screens.
-///
-/// Fields mirror the backend Task model and Pydantic TaskResponse schema
-/// exactly so JSON serialisation maps cleanly with no field name translation.
 class Task {
   final String id;
   final String userId;
   final String title;
   final String? description;
-
-  /// 'pending' | 'ongoing' | 'done'
   final String status;
-
-  /// 'low' | 'medium' | 'high' | 'urgent'
   final String priority;
-
   final DateTime? startAt;
   final DateTime? dueAt;
   final int? durationMins;
@@ -29,8 +20,6 @@ class Task {
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
-
-  // Related objects — populated by the repository when needed
   final List<Tag> tags;
   final List<Subtask> subtasks;
   final RecurrenceRule? recurrence;
@@ -61,7 +50,7 @@ class Task {
 
   bool get isPending => status == 'pending';
   bool get isOngoing => status == 'ongoing';
-  bool get isDone => status == 'done';
+  bool get isDone    => status == 'done';
 
   bool get isOverdue {
     if (isDone || dueAt == null) return false;
@@ -73,7 +62,33 @@ class Task {
     return DateTime.now().difference(dueAt!).inDays;
   }
 
-  // ── fromRow — converts a Drift TaskRow into a Task model ─────────────────
+  /// The first day this task appears on the calendar.
+  /// For pending/ongoing: startAt if set, otherwise createdAt.
+  DateTime get originDate => startAt ?? createdAt;
+
+  /// Returns true if this pending task has rolled over to [viewDay].
+  ///
+  /// A task rolls over when the viewing day is strictly after the origin
+  /// date — the task was not completed on its original day and has carried
+  /// forward. The UI renders a ↩ rollover indicator in this case.
+  bool isRolledOver(DateTime viewDay) {
+    if (!isPending) return false;
+    final origin = DateTime(originDate.year, originDate.month, originDate.day);
+    final view   = DateTime(viewDay.year,    viewDay.month,    viewDay.day);
+    return view.isAfter(origin);
+  }
+
+  /// Returns true if this ongoing task has passed its due date.
+  ///
+  /// Distinct from [isOverdue] (which fires for all statuses) — this is
+  /// specifically for ongoing tasks so the UI can apply a warning-amber
+  /// treatment instead of the standard overdue-red.
+  bool get isOngoingPastDue {
+    if (!isOngoing || dueAt == null) return false;
+    return dueAt!.isBefore(DateTime.now());
+  }
+
+  // ── fromRow ───────────────────────────────────────────────────────────────
 
   factory Task.fromRow(
     TaskRow row, {
@@ -112,7 +127,7 @@ class Task {
     );
   }
 
-  // ── fromJson — converts backend API JSON into a Task model ───────────────
+  // ── fromJson ──────────────────────────────────────────────────────────────
 
   factory Task.fromJson(Map<String, dynamic> json) {
     return Task(
@@ -151,7 +166,7 @@ class Task {
     );
   }
 
-  // ── toJson — converts Task to JSON for the sync queue payload ────────────
+  // ── toJson ────────────────────────────────────────────────────────────────
 
   Map<String, dynamic> toJson() {
     return {
@@ -174,7 +189,7 @@ class Task {
     };
   }
 
-  // ── copyWith — returns a modified copy (used by Riverpod state updates) ──
+  // ── copyWith ──────────────────────────────────────────────────────────────
 
   Task copyWith({
     String? id,

@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import '../models/task.dart';
 import '../theme/glass_theme.dart';
 import 'status_badge.dart';
 
-/// A compact task pill used in the Week View grid and the Day View all-day strip.
+/// A compact task pill used in the Week View grid and the Month View cells.
 ///
 /// Shows a status colour dot + truncated title on a category-coloured background.
-/// For multi-day ongoing tasks, [continuesLeft] / [continuesRight] add arrow indicators.
+///
+/// State indicators (shown instead of the status dot when applicable):
+///   ↩  [isRolledOver]     — pending task that has carried forward past its origin date
+///   ⚠  [isOngoingPastDue] — ongoing task that has passed its due date (amber tint)
 ///
 /// Usage:
 /// ```dart
@@ -13,12 +17,20 @@ import 'status_badge.dart';
 ///   title: 'Team Meeting',
 ///   categoryColor: Color(0xFF4CAF50),
 ///   status: TaskStatus.ongoing,
+///   task: task,
+///   viewDay: day,
 /// )
 /// ```
 class TaskChip extends StatelessWidget {
   final String title;
   final Color categoryColor;
   final TaskStatus status;
+
+  /// The full task model — used to derive rollover and past-due state.
+  final Task? task;
+
+  /// The calendar day this chip is being rendered on — needed for rollover check.
+  final DateTime? viewDay;
 
   /// If this task started before the visible period, show a left arrow.
   final bool continuesLeft;
@@ -36,23 +48,46 @@ class TaskChip extends StatelessWidget {
     required this.title,
     required this.categoryColor,
     required this.status,
+    this.task,
+    this.viewDay,
     this.continuesLeft  = false,
     this.continuesRight = false,
     this.isSpanning     = false,
     this.onTap,
   });
 
+  // ── Derived state ─────────────────────────────────────────────────────────
+
+  bool get _isRolledOver =>
+      task != null && viewDay != null && task!.isRolledOver(viewDay!);
+
+  bool get _isOngoingPastDue => task?.isOngoingPastDue ?? false;
+
+  static const Color _rolloverColor  = Color(0xFF6C63FF);
+  static const Color _pastDueColor   = Color(0xFFF59E0B);
+
+  Color get _resolvedColor {
+    if (_isOngoingPastDue) return _pastDueColor;
+    if (_isRolledOver)     return _rolloverColor;
+    return categoryColor;
+  }
+
   Color get _statusDotColor {
+    if (_isOngoingPastDue) return _pastDueColor;
+    if (_isRolledOver)     return _rolloverColor.withOpacity(0.8);
     return switch (status) {
-      TaskStatus.pending  => const Color(0xFFFFA726),
-      TaskStatus.ongoing  => const Color(0xFF42A5F5),
-      TaskStatus.done     => const Color(0xFF66BB6A),
-      TaskStatus.overdue  => const Color(0xFFEF5350),
+      TaskStatus.pending => const Color(0xFFFFA726),
+      TaskStatus.ongoing => const Color(0xFF42A5F5),
+      TaskStatus.done    => const Color(0xFF66BB6A),
+      TaskStatus.overdue => const Color(0xFFEF5350),
     };
   }
 
+  // ── Build ─────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
+    final clr    = _resolvedColor;
     final radius = BorderRadius.horizontal(
       left:  Radius.circular(continuesLeft  ? 4 : AppSpacing.radiusFull),
       right: Radius.circular(continuesRight ? 4 : AppSpacing.radiusFull),
@@ -64,10 +99,10 @@ class TaskChip extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: categoryColor.withOpacity(0.20),
+          color: clr.withOpacity(0.18),
           borderRadius: radius,
           border: Border.all(
-            color: categoryColor.withOpacity(0.50),
+            color: clr.withOpacity(0.50),
             width: 1.5,
           ),
         ),
@@ -75,19 +110,33 @@ class TaskChip extends StatelessWidget {
           mainAxisSize: isSpanning ? MainAxisSize.max : MainAxisSize.min,
           children: [
             if (continuesLeft) ...[
-              Icon(Icons.chevron_left, size: 12, color: categoryColor),
+              Icon(Icons.chevron_left, size: 12, color: clr),
               const SizedBox(width: 2),
             ] else ...[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: _statusDotColor,
-                  shape: BoxShape.circle,
+              // State icon takes priority over the plain status dot
+              if (_isOngoingPastDue)
+                Padding(
+                  padding: const EdgeInsets.only(right: 5),
+                  child: Icon(Icons.warning_amber_rounded, size: 10, color: _pastDueColor),
+                )
+              else if (_isRolledOver)
+                Padding(
+                  padding: const EdgeInsets.only(right: 5),
+                  child: Icon(Icons.replay_rounded, size: 10, color: _rolloverColor.withOpacity(0.8)),
+                )
+              else ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: _statusDotColor,
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 5),
+                const SizedBox(width: 5),
+              ],
             ],
+
             Flexible(
               child: Text(
                 title,
@@ -97,13 +146,14 @@ class TaskChip extends StatelessWidget {
                   fontFamily: 'Nunito',
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: categoryColor,
+                  color: clr,
                 ),
               ),
             ),
+
             if (continuesRight) ...[
               const SizedBox(width: 2),
-              Icon(Icons.chevron_right, size: 12, color: categoryColor),
+              Icon(Icons.chevron_right, size: 12, color: clr),
             ],
           ],
         ),

@@ -12,7 +12,7 @@ import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_chip.dart';
 import 'package:taskara/widgets/status_badge.dart';
-
+import 'package:taskara/screens/task/task_detail_screen.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -318,7 +318,7 @@ class _DayColumn extends ConsumerWidget {
                     (s) => s.name == t.status,
                     orElse: () => TaskStatus.pending,
                   ),
-                  onTap: () => context.push(AppRoutes.taskDetailPath(t.id)),
+                  onTap: () => TaskDetailScreen.show(context, t.id),
                 ),
               );
             }),

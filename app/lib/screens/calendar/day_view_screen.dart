@@ -19,10 +19,17 @@ import 'package:taskara/screens/task/task_detail_screen.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const double _hourHeight    = 64.0; // px per hour on the timeline
-const int    _startHour     = 6;    // 06:00
-const int    _endHour       = 23;   // 23:00 (last label)
-const double _timeColWidth  = 52.0;
+const double _hourHeight   = 64.0;
+const int    _startHour    = 6;
+const int    _endHour      = 23;
+const double _timeColWidth = 52.0;
+
+// ── Colours used for state indicators ────────────────────────────────────────
+
+/// Amber used for ongoing-past-due — distinct from the red overdue colour.
+const Color _ongoingPastDueColor  = Color(0xFFF59E0B);
+/// Subtle tint applied to rollover card backgrounds.
+const Color _rolloverTintColor    = Color(0xFF6C63FF); // same as accent, low opacity
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen
@@ -44,7 +51,6 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToNow());
-    // Refresh current-time line every minute
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -70,7 +76,6 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
   }
 
   void _goTo(DateTime day) => setState(() => _selectedDay = day);
-
   void _prevDay() => _goTo(_selectedDay.subtract(const Duration(days: 1)));
   void _nextDay() => _goTo(_selectedDay.add(const Duration(days: 1)));
 
@@ -86,17 +91,18 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
       for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
     };
 
-    final tasks     = tasksAsync.value ?? [];
-    final overdue   = ref.watch(overdueTasksProvider).value ?? [];
-    final allDay    = tasks.where((t) => t.startAt == null).toList();
-    final timed     = tasks.where((t) => t.startAt != null).toList();
+    final tasks   = tasksAsync.value ?? [];
+    final overdue = ref.watch(overdueTasksProvider).value ?? [];
+    final allDay  = tasks.where((t) => t.startAt == null && !t.isDone).toList();
+    final timed   = tasks.where((t) => t.startAt != null).toList();
+    // Done tasks without a startAt go into the all-day strip too
+    final doneAllDay = tasks.where((t) => t.isDone && t.startAt == null).toList();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
           SizedBox(height: topPad),
-          // ── App bar ──────────────────────────────────────────────────────
           _DayAppBar(
             day: _selectedDay,
             onPrev: _prevDay,
@@ -106,15 +112,14 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
             primary: primary,
             secondary: secondary,
           ),
-
-          // ── Overdue banner ───────────────────────────────────────────────
           OverdueBanner(count: overdue.length),
-
-          // ── All-day strip ────────────────────────────────────────────────
-          if (allDay.isNotEmpty)
-            _AllDayStrip(tasks: allDay, catMap: catMap, secondary: secondary),
-
-          // ── Timeline ─────────────────────────────────────────────────────
+          if (allDay.isNotEmpty || doneAllDay.isNotEmpty)
+            _AllDayStrip(
+              tasks: [...allDay, ...doneAllDay],
+              catMap: catMap,
+              secondary: secondary,
+              selectedDay: _selectedDay,
+            ),
           Expanded(
             child: tasksAsync.when(
               loading: () => const Center(
@@ -181,7 +186,8 @@ class _DayAppBar extends StatelessWidget {
 
   static String _fmt(DateTime dt) {
     const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const months = ['Jan','Feb','Mar','Apr','May','Jun',
+                    'Jul','Aug','Sep','Oct','Nov','Dec'];
     return '${days[dt.weekday - 1]}, ${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }
 
@@ -226,71 +232,100 @@ class _DayAppBar extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// All-day strip
+// All-day strip — tasks with no startAt (undated/rolling + done)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _AllDayStrip extends StatelessWidget {
   final List<Task> tasks;
   final Map<String, Category> catMap;
   final Color secondary;
+  final DateTime selectedDay;
 
   const _AllDayStrip({
     required this.tasks,
     required this.catMap,
     required this.secondary,
+    required this.selectedDay,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 44,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: secondary.withOpacity(0.1), width: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: _timeColWidth,
-            child: Text(
-              'All day',
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 11,
-                color: secondary,
-              ),
-              textAlign: TextAlign.right,
+          Text(
+            'All day',
+            style: TextStyle(
+              fontFamily: 'Nunito',
+              fontSize: 11,
+              color: secondary.withOpacity(0.6),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: tasks.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (_, i) {
-                final t   = tasks[i];
-                final cat = catMap[t.categoryId];
-                final clr = cat?.flutterColor ?? AppColors.accent;
-                return GestureDetector(
-                  onTap: () => context.push(AppRoutes.taskDetailPath(t.id)),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: clr.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: clr.withOpacity(0.5)),
-                    ),
-                    child: Text(
-                      t.title,
-                      style: TextStyle(
-                        fontFamily: 'Nunito',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: clr,
-                      ),
-                    ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: tasks.map((t) {
+              final cat        = catMap[t.categoryId];
+              final isRolled   = t.isRolledOver(selectedDay);
+              final isPastDue  = t.isOngoingPastDue;
+              final clr        = isPastDue
+                  ? _ongoingPastDueColor
+                  : isRolled
+                      ? _rolloverTintColor.withOpacity(0.7)
+                      : (cat?.flutterColor ?? AppColors.accent);
+
+              return GestureDetector(
+                onTap: () => TaskDetailScreen.show(context, t.id),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: clr.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: clr.withOpacity(0.4), width: 0.8),
                   ),
-                );
-              },
-            ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isRolled)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.replay_rounded,
+                            size: 11,
+                            color: _rolloverTintColor.withOpacity(0.8),
+                          ),
+                        ),
+                      if (isPastDue)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.warning_amber_rounded,
+                            size: 11,
+                            color: _ongoingPastDueColor,
+                          ),
+                        ),
+                      Text(
+                        t.title,
+                        style: TextStyle(
+                          fontFamily: 'Nunito',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: clr,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),
@@ -303,7 +338,7 @@ class _AllDayStrip extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 double _timeToY(int hour, int minute) =>
-    (hour - _startHour + minute / 60) * _hourHeight;
+    (hour - _startHour) * _hourHeight + (minute / 60) * _hourHeight;
 
 class _Timeline extends StatelessWidget {
   final ScrollController scrollCtrl;
@@ -344,7 +379,7 @@ class _Timeline extends StatelessWidget {
         height: totalH,
         child: Stack(
           children: [
-            // ── Hour lines & labels ────────────────────────────────────────
+            // Hour lines & labels
             ...List.generate(totalHours, (i) {
               final hour = _startHour + i;
               final y    = i * _hourHeight;
@@ -360,27 +395,32 @@ class _Timeline extends StatelessWidget {
               );
             }),
 
-            // ── Task cards ─────────────────────────────────────────────────
+            // Task cards
             ...timedTasks.map((t) {
-              final start  = t.startAt!;
-              final dur    = t.durationMins ?? 60;
-              final top    = _timeToY(start.hour, start.minute);
-              final height = (dur / 60) * _hourHeight;
+              final start      = t.startAt!;
+              final dur        = t.durationMins ?? 60;
+              final cardTop    = _timeToY(start.hour, start.minute);
+              final cardHeight = (dur / 60) * _hourHeight;
+              // Min height: 48px baseline + 20px extra when a state indicator
+              // row (Rolled over / Past due) is present to prevent overflow.
+              final hasIndicator = t.isRolledOver(selectedDay) || t.isOngoingPastDue;
+              final minHeight    = hasIndicator ? 72.0 : 48.0;
 
               return Positioned(
-                top: top,
+                top: cardTop,
                 left: _timeColWidth + 8,
                 right: 16,
-                height: height.clamp(48, double.infinity),
+                height: cardHeight.clamp(minHeight, double.infinity),
                 child: _TimelineTaskCard(
                   task: t,
                   category: catMap[t.categoryId],
+                  selectedDay: selectedDay,
                   isDark: isDark,
                 ),
               );
             }),
 
-            // ── Current time line ──────────────────────────────────────────
+            // Current time line
             if (_isToday && nowY >= 0)
               Positioned(
                 top: nowY - 1,
@@ -391,7 +431,6 @@ class _Timeline extends StatelessWidget {
                     Container(
                       width: 8,
                       height: 8,
-                      margin: const EdgeInsets.only(right: 0),
                       decoration: const BoxDecoration(
                         color: AppColors.statusOverdue,
                         shape: BoxShape.circle,
@@ -466,19 +505,61 @@ class _HourRow extends StatelessWidget {
 class _TimelineTaskCard extends ConsumerWidget {
   final Task task;
   final Category? category;
+  final DateTime selectedDay;
   final bool isDark;
 
   const _TimelineTaskCard({
     required this.task,
     required this.category,
+    required this.selectedDay,
     required this.isDark,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final clr    = category?.flutterColor ?? AppColors.accent;
-    final primary = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final isOver  = task.isOverdue;
+    final isRolled      = task.isRolledOver(selectedDay);
+    final isPastDue     = task.isOngoingPastDue;
+    final isOverdue     = task.isOverdue;
+    final primary       = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+
+    // Determine left-bar and accent colour based on state priority:
+    // ongoing-past-due (amber) > overdue (red) > rollover (accent dim) > category
+    final Color accentClr;
+    if (isPastDue) {
+      accentClr = _ongoingPastDueColor;
+    } else if (isOverdue) {
+      accentClr = AppColors.statusOverdue;
+    } else if (isRolled) {
+      accentClr = _rolloverTintColor;
+    } else {
+      accentClr = category?.flutterColor ?? AppColors.accent;
+    }
+
+    // Card background
+    final Color bgColor;
+    if (isPastDue) {
+      bgColor = _ongoingPastDueColor.withOpacity(isDark ? 0.10 : 0.08);
+    } else if (isOverdue) {
+      bgColor = AppColors.statusOverdue.withOpacity(0.10);
+    } else if (isRolled) {
+      bgColor = _rolloverTintColor.withOpacity(isDark ? 0.08 : 0.06);
+    } else {
+      bgColor = isDark
+          ? Colors.white.withOpacity(0.07)
+          : Colors.white.withOpacity(0.55);
+    }
+
+    // Border colour
+    final Color borderClr;
+    if (isPastDue) {
+      borderClr = _ongoingPastDueColor.withOpacity(0.40);
+    } else if (isOverdue) {
+      borderClr = AppColors.statusOverdue.withOpacity(0.35);
+    } else if (isRolled) {
+      borderClr = _rolloverTintColor.withOpacity(0.30);
+    } else {
+      borderClr = Colors.white.withOpacity(isDark ? 0.12 : 0.6);
+    }
 
     return GestureDetector(
       onTap: () => TaskDetailScreen.show(context, task.id),
@@ -486,31 +567,59 @@ class _TimelineTaskCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(12),
         child: Container(
           decoration: BoxDecoration(
-            color: isOver
-                ? AppColors.statusOverdue.withOpacity(0.10)
-                : (isDark
-                    ? Colors.white.withOpacity(0.07)
-                    : Colors.white.withOpacity(0.55)),
+            color: bgColor,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isOver
-                  ? AppColors.statusOverdue.withOpacity(0.35)
-                  : Colors.white.withOpacity(isDark ? 0.12 : 0.6),
-              width: 1,
-            ),
+            border: Border.all(color: borderClr, width: 1),
           ),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            // FIX: was CrossAxisAlignment.stretch which caused the badge pill
+            // to expand to the full card height and overflow its clip rect.
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Category colour bar
-              Container(width: 4, color: clr),
+              // Category / state colour bar
+              Container(width: 4, color: accentClr),
               const SizedBox(width: 8),
+
+              // Title + time range
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // State indicator row — rollover or ongoing-past-due icon
+                      if (isRolled || isPastDue)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isPastDue
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.replay_rounded,
+                                size: 12,
+                                color: isPastDue
+                                    ? _ongoingPastDueColor
+                                    : _rolloverTintColor.withOpacity(0.7),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                isPastDue ? 'Past due' : 'Rolled over',
+                                style: TextStyle(
+                                  fontFamily: 'Nunito',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: isPastDue
+                                      ? _ongoingPastDueColor
+                                      : _rolloverTintColor.withOpacity(0.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                      // Task title
                       Text(
                         task.title,
                         style: TextStyle(
@@ -522,6 +631,8 @@ class _TimelineTaskCard extends ConsumerWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
+
+                      // Time range
                       if (task.startAt != null && task.durationMins != null) ...[
                         const SizedBox(height: 2),
                         Text(
@@ -537,8 +648,10 @@ class _TimelineTaskCard extends ConsumerWidget {
                   ),
                 ),
               ),
+
+              // Status badge — top-aligned so it doesn't stretch to card height
               Padding(
-                padding: const EdgeInsets.only(right: 6, top: 6),
+                padding: const EdgeInsets.only(right: 8, top: 8),
                 child: StatusBadge.fromString(task.status),
               ),
             ],
@@ -551,7 +664,7 @@ class _TimelineTaskCard extends ConsumerWidget {
   static String _timeRange(DateTime start, int durationMins) {
     final end = start.add(Duration(minutes: durationMins));
     String fmt(DateTime dt) =>
-        '${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     return '${fmt(start)} – ${fmt(end)}';
   }
 }
