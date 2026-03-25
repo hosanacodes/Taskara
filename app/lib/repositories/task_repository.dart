@@ -19,6 +19,10 @@ const _uuid = Uuid();
 /// - Queues every write to the sync_queue for backend sync
 /// - Exposes streams that providers watch
 ///
+/// Every read method now requires a [userId] so that queries are
+/// scoped to the current user. Providers pass this in from
+/// [currentUserIdProvider].
+///
 /// Providers call repository methods.
 /// Repositories call DAOs.
 /// DAOs talk to SQLite.
@@ -78,8 +82,8 @@ class TaskRepository {
 
   // ── Streams — watched by providers ───────────────────────────────────────
 
-  /// Stream of today's tasks — powers Dashboard Today card.
-  Stream<List<Task>> watchTodayTasks() {
+  /// Stream of today's tasks for [userId] — powers Dashboard Today card.
+  Stream<List<Task>> watchTodayTasks(String userId) {
     final now = DateTime.now();
     final startOfDay = DateTime(now.year, now.month, now.day)
         .millisecondsSinceEpoch;
@@ -87,47 +91,47 @@ class TaskRepository {
         .millisecondsSinceEpoch;
 
     return _db.tasksDao
-        .watchTodayTasks(startOfDay, endOfDay)
+        .watchTodayTasks(startOfDay, endOfDay, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of overdue tasks — powers Dashboard Overdue card.
-  Stream<List<Task>> watchOverdueTasks() {
+  /// Stream of overdue tasks for [userId] — powers Dashboard Overdue card.
+  Stream<List<Task>> watchOverdueTasks(String userId) {
     return _db.tasksDao
-        .watchOverdueTasks(_now)
+        .watchOverdueTasks(_now, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of urgent + high priority tasks — powers Priority Flags card.
-  Stream<List<Task>> watchPriorityFlagTasks() {
+  /// Stream of urgent + high priority tasks for [userId] — powers Priority Flags card.
+  Stream<List<Task>> watchPriorityFlagTasks(String userId) {
     return _db.tasksDao
-        .watchPriorityFlagTasks()
+        .watchPriorityFlagTasks(userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of tasks in the next 3 days — powers Upcoming card.
-  Stream<List<Task>> watchUpcomingTasks() {
+  /// Stream of tasks in the next 3 days for [userId] — powers Upcoming card.
+  Stream<List<Task>> watchUpcomingTasks(String userId) {
     final from = _now;
     final to = DateTime.now()
         .add(const Duration(days: 3))
         .millisecondsSinceEpoch;
     return _db.tasksDao
-        .watchUpcomingTasks(from, to)
+        .watchUpcomingTasks(from, to, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of recurring tasks due in next 3 days — powers Recurring Due Soon card.
-  Stream<List<Task>> watchRecurringDueSoon() {
+  /// Stream of recurring tasks due in next 3 days for [userId] — powers Recurring Due Soon card.
+  Stream<List<Task>> watchRecurringDueSoon(String userId) {
     final from = _now;
     final to = DateTime.now()
         .add(const Duration(days: 3))
         .millisecondsSinceEpoch;
     return _db.tasksDao
-        .watchRecurringDueSoon(from, to)
+        .watchRecurringDueSoon(from, to, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of a single task — watched by Task Detail screen.
+  /// Stream of a single task by ID — watched by Task Detail screen.
   Stream<Task?> watchTaskById(String id) {
     return _db.tasksDao.watchTaskById(id).asyncMap((row) async {
       if (row == null) return null;
@@ -135,32 +139,38 @@ class TaskRepository {
     });
   }
 
-  /// Stream of tasks for a specific day — used by Calendar Day View.
-  Stream<List<Task>> watchTasksForDay(DateTime day) {
-    final startOfDay =
-        DateTime(day.year, day.month, day.day).millisecondsSinceEpoch;
+  /// Stream of tasks for a specific day for [userId] — used by all Calendar views.
+  ///
+  /// The [day] parameter is normalised to midnight internally so that the same
+  /// calendar date always maps to the same query regardless of the time component
+  /// on the DateTime passed in.
+  Stream<List<Task>> watchTasksForDay(DateTime day, String userId) {
+    final normalised = DateTime(day.year, day.month, day.day);
+    final startOfDay = normalised.millisecondsSinceEpoch;
     final endOfDay =
         DateTime(day.year, day.month, day.day, 23, 59, 59).millisecondsSinceEpoch;
     return _db.tasksDao
-        .watchTasksForDay(startOfDay, endOfDay)
+        .watchTasksForDay(startOfDay, endOfDay, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────
 
-  /// Search tasks by title — used by Search screen.
-  Future<List<Task>> searchTasks(String query) async {
-    final rows = await _db.tasksDao.searchTasks(query);
+  /// Search tasks by title for [userId] — used by Search screen.
+  Future<List<Task>> searchTasks(String query, String userId) async {
+    final rows = await _db.tasksDao.searchTasks(query, userId);
     return Future.wait(rows.map(_hydrate));
   }
 
-  /// Filter tasks by status, priority, category — used by Search screen.
+  /// Filter tasks by status, priority, category for [userId] — used by Search screen.
   Future<List<Task>> filterTasks({
+    required String userId,
     String? status,
     String? priority,
     String? categoryId,
   }) async {
     final rows = await _db.tasksDao.filterTasks(
+      userId: userId,
       status: status,
       priority: priority,
       categoryId: categoryId,

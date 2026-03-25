@@ -2,8 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/app_database.dart';
-import '../providers/task_providers.dart';       // appDatabaseProvider
-import '../providers/notification_providers.dart'; // sharedPreferencesProvider
+import '../providers/auth_providers.dart';
+import '../providers/task_providers.dart';
+import '../providers/notification_providers.dart';
 import 'notification_service.dart';
 
 // ── RolloverService ───────────────────────────────────────────────────────────
@@ -15,22 +16,26 @@ import 'notification_service.dart';
 /// The DAO's watchOverdueTasks() query already handles display.
 ///
 /// What this service does:
-///   1. Queries Pending tasks with dueAt in the past
+///   1. Queries Pending tasks with dueAt in the past for the current [userId]
 ///   2. Fires a rollover notification with the count
 ///   3. Checks which of those have been overdue for 7+ days → fires per-task prompt
 ///   4. Reschedules itself for tomorrow at wake-up time
 class RolloverService {
   RolloverService({
-    required AppDatabase       db,
+    required AppDatabase        db,
     required NotificationService notificationService,
-    required SharedPreferences prefs,
+    required SharedPreferences  prefs,
+    required String             userId,
   })  : _db                  = db,
         _notificationService = notificationService,
-        _prefs               = prefs;
+        _prefs               = prefs,
+        _userId              = userId;
 
-  final AppDatabase        _db;
+  final AppDatabase         _db;
   final NotificationService _notificationService;
-  final SharedPreferences  _prefs;
+  final SharedPreferences   _prefs;
+  /// The userId whose tasks this rollover operates on.
+  final String              _userId;
 
   static const _wakeUpHourKey     = 'wake_up_hour';
   static const _wakeUpMinuteKey   = 'wake_up_minute';
@@ -52,14 +57,16 @@ class RolloverService {
   /// Performs the full rollover right now.
   /// Also called directly when the scheduled notification fires.
   Future<void> performRollover() async {
-    final now = DateTime.now();
+    final now   = DateTime.now();
     final nowMs = now.millisecondsSinceEpoch;
 
-    // Get all pending tasks that are past their due date.
-    // Uses the real DAO method: filterTasks(status: 'pending')
-    final pendingRows = await _db.tasksDao.filterTasks(status: 'pending');
+    // Get all pending tasks for this user that are past their due date.
+    final pendingRows = await _db.tasksDao.filterTasks(
+      userId: _userId,
+      status: 'pending',
+    );
 
-    // Split into overdue vs 7-day overdue in Dart — no extra DAO needed
+    // Split into overdue vs 7-day overdue in Dart — no extra DAO needed.
     final overdue = pendingRows.where((t) {
       if (t.dueAt == null) return false;
       return t.dueAt! < nowMs;
@@ -124,7 +131,9 @@ class RolloverService {
     final last  = DateTime.tryParse(stored);
     if (last == null) return false;
     final today = DateTime.now();
-    return last.year == today.year && last.month == today.month && last.day == today.day;
+    return last.year == today.year &&
+        last.month == today.month &&
+        last.day == today.day;
   }
 
   Future<void> _markRanToday() async {
@@ -139,5 +148,7 @@ final rolloverServiceProvider = Provider<RolloverService>((ref) {
     db:                  ref.read(appDatabaseProvider),
     notificationService: ref.read(notificationServiceProvider),
     prefs:               ref.read(sharedPreferencesProvider),
+    // Falls back to 'guest' so rollover works correctly in guest mode too.
+    userId:              ref.read(currentUserIdProvider) ?? 'guest',
   );
 });

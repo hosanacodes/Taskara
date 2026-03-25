@@ -9,29 +9,34 @@ part 'tasks_dao.g.dart';
 /// All task reads and writes in the app go through this DAO.
 /// Providers call repository methods which call these DAO methods —
 /// the UI never touches this layer directly.
+///
+/// Every read query now requires a [userId] parameter so that each
+/// user (OAuth or guest) only sees their own tasks in the local DB.
 @DriftAccessor(tables: [TasksTable, TaskTagsTable])
 class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
   TasksDao(super.db);
 
   // ── Watches (streams — UI rebuilds automatically on change) ──────────────
 
-  /// Stream of all non-deleted tasks, newest first.
-  Stream<List<TaskRow>> watchAllTasks() {
+  /// Stream of all non-deleted tasks for [userId], newest first.
+  Stream<List<TaskRow>> watchAllTasks(String userId) {
     return (select(tasksTable)
-          ..where((t) => t.deletedAt.isNull())
+          ..where((t) => t.deletedAt.isNull() & t.userId.equals(userId))
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .watch();
   }
 
-  /// Stream of tasks due or active today (used by Dashboard Today card).
+  /// Stream of tasks due or active today for [userId] (Dashboard Today card).
   /// Includes:
   ///   - Ongoing tasks (show every day from start to today)
   ///   - Pending tasks with due_at on today
   ///   - Pending tasks with no due_at (undated tasks roll over daily)
-  Stream<List<TaskRow>> watchTodayTasks(int startOfDay, int endOfDay) {
+  Stream<List<TaskRow>> watchTodayTasks(
+      int startOfDay, int endOfDay, String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               (
                 // Ongoing tasks always appear
                 t.status.equals('ongoing') |
@@ -44,60 +49,75 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watch();
   }
 
-  /// Stream of overdue tasks — pending/ongoing with due_at in the past.
-  Stream<List<TaskRow>> watchOverdueTasks(int now) {
+  /// Stream of overdue tasks for [userId] — pending/ongoing with due_at in the past.
+  Stream<List<TaskRow>> watchOverdueTasks(int now, String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               t.dueAt.isSmallerThanValue(now) &
               (t.status.equals('pending') | t.status.equals('ongoing'))))
         .watch();
   }
 
-  /// Stream of urgent and high priority tasks (Dashboard Priority Flags card).
-  Stream<List<TaskRow>> watchPriorityFlagTasks() {
+  /// Stream of urgent and high priority tasks for [userId] (Dashboard Priority Flags card).
+  Stream<List<TaskRow>> watchPriorityFlagTasks(String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               (t.priority.equals('urgent') | t.priority.equals('high')) &
               t.status.isNotIn(['done'])))
         .watch();
   }
 
-  /// Stream of tasks in the next [days] days (Dashboard Upcoming card).
-  Stream<List<TaskRow>> watchUpcomingTasks(int fromTs, int toTs) {
+  /// Stream of tasks in the next [days] days for [userId] (Dashboard Upcoming card).
+  Stream<List<TaskRow>> watchUpcomingTasks(
+      int fromTs, int toTs, String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               t.dueAt.isBetweenValues(fromTs, toTs) &
               t.status.isNotIn(['done']))
           ..orderBy([(t) => OrderingTerm.asc(t.dueAt)]))
         .watch();
   }
 
-  /// Stream of recurring tasks due within the next 3 days.
-  Stream<List<TaskRow>> watchRecurringDueSoon(int fromTs, int toTs) {
+  /// Stream of recurring tasks due within the next 3 days for [userId].
+  Stream<List<TaskRow>> watchRecurringDueSoon(
+      int fromTs, int toTs, String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               t.isRecurring.equals(true) &
               t.dueAt.isBetweenValues(fromTs, toTs)))
         .watch();
   }
 
   /// Stream of a single task by ID — used by Task Detail screen.
+  /// No userId filter here: if you have the ID you own the task.
   Stream<TaskRow?> watchTaskById(String id) {
     return (select(tasksTable)..where((t) => t.id.equals(id)))
         .watchSingleOrNull();
   }
 
-  /// Stream of all tasks for a given day (Calendar Day View).
-  Stream<List<TaskRow>> watchTasksForDay(int startOfDay, int endOfDay) {
+  /// Stream of all tasks for a given day for [userId] (Calendar Day/Week/Month view).
+  ///
+  /// Returns tasks where:
+  ///   - startAt falls in the day range, OR
+  ///   - dueAt falls in the day range, OR
+  ///   - status is 'ongoing' (ongoing tasks appear on every calendar day)
+  Stream<List<TaskRow>> watchTasksForDay(
+      int startOfDay, int endOfDay, String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
+              t.userId.equals(userId) &
               (t.startAt.isBetweenValues(startOfDay, endOfDay) |
-                  t.dueAt.isBetweenValues(startOfDay, endOfDay)))
+                  t.dueAt.isBetweenValues(startOfDay, endOfDay) |
+                  t.status.equals('ongoing')))
           ..orderBy([(t) => OrderingTerm.asc(t.startAt)]))
         .watch();
   }
@@ -110,26 +130,28 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .getSingleOrNull();
   }
 
-  /// Full-text search across title — used by Search screen.
-  /// Debounced at the provider level; this just does the query.
-  Future<List<TaskRow>> searchTasks(String query) {
+  /// Full-text search across title for [userId] — used by Search screen.
+  Future<List<TaskRow>> searchTasks(String query, String userId) {
     final pattern = '%$query%';
     return (select(tasksTable)
           ..where((t) =>
-              t.deletedAt.isNull() & t.title.like(pattern))
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              t.title.like(pattern))
           ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
         .get();
   }
 
-  /// Get tasks filtered by status, priority, and/or category.
+  /// Get tasks filtered by status, priority, and/or category for [userId].
   Future<List<TaskRow>> filterTasks({
+    required String userId,
     String? status,
     String? priority,
     String? categoryId,
   }) {
     return (select(tasksTable)
           ..where((t) {
-            var expr = t.deletedAt.isNull();
+            var expr = t.deletedAt.isNull() & t.userId.equals(userId);
             if (status != null) expr = expr & t.status.equals(status);
             if (priority != null) expr = expr & t.priority.equals(priority);
             if (categoryId != null) {

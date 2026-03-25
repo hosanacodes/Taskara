@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/repositories/task_repository.dart';
 
 // ── Database provider ─────────────────────────────────────────────────────────
@@ -20,32 +21,39 @@ final taskRepositoryProvider = Provider<TaskRepository>((ref) {
   return TaskRepository(ref.read(appDatabaseProvider));
 });
 
+// ── Current user helper ───────────────────────────────────────────────────────
+
+/// Returns the active userId, falling back to 'guest' if unauthenticated.
+/// Using 'guest' as the fallback means guest-mode tasks are stored under a
+/// stable, consistent key and are never mixed with real user data.
+String _userId(Ref ref) => ref.watch(currentUserIdProvider) ?? 'guest';
+
 // ── Stream providers — watched by Dashboard and Calendar ─────────────────────
 
 /// Today's tasks — powers Dashboard Today card.
-/// Rebuilds automatically whenever tasks change in SQLite.
+/// Rebuilds automatically whenever tasks change in SQLite or the user changes.
 final todayTasksProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchTodayTasks();
+  return ref.watch(taskRepositoryProvider).watchTodayTasks(_userId(ref));
 });
 
 /// Overdue tasks — powers Dashboard Overdue card.
 final overdueTasksProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchOverdueTasks();
+  return ref.watch(taskRepositoryProvider).watchOverdueTasks(_userId(ref));
 });
 
 /// Urgent + High priority tasks — powers Dashboard Priority Flags card.
 final priorityFlagTasksProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchPriorityFlagTasks();
+  return ref.watch(taskRepositoryProvider).watchPriorityFlagTasks(_userId(ref));
 });
 
 /// Tasks in next 3 days — powers Dashboard Upcoming card.
 final upcomingTasksProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchUpcomingTasks();
+  return ref.watch(taskRepositoryProvider).watchUpcomingTasks(_userId(ref));
 });
 
 /// Recurring tasks due soon — powers Dashboard Recurring Due Soon card.
 final recurringDueSoonProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchRecurringDueSoon();
+  return ref.watch(taskRepositoryProvider).watchRecurringDueSoon(_userId(ref));
 });
 
 /// Single task by ID — watched by Task Detail screen.
@@ -54,10 +62,19 @@ final taskByIdProvider =
   return ref.watch(taskRepositoryProvider).watchTaskById(taskId);
 });
 
-/// Tasks for a specific day — watched by Calendar Day View.
+/// Tasks for a specific calendar day — watched by Day, Week, and Month views.
+///
+/// The DateTime key is normalised to midnight (year/month/day only) inside
+/// the repository so that passing DateTime.now() vs DateTime(y,m,d) always
+/// resolves to the same cached stream. The provider itself also normalises
+/// before handing off so Riverpod's family cache key is consistent.
 final tasksForDayProvider =
     StreamProvider.family<List<Task>, DateTime>((ref, day) {
-  return ref.watch(taskRepositoryProvider).watchTasksForDay(day);
+  // Normalise the key so time-of-day differences don't create duplicate streams.
+  final normalisedDay = DateTime(day.year, day.month, day.day);
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchTasksForDay(normalisedDay, _userId(ref));
 });
 
 // ── Search providers ──────────────────────────────────────────────────────────
@@ -96,22 +113,24 @@ class SearchFiltersNotifier extends Notifier<TaskFilters> {
 final searchFiltersProvider =
     NotifierProvider<SearchFiltersNotifier, TaskFilters>(SearchFiltersNotifier.new);
 
-/// Search results — recomputes when query or filters change.
+/// Search results — recomputes when query, filters, or user changes.
 final searchResultsProvider = FutureProvider<List<Task>>((ref) async {
-  final query = ref.watch(searchQueryProvider);
+  final query   = ref.watch(searchQueryProvider);
   final filters = ref.watch(searchFiltersProvider);
+  final userId  = _userId(ref);
 
   if (query.isEmpty && filters.isEmpty) return [];
 
   final repo = ref.read(taskRepositoryProvider);
 
   if (query.isNotEmpty) {
-    return repo.searchTasks(query);
+    return repo.searchTasks(query, userId);
   }
 
   return repo.filterTasks(
-    status: filters.status,
-    priority: filters.priority,
+    userId:     userId,
+    status:     filters.status,
+    priority:   filters.priority,
     categoryId: filters.categoryId,
   );
 });
@@ -142,18 +161,18 @@ class TaskNotifier extends AsyncNotifier<void> {
     List<String> tagIds = const [],
   }) async {
     return _repo.createTask(
-      userId: userId,
-      title: title,
-      description: description,
-      status: status,
-      priority: priority,
-      startAt: startAt,
-      dueAt: dueAt,
+      userId:       userId,
+      title:        title,
+      description:  description,
+      status:       status,
+      priority:     priority,
+      startAt:      startAt,
+      dueAt:        dueAt,
       durationMins: durationMins,
-      categoryId: categoryId,
-      isRecurring: isRecurring,
+      categoryId:   categoryId,
+      isRecurring:  isRecurring,
       recurrenceId: recurrenceId,
-      tagIds: tagIds,
+      tagIds:       tagIds,
     );
   }
 
@@ -190,8 +209,8 @@ class TaskFilters {
     String? categoryId,
   }) {
     return TaskFilters(
-      status: status ?? this.status,
-      priority: priority ?? this.priority,
+      status:     status     ?? this.status,
+      priority:   priority   ?? this.priority,
       categoryId: categoryId ?? this.categoryId,
     );
   }
