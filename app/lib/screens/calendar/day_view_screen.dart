@@ -340,6 +340,70 @@ class _AllDayStrip extends StatelessWidget {
 double _timeToY(int hour, int minute) =>
     (hour - _startHour) * _hourHeight + (minute / 60) * _hourHeight;
 
+// ── Column layout helpers ─────────────────────────────────────────────────────
+
+class _TaskLayout {
+  final Task task;
+  final int column;
+  final int totalColumns;
+  const _TaskLayout({
+    required this.task,
+    required this.column,
+    required this.totalColumns,
+  });
+}
+
+/// Assigns each task to a column so that overlapping tasks sit side-by-side
+/// (Google Calendar style). Returns a [_TaskLayout] for every task.
+List<_TaskLayout> _computeColumnLayout(List<Task> tasks) {
+  if (tasks.isEmpty) return [];
+
+  // Sort by start time so we process tasks in chronological order.
+  final sorted = [...tasks]..sort((a, b) => a.startAt!.compareTo(b.startAt!));
+
+  // columns[c] = the last task placed in column c (used to check overlap).
+  final columns = <Task>[];
+  final taskColumn = <String, int>{}; // task.id → column index
+
+  for (final task in sorted) {
+    final start = task.startAt!;
+    // Find the first column whose last task ends at or before this task starts.
+    int col = 0;
+    while (col < columns.length) {
+      final prev    = columns[col];
+      final prevEnd = prev.startAt!.add(Duration(minutes: prev.durationMins ?? 60));
+      if (!start.isBefore(prevEnd)) break; // no overlap — slot is free
+      col++;
+    }
+    if (col == columns.length) columns.add(task) else columns[col] = task;
+    taskColumn[task.id] = col;
+  }
+
+  // For each task, totalColumns = number of concurrent columns during its span.
+  return sorted.map((task) {
+    final tStart = task.startAt!;
+    final tEnd   = tStart.add(Duration(minutes: task.durationMins ?? 60));
+
+    // Collect the highest column index of any task that overlaps this one.
+    int maxCol = 0;
+    for (final other in sorted) {
+      final oStart = other.startAt!;
+      final oEnd   = oStart.add(Duration(minutes: other.durationMins ?? 60));
+      final overlaps = tStart.isBefore(oEnd) && tEnd.isAfter(oStart);
+      if (overlaps) {
+        final c = taskColumn[other.id]!;
+        if (c > maxCol) maxCol = c;
+      }
+    }
+
+    return _TaskLayout(
+      task: task,
+      column: taskColumn[task.id]!,
+      totalColumns: maxCol + 1,
+    );
+  }).toList();
+}
+
 class _Timeline extends StatelessWidget {
   final ScrollController scrollCtrl;
   final List<Task> timedTasks;
@@ -395,8 +459,9 @@ class _Timeline extends StatelessWidget {
               );
             }),
 
-            // Task cards
-            ...timedTasks.map((t) {
+            // Task cards — side-by-side columns for overlapping tasks
+            ..._computeColumnLayout(timedTasks).map((layout) {
+              final t          = layout.task;
               final start      = t.startAt!;
               final dur        = t.durationMins ?? 60;
               final cardTop    = _timeToY(start.hour, start.minute);
@@ -406,10 +471,20 @@ class _Timeline extends StatelessWidget {
               final hasIndicator = t.isRolledOver(selectedDay) || t.isOngoingPastDue;
               final minHeight    = hasIndicator ? 72.0 : 48.0;
 
+              // Available width for the task area (excluding time column + margins)
+              const double rightMargin  = 16.0;
+              const double colGap       = 4.0;
+              final double available    = MediaQuery.of(context).size.width
+                  - _timeColWidth - 8 - rightMargin;
+              final double colWidth     = (available - colGap * (layout.totalColumns - 1))
+                  / layout.totalColumns;
+              final double cardLeft     = _timeColWidth + 8
+                  + layout.column * (colWidth + colGap);
+
               return Positioned(
                 top: cardTop,
-                left: _timeColWidth + 8,
-                right: 16,
+                left: cardLeft,
+                width: colWidth,
                 height: cardHeight.clamp(minHeight, double.infinity),
                 child: _TimelineTaskCard(
                   task: t,
