@@ -10,8 +10,7 @@ abstract class AuthKeys {
   static const userId       = 'user_id';
 }
 
-const _baseUrl = 'http://192.168.0.101:8000/api/v1';
-
+const _baseUrl = 'https://taskara-production.up.railway.app/api/v1';
 /// The single Dio instance used across the entire app.
 ///
 /// Configured with:
