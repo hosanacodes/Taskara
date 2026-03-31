@@ -375,7 +375,7 @@ List<_TaskLayout> _computeColumnLayout(List<Task> tasks) {
       if (!start.isBefore(prevEnd)) break; // no overlap — slot is free
       col++;
     }
-    if (col == columns.length) columns.add(task) else columns[col] = task;
+    if (col == columns.length) { columns.add(task); } else { columns[col] = task; }
     taskColumn[task.id] = col;
   }
 
