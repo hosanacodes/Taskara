@@ -1,9 +1,11 @@
-import 'dart:ui';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_providers.dart';
+import '../theme/taskara_metrics.dart';
+import '../widgets/taskara/taskara_bottom_nav.dart';
+import '../widgets/taskara/taskara_fab.dart';
 
 // ── Auth screens ──────────────────────────────────────────────────────────────
 import '../screens/auth/splash_screen.dart';
@@ -12,6 +14,7 @@ import '../screens/auth/register_screen.dart';
 
 // ── App screens ───────────────────────────────────────────────────────────────
 import '../screens/dashboard/dashboard_screen.dart';
+import '../screens/dashboard/overdue_list_screen.dart';
 import '../screens/calendar/day_view_screen.dart';
 import '../screens/calendar/week_view_screen.dart';
 import '../screens/calendar/month_view_screen.dart';
@@ -42,6 +45,9 @@ abstract class AppRoutes {
   static const String calendarDay   = '/calendar/day';
   static const String calendarWeek  = '/calendar/week';
   static const String calendarMonth = '/calendar/month';
+
+  // Opened from the dashboard, outside the shell
+  static const String overdueList = '/overdue';
 
   // Task screens — modals, outside the shell
   static const String taskDetail = '/task/:id';
@@ -249,6 +255,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
+      // ── Overdue list — pushed from the dashboard, no bottom nav ───────────
+      GoRoute(
+        path: AppRoutes.overdueList,
+        pageBuilder: (context, state) => _horizontalSlide(
+          state,
+          const OverdueListScreen(),
+        ),
+      ),
+
       // ── Task screens — modal slide-up, outside shell ──────────────────────
 
       // /task/new must come BEFORE /task/:id to prevent "new" matching as an id
@@ -362,110 +377,37 @@ class MainShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final location     = GoRouterState.of(context).matchedLocation;
     final currentIndex = _locationToIndex(location);
-    final isDark       = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset  = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBody: true,
       body: child,
       floatingActionButton: _showFab(currentIndex)
-          ? _GlassFab(onTap: () => context.push(AppRoutes.taskNew))
+          ? TaskaraFab(onTap: () => context.push(AppRoutes.taskNew))
           : null,
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: _GlassBottomNav(
-        currentIndex: currentIndex,
-        isDark: isDark,
-        onTap: (index) {
-          switch (index) {
-            case 0: context.go(AppRoutes.dashboard);
-            case 1: context.go(AppRoutes.calendarDay);
-            case 2: context.go(AppRoutes.search);
-            case 3: context.go(AppRoutes.settings);
-          }
-        },
-      ),
-    );
-  }
-}
-
-// ── Glass bottom nav bar ──────────────────────────────────────────────────────
-
-class _GlassBottomNav extends StatelessWidget {
-  final int currentIndex;
-  final bool isDark;
-  final ValueChanged<int> onTap;
-
-  const _GlassBottomNav({
-    required this.currentIndex,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  static const _tabs = [
-    _NavTab(label: 'Dashboard', icon: Icons.dashboard_outlined,     activeIcon: Icons.dashboard),
-    _NavTab(label: 'Calendar',  icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month),
-    _NavTab(label: 'Search',    icon: Icons.search_outlined,          activeIcon: Icons.search),
-    _NavTab(label: 'Settings',  icon: Icons.settings_outlined,        activeIcon: Icons.settings),
-  ];
-
-  static const _accent = Color(0xFF7C4DFF);
-
-  @override
-  Widget build(BuildContext context) {
-    final fillOpacity   = isDark ? 0.08 : 0.25;
-    final borderOpacity = isDark ? 0.15 : 0.40;
-    final bottomPad     = MediaQuery.of(context).padding.bottom;
-
-    return ClipRRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(fillOpacity),
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withOpacity(borderOpacity),
-                width: 1.5,
-              ),
-            ),
+      floatingActionButtonLocation: const _FabLocation(),
+      // In the Scaffold's nav slot, so the tab screens are told what it covers.
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        minScaleFactor: TaskaraMetrics.minTextScale,
+        maxScaleFactor: TaskaraMetrics.maxTextScale,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            TaskaraMetrics.navBarInset,
+            0,
+            TaskaraMetrics.navBarInset,
+            TaskaraMetrics.navBarInset + bottomInset,
           ),
-          padding: EdgeInsets.only(top: 8, bottom: bottomPad + 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List.generate(_tabs.length, (i) {
-              final tab      = _tabs[i];
-              final isActive = i == currentIndex;
-
-              return GestureDetector(
-                onTap: () => onTap(i),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isActive ? tab.activeIcon : tab.icon,
-                        color: isActive ? _accent : Colors.grey,
-                        size: 24,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        tab.label,
-                        style: TextStyle(
-                          fontFamily: 'Nunito',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.5,
-                          color: isActive ? _accent : Colors.grey,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
+          child: TaskaraBottomNav(
+            currentIndex: currentIndex,
+            onTap: (index) {
+              switch (index) {
+                case 0: context.go(AppRoutes.dashboard);
+                case 1: context.go(AppRoutes.calendarDay);
+                case 2: context.go(AppRoutes.search);
+                case 3: context.go(AppRoutes.settings);
+              }
+            },
           ),
         ),
       ),
@@ -473,45 +415,20 @@ class _GlassBottomNav extends StatelessWidget {
   }
 }
 
-class _NavTab {
-  final String label;
-  final IconData icon;
-  final IconData activeIcon;
-
-  const _NavTab({
-    required this.label,
-    required this.icon,
-    required this.activeIcon,
-  });
-}
-
-// ── Glass FAB ─────────────────────────────────────────────────────────────────
-
-class _GlassFab extends StatelessWidget {
-  final VoidCallback onTap;
-
-  const _GlassFab({required this.onTap});
+/// Puts the add button where the mockup does: a set distance from the right
+/// edge, and from the bottom edge above the system inset.
+class _FabLocation extends FloatingActionButtonLocation {
+  const _FabLocation();
 
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-          color: const Color(0xFF7C4DFF),
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF7C4DFF).withOpacity(0.4),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: const Icon(Icons.add, color: Colors.white, size: 28),
-      ),
+  Offset getOffset(ScaffoldPrelayoutGeometry geometry) {
+    final button = geometry.floatingActionButtonSize;
+    return Offset(
+      geometry.scaffoldSize.width - button.width - TaskaraMetrics.fabRight,
+      geometry.scaffoldSize.height -
+          button.height -
+          TaskaraMetrics.fabBottom -
+          geometry.minViewPadding.bottom,
     );
   }
 }

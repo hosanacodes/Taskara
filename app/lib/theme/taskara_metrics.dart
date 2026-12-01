@@ -60,10 +60,23 @@ abstract class TaskaraMetrics {
   static const double emailSecondaryButtonHeight = 54;
   static const double buttonBorderWidth = 1;
 
+  // ── Text scale ────────────────────────────────────────────────────────────
+
+  /// The redesigned screens follow the font size setting between these two.
+  /// Not mockup values.
+  static const double minTextScale = 0.9;
+  static const double maxTextScale = 1.2;
+
   // ── Dashboard header ──────────────────────────────────────────────────────
 
   /// Measured from the top of the screen, behind the status bar.
   static const double headerTopPadding = 42;
+
+  /// Least space between the status bar and a header. Not a mockup value.
+  static const double statusBarHeaderGap = 12;
+
+  /// Back arrow, as on the email sign-in mockup.
+  static const double backIconSize = 20;
 
   static const double headerButtonGap = 10;
   static const double greetingDateGap = 2;
