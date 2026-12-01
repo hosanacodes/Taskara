@@ -131,6 +131,19 @@ class TaskRepository {
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
+  /// Stream of the open tasks of [userId], plus those completed since
+  /// [startOfToday] — the input to the dashboard rules.
+  Stream<List<Task>> watchDashboardTasks(String userId, DateTime startOfToday) {
+    return _db.tasksDao
+        .watchDashboardTasks(userId, startOfToday.millisecondsSinceEpoch)
+        .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
+  }
+
+  /// Stream of whether [userId] has any task at all.
+  Stream<bool> watchHasAnyTask(String userId) {
+    return _db.tasksDao.watchHasAnyTask(userId);
+  }
+
   /// Stream of a single task by ID — watched by Task Detail screen.
   Stream<Task?> watchTaskById(String id) {
     return _db.tasksDao.watchTaskById(id).asyncMap((row) async {
@@ -244,6 +257,7 @@ class TaskRepository {
       categoryId: Value(categoryId),
       isRecurring: Value(isRecurring),
       recurrenceId: Value(recurrenceId),
+      completedAt: Value(status == 'done' ? now : null),
       createdAt: Value(now),
       updatedAt: Value(now),
     );
@@ -262,6 +276,10 @@ class TaskRepository {
   /// Update an existing task and enqueue for sync.
   Future<Task> updateTask(Task task) async {
     final now = _now;
+    // A done task keeps its completion time or gets one now; others have none.
+    final completedAt = task.isDone
+        ? task.completedAt ?? DateTime.fromMillisecondsSinceEpoch(now)
+        : null;
     final companion = TasksTableCompanion(
       id: Value(task.id),
       userId: Value(task.userId),
@@ -275,7 +293,7 @@ class TaskRepository {
       categoryId: Value(task.categoryId),
       isRecurring: Value(task.isRecurring),
       recurrenceId: Value(task.recurrenceId),
-      completedAt: Value(task.completedAt?.millisecondsSinceEpoch),
+      completedAt: Value(completedAt?.millisecondsSinceEpoch),
       createdAt: Value(task.createdAt.millisecondsSinceEpoch),
       updatedAt: Value(now),
     );
@@ -284,7 +302,28 @@ class TaskRepository {
     await _db.tasksDao.setTagsForTask(
         task.id, task.tags.map((t) => t.id).toList());
 
-    final updated = task.copyWith(updatedAt: DateTime.fromMillisecondsSinceEpoch(now));
+    // Built with the constructor because copyWith cannot clear completedAt.
+    final updated = Task(
+      id: task.id,
+      userId: task.userId,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      startAt: task.startAt,
+      dueAt: task.dueAt,
+      durationMins: task.durationMins,
+      categoryId: task.categoryId,
+      recurrenceId: task.recurrenceId,
+      isRecurring: task.isRecurring,
+      completedAt: completedAt,
+      createdAt: task.createdAt,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(now),
+      deletedAt: task.deletedAt,
+      tags: task.tags,
+      subtasks: task.subtasks,
+      recurrence: task.recurrence,
+    );
     await _enqueue(task.id, 'update', updated.toJson());
     return updated;
   }

@@ -52,9 +52,25 @@ class Task {
   bool get isOngoing => status == 'ongoing';
   bool get isDone    => status == 'done';
 
+  /// A task due at exactly local 00:00 has a due day but no due time.
+  bool get isAllDay {
+    final due = dueAt?.toLocal();
+    if (due == null) return false;
+    return due.hour == 0 &&
+        due.minute == 0 &&
+        due.second == 0 &&
+        due.millisecond == 0 &&
+        due.microsecond == 0;
+  }
+
+  /// An all-day task is overdue once its due day has ended; a timed task once
+  /// its due time has passed. Done tasks are never overdue.
   bool get isOverdue {
     if (isDone || dueAt == null) return false;
-    return dueAt!.isBefore(DateTime.now());
+    final now = DateTime.now();
+    if (!isAllDay) return dueAt!.isBefore(now);
+    final due = dueAt!.toLocal();
+    return due.isBefore(DateTime(now.year, now.month, now.day));
   }
 
   int get daysOverdue {
