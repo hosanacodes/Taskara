@@ -3,10 +3,19 @@ import 'package:flutter/painting.dart';
 /// Redesign type styles (Figtree, tabular figures).
 ///
 /// No colours here: apply them at the call site from `TaskaraTokens`.
+///
+/// Every style sets letter-spacing, line height and leading, so none of them
+/// picks up the Material theme's defaults.
 abstract class TaskaraText {
   static const String fontFamily = 'Figtree';
 
   static const List<FontFeature> _figures = [FontFeature.tabularFigures()];
+
+  /// CSS `line-height: normal` for Figtree.
+  static const double _normalHeight = 1.2;
+
+  /// Splits the leading equally above and below the text, as CSS does.
+  static const TextLeadingDistribution _leading = TextLeadingDistribution.even;
 
   static const TextStyle greeting = TextStyle(
     fontFamily: fontFamily,
@@ -14,6 +23,7 @@ abstract class TaskaraText {
     fontWeight: FontWeight.w800,
     letterSpacing: -0.22, // -0.01em
     height: 1.2,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -21,6 +31,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -31,6 +44,7 @@ abstract class TaskaraText {
     fontWeight: FontWeight.w800,
     letterSpacing: -0.6, // -0.02em
     height: 1.15,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -41,6 +55,7 @@ abstract class TaskaraText {
     fontWeight: FontWeight.w800,
     letterSpacing: -0.56, // -0.02em
     height: 1.15,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -50,6 +65,7 @@ abstract class TaskaraText {
     fontWeight: FontWeight.w800,
     letterSpacing: -1.14, // -0.03em
     height: 1,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -58,6 +74,8 @@ abstract class TaskaraText {
     fontSize: 21,
     fontWeight: FontWeight.w800,
     letterSpacing: -0.21, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -66,6 +84,8 @@ abstract class TaskaraText {
     fontSize: 19,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.19, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -73,6 +93,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 18,
     fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -81,6 +104,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -89,6 +115,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 15,
     fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -97,6 +126,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -104,6 +136,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -111,6 +146,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 
@@ -118,6 +156,9 @@ abstract class TaskaraText {
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
     fontFeatures: _figures,
   );
 }

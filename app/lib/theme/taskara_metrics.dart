@@ -56,6 +56,33 @@ abstract class TaskaraMetrics {
   static const double inputHeight = 54;
   static const double primaryButtonHeight = 56;
   static const double emailSecondaryButtonHeight = 54;
+  static const double buttonBorderWidth = 1;
+
+  // ── Dashboard header ──────────────────────────────────────────────────────
+
+  /// Measured from the top of the screen, behind the status bar.
+  static const double headerTopPadding = 42;
+
+  static const double headerButtonGap = 10;
+  static const double greetingDateGap = 2;
+  static const double headerIconSize = 21;
+
+  /// 22 top padding, 222 stage, 8 gap, 7 page dots and 14 bottom padding.
+  static const double heroHeight = 273;
+
+  // ── Section card ──────────────────────────────────────────────────────────
+
+  static const EdgeInsets sectionCardPadding = EdgeInsets.fromLTRB(
+    16,
+    16,
+    16,
+    6,
+  );
+
+  /// Extra side inset of the title row inside a section card.
+  static const double sectionTitleInset = 2;
+
+  static const double cardArrowIconSize = 17;
 
   // ── Floating action button ────────────────────────────────────────────────
 

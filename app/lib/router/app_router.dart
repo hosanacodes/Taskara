@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,9 @@ import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/settings/settings_screen.dart';
+
+// ── Debug-only screens ────────────────────────────────────────────────────────
+import '../screens/dev/design_preview_screen.dart';
 
 // ── Route paths ───────────────────────────────────────────────────────────────
 
@@ -43,6 +47,9 @@ abstract class AppRoutes {
   static const String taskDetail = '/task/:id';
   static const String taskNew    = '/task/new';
   static const String taskEdit   = '/task/:id/edit';
+
+  // Redesign preview — registered in debug builds only
+  static const String designPreview = '/design-preview';
 
   // Helpers to build concrete paths
   static String taskDetailPath(String id) => '/task/$id';
@@ -74,6 +81,11 @@ class _RouterNotifier extends ChangeNotifier {
 
   /// Called by GoRouter on every navigation attempt and on every notifyListeners().
   String? redirect(BuildContext context, GoRouterState state) {
+    // The debug-only preview is exempt from the auth guard
+    if (kDebugMode && state.matchedLocation == AppRoutes.designPreview) {
+      return null;
+    }
+
     final authState = _ref.read(authStateProvider);
     final location  = state.matchedLocation;
 
@@ -123,6 +135,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: notifier.redirect,
 
     routes: [
+
+      // ── Debug only — redesign preview ─────────────────────────────────────
+      if (kDebugMode)
+        GoRoute(
+          path: AppRoutes.designPreview,
+          pageBuilder: (context, state) => _fadeTransition(
+            state,
+            const DesignPreviewScreen(),
+          ),
+        ),
 
       // ── Auth screens — no shell, no bottom nav ────────────────────────────
 
