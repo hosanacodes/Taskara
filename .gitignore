@@ -37,3 +37,4 @@ htmlcov/
 
 # Mypy
 .mypy_cache/
+Designs/

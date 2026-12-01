@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.services.database import get_db
+from app.services.ownership import CategoryNotAllowed, check_task_category
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.task import Task
@@ -29,6 +30,19 @@ def _get_task_or_404(task_id: str, user_id: str, db: Session) -> Task:
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return task
+
+
+def _check_category_or_400(
+    category_id: Optional[str],
+    user_id: str,
+    db: Session,
+    current_category_id: Optional[str] = None,
+) -> None:
+    """Reject a category_id that is not one of the current user's live categories."""
+    try:
+        check_task_category(db, user_id, category_id, current_category_id)
+    except CategoryNotAllowed as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 def _resolve_tags(tag_names: list[str], user_id: str, db: Session) -> list[Tag]:
@@ -90,6 +104,7 @@ def create_task(
     db: Session = Depends(get_db),
 ):
     """Create a new task for the current user."""
+    _check_category_or_400(task_in.category_id, current_user.id, db)
     now = datetime.now(timezone.utc)
 
     # Handle recurrence rule if provided
@@ -153,6 +168,9 @@ def update_task(
 
     # Update only fields that were actually sent
     update_data = task_in.model_dump(exclude_unset=True)
+
+    if "category_id" in update_data:
+        _check_category_or_400(update_data["category_id"], current_user.id, db, task.category_id)
 
     # Handle tags separately
     if "tags" in update_data:

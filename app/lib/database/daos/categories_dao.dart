@@ -15,21 +15,21 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
 
   // ── Watches ───────────────────────────────────────────────────────────────
 
-  /// Stream of all non-deleted categories, alphabetically sorted.
+  /// Stream of [userId]'s non-deleted categories, alphabetically sorted.
   /// Watched by the category provider — rebuilds UI whenever categories change.
-  Stream<List<CategoryRow>> watchAllCategories() {
+  Stream<List<CategoryRow>> watchAllCategories(String userId) {
     return (select(categoriesTable)
-          ..where((c) => c.deletedAt.isNull())
+          ..where((c) => c.deletedAt.isNull() & c.userId.equals(userId))
           ..orderBy([(c) => OrderingTerm.asc(c.name)]))
         .watch();
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────
 
-  /// Get all categories — used when building the task form category picker.
-  Future<List<CategoryRow>> getAllCategories() {
+  /// Get [userId]'s non-deleted categories — used when building the task form category picker.
+  Future<List<CategoryRow>> getAllCategories(String userId) {
     return (select(categoriesTable)
-          ..where((c) => c.deletedAt.isNull())
+          ..where((c) => c.deletedAt.isNull() & c.userId.equals(userId))
           ..orderBy([(c) => OrderingTerm.asc(c.name)]))
         .get();
   }
@@ -39,6 +39,18 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
     return (select(categoriesTable)
           ..where((c) => c.id.equals(id) & c.deletedAt.isNull()))
         .getSingleOrNull();
+  }
+
+  /// Get a single category by ID, deleted or not — used by sync.
+  Future<CategoryRow?> getCategoryByIdIncludingDeleted(String id) {
+    return (select(categoriesTable)..where((c) => c.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  /// Every category row owned by [userId], deleted or not.
+  Future<List<CategoryRow>> getCategoriesOwnedBy(String userId) {
+    return (select(categoriesTable)..where((c) => c.userId.equals(userId)))
+        .get();
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────
@@ -65,12 +77,21 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
-  /// Update synced_at after a successful backend sync.
-  Future<void> markCategorySynced(String id, int syncedAt) {
-    return (update(categoriesTable)..where((c) => c.id.equals(id))).write(
-      CategoriesTableCompanion(
-        updatedAt: Value(syncedAt),
-      ),
+  /// Gives [userId] to every category row with an empty user_id.
+  Future<int> assignOwnerToUnowned(String userId) {
+    return (update(categoriesTable)..where((c) => c.userId.equals(''))).write(
+      CategoriesTableCompanion(userId: Value(userId)),
     );
+  }
+
+  /// Moves every category row owned by [fromUserId] to [toUserId].
+  Future<int> transferOwner(String fromUserId, String toUserId) {
+    return (update(categoriesTable)..where((c) => c.userId.equals(fromUserId)))
+        .write(CategoriesTableCompanion(userId: Value(toUserId)));
+  }
+
+  /// Removes a category row locally. Nothing is queued for sync.
+  Future<int> hardDeleteCategory(String id) {
+    return (delete(categoriesTable)..where((c) => c.id.equals(id))).go();
   }
 }
