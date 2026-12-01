@@ -9,6 +9,7 @@ import 'package:taskara/models/category.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
+import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_chip.dart';
 import 'package:taskara/widgets/status_badge.dart';
@@ -71,11 +72,16 @@ class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
           const SizedBox(height: 4),
           // ── Day columns ──────────────────────────────────────────────────
           Expanded(
-            child: _WeekGrid(
-              days: _days,
-              catMap: catMap,
-              isDark: isDark,
-              secondary: secondary,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: TaskaraMetrics.fabClearance(context),
+              ),
+              child: _WeekGrid(
+                days: _days,
+                catMap: catMap,
+                isDark: isDark,
+                secondary: secondary,
+              ),
             ),
           ),
         ],

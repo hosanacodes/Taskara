@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 
 /// Redesign shape and spacing, in logical pixels on a 390 x 844 frame.
 abstract class TaskaraMetrics {
@@ -144,4 +144,23 @@ abstract class TaskaraMetrics {
       blurRadius: 24,
     ),
   ];
+
+  // ── Clearance under the floating nav ──────────────────────────────────────
+
+  /// Bottom space a screen inside the main shell leaves clear so nothing sits
+  /// behind the floating nav bar: the bar, its inset, the system inset and a
+  /// card gap.
+  static double navClearance(BuildContext context) =>
+      navBarHeight +
+      navBarInset +
+      MediaQuery.viewPaddingOf(context).bottom +
+      cardGap;
+
+  /// Bottom space for screens that also show the add button: up to the top of
+  /// the button, plus a card gap.
+  static double fabClearance(BuildContext context) =>
+      fabBottom +
+      fabSize +
+      MediaQuery.viewPaddingOf(context).bottom +
+      cardGap;
 }
