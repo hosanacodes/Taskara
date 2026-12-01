@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.services.database import get_db
+from app.services.ownership import CategoryNotAllowed, check_task_category
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.task import Task
@@ -31,6 +32,11 @@ def _task_out(task: Task) -> dict:
     return TaskResponse.model_validate(task).model_dump(mode="json")
 
 
+def _category_out(category: Category) -> dict:
+    """Serialise a category the same way for every sync response (datetimes carry a zone)."""
+    return CategoryResponse.model_validate(category).model_dump(mode="json")
+
+
 # ── Delta Sync ────────────────────────────────────────────────────────────────
 
 @router.get("/delta")
@@ -52,7 +58,7 @@ def delta_sync(
         Task.updated_at > since,
     ).all()
 
-    # Categories updated or deleted since last sync
+    # Categories updated or deleted since last sync (soft-deleted ones carry deleted_at)
     categories = db.query(Category).filter(
         Category.user_id == current_user.id,
         Category.updated_at > since,
@@ -66,7 +72,7 @@ def delta_sync(
     return {
         "server_time": datetime.now(timezone.utc).isoformat(),
         "tasks": [_task_out(t) for t in tasks],
-        "categories": [CategoryResponse.model_validate(c) for c in categories],
+        "categories": [_category_out(c) for c in categories],
         "tags": [TagResponse.model_validate(t) for t in tags],
     }
 
@@ -115,7 +121,7 @@ def batch_sync(
                 item["server_newer"] = True
             results.append(item)
 
-        except SyncItemError as e:
+        except (SyncItemError, CategoryNotAllowed) as e:
             results.append({
                 "entity_type": entity_type,
                 "entity_id": entity_id,
@@ -173,6 +179,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
 
     if existing is None:
         # Create, or an update for a task the server does not have yet.
+        check_task_category(db, user_id, data.get("category_id"))
         task = Task(
             id=entity_id,
             user_id=user_id,
@@ -198,6 +205,9 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
     if incoming_updated_at and existing.updated_at and incoming_updated_at <= existing.updated_at:
         # Server is newer — keep and return the server copy.
         return _task_out(existing), True
+
+    if "category_id" in data:
+        check_task_category(db, user_id, data["category_id"], existing.category_id)
 
     fields = ["title", "description", "status", "priority", "duration_mins",
               "category_id", "is_recurring"]
@@ -237,8 +247,7 @@ def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db:
     incoming_updated_at = _parse_datetime(data.get("updated_at"))
 
     if existing is None:
-        if operation == "update":
-            raise SyncItemError("Category not found")
+        # Create, or an update for a category the server does not have yet.
         category = Category(
             id=entity_id,
             user_id=user_id,
@@ -249,11 +258,11 @@ def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db:
         )
         db.add(category)
         db.flush()
-        return CategoryResponse.model_validate(category).model_dump(), False
+        return _category_out(category), False
 
     # Update, or a repeated create for a category the server already has.
     if incoming_updated_at and existing.updated_at and incoming_updated_at <= existing.updated_at:
-        return CategoryResponse.model_validate(existing).model_dump(), True
+        return _category_out(existing), True
 
     if "name" in data:
         existing.name = data["name"]
@@ -262,7 +271,7 @@ def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db:
 
     existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
     db.flush()
-    return CategoryResponse.model_validate(existing).model_dump(), False
+    return _category_out(existing), False
 
 
 def _sync_tag(operation: str, entity_id: str, data: dict, user_id: str, db: Session):
