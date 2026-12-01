@@ -9,6 +9,8 @@ import '../../widgets/taskara/section_card.dart';
 import '../../widgets/taskara/task_row.dart';
 import '../../widgets/taskara/task_tiles.dart';
 import '../../widgets/taskara/taskara_background.dart';
+import '../../widgets/taskara/taskara_bottom_nav.dart';
+import '../../widgets/taskara/taskara_fab.dart';
 import '../../widgets/taskara/taskara_icon_buttons.dart';
 
 // Icon shapes copied from dashboard-light.html (24 x 24 view box).
@@ -23,46 +25,80 @@ const String _accountShapes = '<circle cx="12" cy="8.5" r="3.6"/>'
 ///
 /// It ignores the device's font size setting, so it can be compared with the
 /// mockup.
-class DesignPreviewScreen extends StatelessWidget {
+class DesignPreviewScreen extends StatefulWidget {
   const DesignPreviewScreen({super.key});
+
+  @override
+  State<DesignPreviewScreen> createState() => _DesignPreviewScreenState();
+}
+
+class _DesignPreviewScreenState extends State<DesignPreviewScreen> {
+  /// The nav item shown as active. Tapping one changes only this page.
+  int _navIndex = 0;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    // The system's gesture or navigation bar, if it covers the page.
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return MediaQuery.withNoTextScaling(
       child: TaskaraBackground(
         child: Material(
           type: MaterialType.transparency,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Header(tokens: tokens),
-                // Left empty for the hero.
-                const SizedBox(
-                  height: TaskaraMetrics.heroTopGap + TaskaraMetrics.heroHeight,
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    TaskaraMetrics.screenMarginCard,
-                    TaskaraMetrics.cardGap,
-                    TaskaraMetrics.screenMarginCard,
-                    // Lets the last card scroll clear of the navigation bar.
-                    TaskaraMetrics.cardGap +
-                        MediaQuery.paddingOf(context).bottom,
-                  ),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _OverdueCard(tokens: tokens),
-                      const SizedBox(height: TaskaraMetrics.cardGap),
-                      _TodayCard(tokens: tokens),
+                      _Header(tokens: tokens),
+                      // Left empty for the hero.
+                      const SizedBox(
+                        height: TaskaraMetrics.heroTopGap +
+                            TaskaraMetrics.heroHeight,
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          TaskaraMetrics.screenMarginCard,
+                          TaskaraMetrics.cardGap,
+                          TaskaraMetrics.screenMarginCard,
+                          // Lets the last row scroll clear of the add button,
+                          // and so of the nav bar under it.
+                          TaskaraMetrics.fabBottom +
+                              TaskaraMetrics.fabSize +
+                              TaskaraMetrics.cardGap +
+                              bottomInset,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _OverdueCard(tokens: tokens),
+                            const SizedBox(height: TaskaraMetrics.cardGap),
+                            _TodayCard(tokens: tokens),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              Positioned(
+                left: TaskaraMetrics.navBarInset,
+                right: TaskaraMetrics.navBarInset,
+                bottom: TaskaraMetrics.navBarInset + bottomInset,
+                child: TaskaraBottomNav(
+                  currentIndex: _navIndex,
+                  onTap: (index) => setState(() => _navIndex = index),
+                ),
+              ),
+              Positioned(
+                right: TaskaraMetrics.fabRight,
+                bottom: TaskaraMetrics.fabBottom + bottomInset,
+                child: TaskaraFab(onTap: () {}),
+              ),
+            ],
           ),
         ),
       ),

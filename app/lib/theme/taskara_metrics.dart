@@ -102,10 +102,22 @@ abstract class TaskaraMetrics {
   /// Between the title and the meta lines.
   static const double taskRowLineGap = 1;
 
+  // ── Bottom nav ────────────────────────────────────────────────────────────
+
+  /// Between the bar's border and the space shared out round the items.
+  static const double navBarSidePadding = 6;
+
+  static const double navItemWidth = 76;
+  static const double navIconSize = 22;
+
+  /// Between the icon pill and the label.
+  static const double navPillLabelGap = 3;
+
   // ── Floating action button ────────────────────────────────────────────────
 
   static const double fabRight = 22;
   static const double fabBottom = 100;
+  static const double fabIconSize = 26;
 
   /// Same in light and dark.
   static const List<BoxShadow> fabShadow = [
