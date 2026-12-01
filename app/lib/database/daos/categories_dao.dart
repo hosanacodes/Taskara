@@ -65,6 +65,13 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// Gives [userId] to every category row with an empty user_id.
+  Future<int> assignOwnerToUnowned(String userId) {
+    return (update(categoriesTable)..where((c) => c.userId.equals(''))).write(
+      CategoriesTableCompanion(userId: Value(userId)),
+    );
+  }
+
   /// Update synced_at after a successful backend sync.
   Future<void> markCategorySynced(String id, int syncedAt) {
     return (update(categoriesTable)..where((c) => c.id.equals(id))).write(

@@ -15,7 +15,7 @@ import '../providers/task_providers.dart';         // appDatabaseProvider
 import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'api_client.dart';
 
-// Result type returned by processQueue() — SyncNotifier maps this to SyncState
+// Result type returned by sync() — SyncNotifier maps this to SyncState
 enum ServiceSyncResult { synced, offline, error }
 
 // ── SyncService ───────────────────────────────────────────────────────────────
@@ -43,19 +43,26 @@ class SyncService {
   static const _batchSize   = 50;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
-  bool _isSyncing = false;
+
+  /// The sync in progress, if any. A second caller waits for it and gets
+  /// its real result instead of a made-up one.
+  Future<ServiceSyncResult>? _running;
+
+  /// The signed-in user's id, set by [initialise] and [sync].
+  String? _userId;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-  Future<void> initialise() async {
+  /// Starts the connectivity listener, then runs a full sync for [userId].
+  Future<ServiceSyncResult> initialise(String userId) async {
+    _userId = userId;
     _connectivitySub?.cancel();
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
       if (results.any((r) => r != ConnectivityResult.none)) {
         _onCameOnline();
       }
     });
-    await deltaSync();
-    await processQueue();
+    return sync(userId);
   }
 
   void dispose() {
@@ -63,56 +70,104 @@ class SyncService {
     _connectivitySub = null;
   }
 
+  // ── Full sync ─────────────────────────────────────────────────────────────
+
+  /// Repairs local rows, pulls server changes, then pushes the queue.
+  /// Returns [ServiceSyncResult.synced] only when the server was reached and
+  /// both the pull and the push succeeded.
+  Future<ServiceSyncResult> sync(String userId) {
+    _userId = userId;
+    return _running ??= _runSync(userId).whenComplete(() => _running = null);
+  }
+
+  Future<ServiceSyncResult> _runSync(String userId) async {
+    if (!await _isOnline()) return ServiceSyncResult.offline;
+    try {
+      // One-time repair: rows written by older builds with no owner.
+      await _db.tasksDao.assignOwnerToUnowned(userId);
+      await _db.categoriesDao.assignOwnerToUnowned(userId);
+    } catch (_) {
+      return ServiceSyncResult.error;
+    }
+
+    final pull = await deltaSync(userId);
+    if (pull == ServiceSyncResult.offline) return pull;
+    final push = await processQueue(userId);
+    if (push == ServiceSyncResult.offline) return push;
+    if (pull == ServiceSyncResult.error || push == ServiceSyncResult.error) {
+      return ServiceSyncResult.error;
+    }
+    return ServiceSyncResult.synced;
+  }
+
   // ── Delta sync — GET /sync/delta ──────────────────────────────────────────
 
-  Future<void> deltaSync() async {
-    if (!await _isOnline()) return;
+  Future<ServiceSyncResult> deltaSync(String userId) async {
     try {
       final response = await _dio.get('/sync/delta', queryParameters: {
         'since': _lastSyncTimestamp().toIso8601String(),
       });
       final data = response.data as Map<String, dynamic>;
       for (final t in (data['tasks']      as List? ?? [])) {
-        await _mergeRemoteTask(t as Map<String, dynamic>);
+        await _mergeRemoteTask(t as Map<String, dynamic>, userId);
       }
       for (final c in (data['categories'] as List? ?? [])) {
-        await _mergeRemoteCategory(c as Map<String, dynamic>);
+        await _mergeRemoteCategory(c as Map<String, dynamic>, userId);
       }
+      // The server's clock marks what has been pulled — never the device's.
       await _saveLastSyncTimestamp(DateTime.parse(data['server_time'] as String));
-    } on DioException {
-      // Offline or backend unreachable — silently skip
+      return ServiceSyncResult.synced;
+    } on DioException catch (e) {
+      return _resultFor(e);
+    } catch (_) {
+      return ServiceSyncResult.error;
     }
   }
 
   // ── Queue processing — POST /sync ─────────────────────────────────────────
 
-  Future<ServiceSyncResult> processQueue() async {
-    if (_isSyncing) return ServiceSyncResult.synced;
-    if (!await _isOnline()) return ServiceSyncResult.offline;
-
-    _isSyncing = true;
+  Future<ServiceSyncResult> processQueue(String userId) async {
+    var failed = false;
     try {
       final pending = await _syncRepository.getPendingItems();
-      if (pending.isEmpty) return ServiceSyncResult.synced;
 
       for (var i = 0; i < pending.length; i += _batchSize) {
         final batch   = pending.skip(i).take(_batchSize).toList();
-        final changes = batch.map((item) => {
-          'entity_type': item.entityType,
-          'entity_id':   item.entityId,
-          'operation':   item.operation,
-          'payload':     jsonDecode(item.payload),
+        final changes = batch.map((item) {
+          final payload = jsonDecode(item.payload);
+          return {
+            'entity_type': item.entityType,
+            'entity_id':   item.entityId,
+            'operation':   item.operation,
+            'payload':     payload is Map<String, dynamic>
+                ? _zonedPayload(payload)
+                : payload,
+          };
         }).toList();
 
         final response = await _dio.post('/sync', data: {'changes': changes});
         final results  = (response.data['results'] as List? ?? []);
 
-        for (var j = 0; j < results.length && j < batch.length; j++) {
+        for (var j = 0; j < batch.length; j++) {
+          final item = batch[j];
+          if (j >= results.length) {
+            await _syncRepository.recordFailure(item.id, 'No result from server');
+            failed = true;
+            continue;
+          }
           final result = results[j] as Map<String, dynamic>;
-          final item   = batch[j];
           final nowMs  = DateTime.now().millisecondsSinceEpoch;
 
           if (result['status'] == 'ok') {
+            final serverCopy = result['data'];
+            if (result['server_newer'] == true && serverCopy is Map<String, dynamic>) {
+              // The server kept its newer copy — take it over the local row.
+              if (item.entityType == 'task') {
+                await _writeRemoteTask(serverCopy, userId);
+              } else if (item.entityType == 'category') {
+                await _writeRemoteCategory(serverCopy, userId);
+              }
+            }
             await _syncRepository.removeItem(item.id);
             if (item.entityType == 'task') {
               await _db.tasksDao.markTaskSynced(item.entityId, nowMs);
@@ -120,6 +175,7 @@ class SyncService {
               await _db.categoriesDao.markCategorySynced(item.entityId, nowMs);
             }
           } else {
+            failed = true;
             await _syncRepository.recordFailure(
               item.id,
               result['error']?.toString() ?? 'Unknown error',
@@ -128,42 +184,71 @@ class SyncService {
         }
       }
 
-      await _saveLastSyncTimestamp(DateTime.now().toUtc());
-      return ServiceSyncResult.synced;
-    } on DioException {
-      return ServiceSyncResult.offline;
+      return failed ? ServiceSyncResult.error : ServiceSyncResult.synced;
+    } on DioException catch (e) {
+      return _resultFor(e);
     } catch (_) {
       return ServiceSyncResult.error;
-    } finally {
-      _isSyncing = false;
     }
   }
 
   // ── Remote → local merge ──────────────────────────────────────────────────
 
-  Future<void> _mergeRemoteTask(Map<String, dynamic> r) async {
+  Future<void> _mergeRemoteTask(Map<String, dynamic> r, String userId) async {
     final id = r['id'] as String?;
     if (id == null) return;
     final existing = await _db.tasksDao.getTaskById(id);
 
+    if (existing == null) {
+      // Nothing to hide locally for a task deleted on the server.
+      if (r['deleted_at'] != null) return;
+      await _writeRemoteTask(r, userId, existing: existing);
+      return;
+    }
+
     if (r['deleted_at'] != null) {
-      if (existing != null) {
-        await _db.tasksDao.softDeleteTask(id, DateTime.now().millisecondsSinceEpoch);
+      await _writeRemoteTask(r, userId, existing: existing);
+      return;
+    }
+
+    final remoteMs = _parseMs(r['updated_at']);
+    if (remoteMs != null && remoteMs > existing.updatedAt) {
+      await _writeRemoteTask(r, userId, existing: existing);
+    }
+  }
+
+  /// Writes the server copy [r] of a task over the local row.
+  /// A deleted task stays deleted, and the owner is never blanked.
+  Future<void> _writeRemoteTask(
+    Map<String, dynamic> r,
+    String userId, {
+    TaskRow? existing,
+  }) async {
+    final id = r['id'] as String?;
+    if (id == null) return;
+    existing ??= await _db.tasksDao.getTaskById(id);
+
+    final remoteDeletedMs = _parseMs(r['deleted_at']);
+    if (remoteDeletedMs != null) {
+      if (existing != null && existing.deletedAt == null) {
+        await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
       }
       return;
     }
 
+    final owner = _owner(r['user_id'], existing?.userId, userId);
+    final companion = _taskCompanion(r, owner).copyWith(
+      deletedAt: Value(existing?.deletedAt),
+      syncedAt:  Value(existing?.syncedAt),
+    );
     if (existing == null) {
-      await _db.tasksDao.insertTask(_taskCompanion(r));
+      await _db.tasksDao.insertTask(companion);
     } else {
-      final remoteMs = _parseMs(r['updated_at']);
-      if (remoteMs != null && remoteMs > existing.updatedAt) {
-        await _db.tasksDao.updateTask(_taskCompanion(r));
-      }
+      await _db.tasksDao.updateTask(companion);
     }
   }
 
-  Future<void> _mergeRemoteCategory(Map<String, dynamic> r) async {
+  Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
     final id = r['id'] as String?;
     if (id == null) return;
     final existing = await _db.categoriesDao.getCategoryById(id);
@@ -176,21 +261,36 @@ class SyncService {
     }
 
     if (existing == null) {
-      await _db.categoriesDao.insertCategory(_categoryCompanion(r));
+      await _db.categoriesDao.insertCategory(_categoryCompanion(r, _owner(r['user_id'], null, userId)));
     } else {
       final remoteMs = _parseMs(r['updated_at']);
       if (remoteMs != null && remoteMs > existing.updatedAt) {
-        await _db.categoriesDao.updateCategory(_categoryCompanion(r));
+        await _writeRemoteCategory(r, userId, existing: existing);
       }
     }
   }
 
+  /// Writes the server copy [r] of a category over the local row.
+  Future<void> _writeRemoteCategory(
+    Map<String, dynamic> r,
+    String userId, {
+    CategoryRow? existing,
+  }) async {
+    final id = r['id'] as String?;
+    if (id == null) return;
+    existing ??= await _db.categoriesDao.getCategoryById(id);
+    if (existing == null) return;
+    final companion = _categoryCompanion(r, _owner(r['user_id'], existing.userId, userId))
+        .copyWith(deletedAt: Value(existing.deletedAt));
+    await _db.categoriesDao.updateCategory(companion);
+  }
+
   // ── Companion builders ────────────────────────────────────────────────────
 
-  TasksTableCompanion _taskCompanion(Map<String, dynamic> r) {
+  TasksTableCompanion _taskCompanion(Map<String, dynamic> r, String owner) {
     return TasksTableCompanion(
       id:           Value(r['id'] as String),
-      userId:       Value(r['user_id'] as String? ?? ''),
+      userId:       Value(owner),
       title:        Value(r['title'] as String? ?? ''),
       description:  Value(r['description'] as String?),
       status:       Value(r['status'] as String? ?? 'pending'),
@@ -207,10 +307,10 @@ class SyncService {
     );
   }
 
-  CategoriesTableCompanion _categoryCompanion(Map<String, dynamic> r) {
+  CategoriesTableCompanion _categoryCompanion(Map<String, dynamic> r, String owner) {
     return CategoriesTableCompanion(
       id:        Value(r['id'] as String),
-      userId:    Value(r['user_id'] as String? ?? ''),
+      userId:    Value(owner),
       name:      Value(r['name'] as String? ?? ''),
       colour:    Value(r['colour'] as String? ?? '#9E9E9E'),
       createdAt: Value(_parseMs(r['created_at']) ?? DateTime.now().millisecondsSinceEpoch),
@@ -220,6 +320,37 @@ class SyncService {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  /// The owner to write: the server's user_id, else the row's current owner,
+  /// else the signed-in user. Never empty.
+  String _owner(dynamic remote, String? current, String userId) {
+    if (remote is String && remote.isNotEmpty) return remote;
+    if (current != null && current.isNotEmpty) return current;
+    return userId;
+  }
+
+  /// No connection at all means offline; a reply from the server is an error.
+  ServiceSyncResult _resultFor(DioException e) {
+    return e.response == null ? ServiceSyncResult.offline : ServiceSyncResult.error;
+  }
+
+  static final _isoDateTime = RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}');
+  static final _zoneSuffix  = RegExp(r'(Z|[+-]\d{2}(:?\d{2})?)$', caseSensitive: false);
+
+  /// Queued payloads from older builds hold device-local times with no zone.
+  /// Converts each such `*_at` value to UTC with a zone marker.
+  Map<String, dynamic> _zonedPayload(Map<String, dynamic> payload) {
+    return payload.map((key, value) {
+      if (key.endsWith('_at') &&
+          value is String &&
+          _isoDateTime.hasMatch(value) &&
+          !_zoneSuffix.hasMatch(value)) {
+        final local = DateTime.tryParse(value);
+        if (local != null) return MapEntry(key, local.toUtc().toIso8601String());
+      }
+      return MapEntry(key, value);
+    });
+  }
+
   Future<bool> _isOnline() async {
     final results = await Connectivity().checkConnectivity();
     return results.any((r) => r != ConnectivityResult.none);
@@ -227,8 +358,8 @@ class SyncService {
 
   void _onCameOnline() {
     Future.delayed(const Duration(seconds: 2), () async {
-      await deltaSync();
-      await processQueue();
+      final userId = _userId;
+      if (userId != null) await sync(userId);
     });
   }
 

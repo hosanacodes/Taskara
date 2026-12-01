@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/repositories/sync_repository.dart';
+import 'auth_providers.dart';
 import 'task_providers.dart';
 import '../services/sync_service.dart';
 
@@ -84,9 +85,13 @@ class SyncNotifier extends Notifier<SyncState> {
   /// Starts the connectivity listener, runs delta sync, then flushes queue.
   Future<void> initialise() async {
     setSyncing();
+    final userId = _signedInUserId();
+    if (userId == null) {
+      setError(_signInMessage);
+      return;
+    }
     try {
-      await ref.read(syncServiceProvider).initialise();
-      setIdle();
+      _apply(await ref.read(syncServiceProvider).initialise(userId));
     } catch (_) {
       setError('Sync failed on startup');
     }
@@ -96,21 +101,37 @@ class SyncNotifier extends Notifier<SyncState> {
   Future<void> sync() async {
     if (state.status == SyncStatus.syncing) return;
     setSyncing();
+    final userId = _signedInUserId();
+    if (userId == null) {
+      setError(_signInMessage);
+      return;
+    }
     try {
-      final service = ref.read(syncServiceProvider);
-      await service.deltaSync();
-      final result  = await service.processQueue();
-
-      switch (result) {
-        case ServiceSyncResult.synced:
-          setIdle();
-        case ServiceSyncResult.offline:
-          setOffline();
-        case ServiceSyncResult.error:
-          setError('Sync failed — tap to retry');
-      }
+      _apply(await ref.read(syncServiceProvider).sync(userId));
     } catch (_) {
       setError('Sync failed — tap to retry');
+    }
+  }
+
+  static const _signInMessage = 'Sign in to sync';
+
+  /// The signed-in user's id, or null for guests and signed-out users.
+  String? _signedInUserId() {
+    final auth = ref.read(authProvider);
+    final userId = auth.userId;
+    if (!auth.canSync || userId == null || userId.isEmpty) return null;
+    return userId;
+  }
+
+  /// Maps the service's real result to the state screens read.
+  void _apply(ServiceSyncResult result) {
+    switch (result) {
+      case ServiceSyncResult.synced:
+        setIdle();
+      case ServiceSyncResult.offline:
+        setOffline();
+      case ServiceSyncResult.error:
+        setError('Sync failed — tap to retry');
     }
   }
 }

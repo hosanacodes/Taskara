@@ -188,6 +188,13 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     return (delete(tasksTable)..where((t) => t.id.equals(id))).go();
   }
 
+  /// Gives [userId] to every task row with an empty user_id.
+  Future<int> assignOwnerToUnowned(String userId) {
+    return (update(tasksTable)..where((t) => t.userId.equals(''))).write(
+      TasksTableCompanion(userId: Value(userId)),
+    );
+  }
+
   Future<void> markTaskSynced(String id, int syncedAt) {
     return (update(tasksTable)..where((t) => t.id.equals(id))).write(
       TasksTableCompanion(syncedAt: Value(syncedAt)),
