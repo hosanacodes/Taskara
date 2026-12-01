@@ -38,19 +38,19 @@ class CategoryRepository {
 
   // ── Streams ───────────────────────────────────────────────────────────────
 
-  /// Stream of all non-deleted categories.
+  /// Stream of [userId]'s non-deleted categories.
   /// Watched by the category provider — used in Settings and task form.
-  Stream<List<Category>> watchAllCategories() {
+  Stream<List<Category>> watchAllCategories(String userId) {
     return _db.categoriesDao
-        .watchAllCategories()
+        .watchAllCategories(userId)
         .map((rows) => rows.map(Category.fromRow).toList());
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────
 
-  /// Get all categories — used when building task cards.
-  Future<List<Category>> getAllCategories() async {
-    final rows = await _db.categoriesDao.getAllCategories();
+  /// Get [userId]'s non-deleted categories — used when building task cards.
+  Future<List<Category>> getAllCategories(String userId) async {
+    final rows = await _db.categoriesDao.getAllCategories(userId);
     return rows.map(Category.fromRow).toList();
   }
 

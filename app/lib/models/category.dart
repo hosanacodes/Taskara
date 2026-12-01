@@ -72,8 +72,9 @@ class Category {
       'user_id': userId,
       'name': name,
       'colour': colour,
-      'created_at': createdAt.toIso8601String(),
-      'updated_at': updatedAt.toIso8601String(),
+      // Times go to the server in UTC with a zone marker.
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
     };
   }
 

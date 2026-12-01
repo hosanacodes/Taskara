@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/models/category.dart';
 import 'package:taskara/repositories/category_repository.dart';
+import 'auth_providers.dart';
 import 'task_providers.dart';
 
 // ── Repository provider ───────────────────────────────────────────────────────
@@ -12,11 +13,12 @@ final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
 
 // ── Stream providers ──────────────────────────────────────────────────────────
 
-/// Stream of all non-deleted categories, alphabetically sorted.
+/// Stream of the current user's non-deleted categories, alphabetically sorted.
 /// Watched by the task form category picker, Settings screen,
 /// and any widget that renders category chips.
 final categoriesProvider = StreamProvider<List<Category>>((ref) {
-  return ref.watch(categoryRepositoryProvider).watchAllCategories();
+  final userId = ref.watch(currentUserIdProvider) ?? 'guest';
+  return ref.watch(categoryRepositoryProvider).watchAllCategories(userId);
 });
 
 /// Get a single category by ID — used to resolve a task's categoryId

@@ -192,15 +192,16 @@ class Task {
       'description': description,
       'status': status,
       'priority': priority,
-      'start_at': startAt?.toIso8601String(),
-      'due_at': dueAt?.toIso8601String(),
+      // Times go to the server in UTC with a zone marker.
+      'start_at': startAt?.toUtc().toIso8601String(),
+      'due_at': dueAt?.toUtc().toIso8601String(),
       'duration_mins': durationMins,
       'category_id': categoryId,
       'recurrence_id': recurrenceId,
       'is_recurring': isRecurring,
-      'completed_at': completedAt?.toIso8601String(),
-      'created_at': createdAt.toIso8601String(),
-      'updated_at': updatedAt.toIso8601String(),
+      'completed_at': completedAt?.toUtc().toIso8601String(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
       'tags': tags.map((t) => t.toJson()).toList(),
     };
   }

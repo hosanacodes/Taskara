@@ -39,9 +39,12 @@ class TaskUpdate(BaseModel):
 
 class TaskResponse(TaskBase):
     id: str
+    user_id: str
+    recurrence_id: Optional[str] = None
     completed_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+    deleted_at: Optional[datetime] = None
     subtasks: List[SubtaskResponse] = []
     tags: List[TagResponse] = []
     recurrence: Optional[RecurrenceRuleResponse] = None

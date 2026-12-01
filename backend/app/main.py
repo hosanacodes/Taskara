@@ -14,7 +14,6 @@ app.include_router(tasks.router,      prefix=settings.API_V1_PREFIX)
 app.include_router(categories.router, prefix=settings.API_V1_PREFIX)
 app.include_router(tags.router,       prefix=settings.API_V1_PREFIX)
 app.include_router(sync.router,       prefix=settings.API_V1_PREFIX)
-app.include_router(sync.router,       prefix=settings.API_V1_PREFIX)
 
 @app.get("/")
 def health_check():
