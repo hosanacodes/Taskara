@@ -44,6 +44,8 @@ abstract class TaskaraMetrics {
   /// The border uses the circle's own colour at this opacity.
   static const double completeCircleBorderOpacity = 0.5;
 
+  static const double completeCircleTickSize = 14;
+
   static const double cardArrowButtonSize = 34;
   static const double fabSize = 56;
   static const double navBarHeight = 70;
@@ -83,6 +85,22 @@ abstract class TaskaraMetrics {
   static const double sectionTitleInset = 2;
 
   static const double cardArrowIconSize = 17;
+
+  /// Hairline between two rows.
+  static const double sectionDividerHeight = 1;
+
+  /// Measured from the left edge of the rows.
+  static const double sectionDividerInset = 58;
+
+  // ── Task row ──────────────────────────────────────────────────────────────
+
+  static const double taskRowVerticalPadding = 10;
+
+  /// Between the tile, the text and the trailing control.
+  static const double taskRowGap = 12;
+
+  /// Between the title and the meta lines.
+  static const double taskRowLineGap = 1;
 
   // ── Floating action button ────────────────────────────────────────────────
 

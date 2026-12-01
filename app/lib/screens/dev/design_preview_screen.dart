@@ -4,7 +4,10 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
-import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/complete_circle.dart';
+import '../../widgets/taskara/section_card.dart';
+import '../../widgets/taskara/task_row.dart';
+import '../../widgets/taskara/task_tiles.dart';
 import '../../widgets/taskara/taskara_background.dart';
 import '../../widgets/taskara/taskara_icon_buttons.dart';
 
@@ -14,7 +17,6 @@ const String _syncedShapes =
     '<path d="M9.5 13.5l2 2 3.5-3.5"/>';
 const String _accountShapes = '<circle cx="12" cy="8.5" r="3.6"/>'
     '<path d="M5 20c.6-3.6 3.6-5.6 7-5.6s6.4 2 7 5.6"/>';
-const String _arrowShapes = '<path d="M5 12h14M13 6l6 6-6 6"/>';
 
 /// Debug-only page that shows the redesign building blocks where the dashboard
 /// mockup puts them. The sample text is the mockup's.
@@ -23,8 +25,6 @@ const String _arrowShapes = '<path d="M5 12h14M13 6l6 6-6 6"/>';
 /// mockup.
 class DesignPreviewScreen extends StatelessWidget {
   const DesignPreviewScreen({super.key});
-
-  static const double _cardHeight = 120;
 
   @override
   Widget build(BuildContext context) {
@@ -44,15 +44,21 @@ class DesignPreviewScreen extends StatelessWidget {
                   height: TaskaraMetrics.heroTopGap + TaskaraMetrics.heroHeight,
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     TaskaraMetrics.screenMarginCard,
                     TaskaraMetrics.cardGap,
                     TaskaraMetrics.screenMarginCard,
-                    0,
+                    // Lets the last card scroll clear of the navigation bar.
+                    TaskaraMetrics.cardGap +
+                        MediaQuery.paddingOf(context).bottom,
                   ),
-                  child: SizedBox(
-                    height: _cardHeight,
-                    child: _OverdueCard(tokens: tokens),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _OverdueCard(tokens: tokens),
+                      const SizedBox(height: TaskaraMetrics.cardGap),
+                      _TodayCard(tokens: tokens),
+                    ],
                   ),
                 ),
               ],
@@ -131,34 +137,48 @@ class _OverdueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FrostedCard(
-      padding: TaskaraMetrics.sectionCardPadding,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: TaskaraMetrics.sectionTitleInset,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Overdue',
-                style: TaskaraText.sectionTitle.copyWith(color: tokens.ink),
-              ),
-              CardArrowButton(
-                onTap: () {},
-                icon: const _OutlineIcon(
-                  _arrowShapes,
-                  size: TaskaraMetrics.cardArrowIconSize,
-                  strokeWidth: 2.2,
-                  label: 'See all overdue',
-                ),
-              ),
-            ],
-          ),
+    return SectionCard(
+      title: 'Overdue',
+      onArrowTap: () {},
+      rows: [
+        TaskaraTaskRow(
+          tile: const CalendarTile(),
+          title: 'Submit tax documents',
+          firstMeta: 'Finance',
+          secondMeta: '2 days overdue',
+          trailing: CompleteCircle(color: tokens.red, onTap: () {}),
         ),
-      ),
+        TaskaraTaskRow(
+          tile: const CalendarTile(alternate: true),
+          title: 'Reply to landlord',
+          firstMeta: 'Home',
+          secondMeta: '1 day overdue',
+          trailing: CompleteCircle(color: tokens.red, onTap: () {}),
+        ),
+      ],
+    );
+  }
+}
+
+class _TodayCard extends StatelessWidget {
+  const _TodayCard({required this.tokens});
+
+  final TaskaraTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionCard(
+      title: 'Today',
+      onArrowTap: () {},
+      rows: [
+        TaskaraTaskRow(
+          tile: const ListTileArt(),
+          title: 'Prepare client proposal',
+          firstMeta: 'Work',
+          secondMeta: 'Today, 10:00',
+          trailing: CompleteCircle(color: tokens.amb, onTap: () {}),
+        ),
+      ],
     );
   }
 }
