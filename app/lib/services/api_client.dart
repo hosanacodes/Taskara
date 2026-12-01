@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../providers/auth_providers.dart';
@@ -10,11 +11,20 @@ abstract class AuthKeys {
   static const userId       = 'user_id';
 }
 
-const _baseUrl = 'https://taskara-production.up.railway.app/api/v1';
+// Override with --dart-define=API_BASE_URL=... when running or building.
+// Without it, release builds use production and all other builds use the
+// local backend (10.0.2.2 is the host machine, seen from the Android emulator).
+const _baseUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: kReleaseMode
+      ? 'https://taskara-production.up.railway.app/api/v1'
+      : 'http://10.0.2.2:8000/api/v1',
+);
+
 /// The single Dio instance used across the entire app.
 ///
 /// Configured with:
-/// - base URL pointing at the Railway backend
+/// - base URL from `API_BASE_URL`, defaulting by build mode
 /// - auth interceptor: attaches Bearer token on every request
 /// - silent refresh on 401: calls POST /auth/refresh, retries once
 ///
