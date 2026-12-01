@@ -46,9 +46,6 @@ Read only what a task needs. If a listed file does not exist yet, say so; do not
 - The Android emulator reaches the host at `10.0.2.2`.
 
 ## Known issues
-- `app/lib/services/api_client.dart` hardcodes the production base URL. The fix is pending on
-  branch `fix/local-base-url`. Do not run sign-in against it.
-
 Existing rule breaks as of 2026-11-30. Do not copy them or fix them unless asked.
 They alone are not a reason to stop.
 - Layering, in `app/lib/`:
