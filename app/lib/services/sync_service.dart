@@ -140,7 +140,8 @@ class SyncService {
   Future<ServiceSyncResult> processQueue(String userId) async {
     var failed = false;
     try {
-      final pending = await _syncRepository.getPendingItems();
+      // Only this user's own changes go up; other users' items wait for them.
+      final pending = await _syncRepository.getPendingItemsFor(userId);
 
       for (var i = 0; i < pending.length; i += _batchSize) {
         final batch   = pending.skip(i).take(_batchSize).toList();

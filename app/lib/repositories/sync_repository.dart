@@ -30,6 +30,39 @@ class SyncRepository {
     return rows.map(SyncQueueItem.fromRow).toList();
   }
 
+  /// Pending items [userId] may push, oldest first.
+  ///
+  /// An item is returned only when the local row it refers to belongs to
+  /// [userId]. Items for another user's rows stay in the queue untouched.
+  /// Items whose row no longer exists locally are removed from the queue.
+  Future<List<SyncQueueItem>> getPendingItemsFor(String userId) async {
+    final own = <SyncQueueItem>[];
+    for (final item in await getPendingItems()) {
+      final owner = await _ownerOf(item.entityType, item.entityId);
+      if (owner == null) {
+        await removeItem(item.id);
+      } else if (owner == userId) {
+        own.add(item);
+      }
+    }
+    return own;
+  }
+
+  /// The user id on the local row a queue item refers to, or null if that
+  /// row no longer exists. Deleted rows still count.
+  Future<String?> _ownerOf(String entityType, String entityId) async {
+    switch (entityType) {
+      case 'task':
+        return (await _db.tasksDao.getTaskById(entityId))?.userId;
+      case 'category':
+        return (await _db.categoriesDao.getCategoryByIdIncludingDeleted(entityId))?.userId;
+      case 'tag':
+        return (await _db.tagsDao.getTagById(entityId))?.userId;
+      default:
+        return null;
+    }
+  }
+
   /// Get items that have failed 3+ times — used for diagnostics.
   Future<List<SyncQueueItem>> getStuckItems() async {
     final rows = await (_db.select(_db.syncQueueTable)
