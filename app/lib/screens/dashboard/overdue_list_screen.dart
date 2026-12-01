@@ -10,6 +10,7 @@ import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
+import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/taskara_background.dart';
 import 'package:taskara/widgets/taskara/taskara_icon_buttons.dart';
 
@@ -38,56 +39,59 @@ class OverdueListScreen extends ConsumerWidget {
       child: TaskaraBackground(
         child: Material(
           type: MaterialType.transparency,
-          child: ListView(
-            padding: EdgeInsets.only(
-              top: headerTopSpace(context),
-              bottom: MediaQuery.paddingOf(context).bottom +
-                  TaskaraMetrics.cardGap,
-            ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TaskaraMetrics.screenMarginHeader,
+          child: StatusBarStrip(
+            child: ListView(
+              padding: EdgeInsets.only(
+                top: headerTopSpace(context),
+                bottom: MediaQuery.paddingOf(context).bottom +
+                    TaskaraMetrics.cardGap,
+              ),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TaskaraMetrics.screenMarginHeader,
+                  ),
+                  child: Row(
+                    children: [
+                      HeaderIconButton(
+                        onTap: () => context.canPop()
+                            ? context.pop()
+                            : context.go(AppRoutes.dashboard),
+                        icon: const HeaderLineIcon(
+                          _backShapes,
+                          label: 'Back',
+                          size: TaskaraMetrics.backIconSize,
+                          strokeWidth: 2.2,
+                        ),
+                      ),
+                      const SizedBox(width: TaskaraMetrics.headerButtonGap),
+                      Expanded(
+                        child: Text(
+                          'Overdue',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              TaskaraText.greeting.copyWith(color: tokens.ink),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    HeaderIconButton(
-                      onTap: () => context.canPop()
-                          ? context.pop()
-                          : context.go(AppRoutes.dashboard),
-                      icon: const HeaderLineIcon(
-                        _backShapes,
-                        label: 'Back',
-                        size: TaskaraMetrics.backIconSize,
-                        strokeWidth: 2.2,
+                ...data.when(
+                  loading: () => const <Widget>[],
+                  error: (_, __) => const [
+                    Padding(padding: _cardMargin, child: TasksErrorCard()),
+                  ],
+                  data: (data) => [
+                    if (data.overdue.isNotEmpty)
+                      Padding(
+                        padding: _cardMargin,
+                        child: _OverdueRows(items: data.overdue),
                       ),
-                    ),
-                    const SizedBox(width: TaskaraMetrics.headerButtonGap),
-                    Expanded(
-                      child: Text(
-                        'Overdue',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TaskaraText.greeting.copyWith(color: tokens.ink),
-                      ),
-                    ),
                   ],
                 ),
-              ),
-              ...data.when(
-                loading: () => const <Widget>[],
-                error: (_, __) => const [
-                  Padding(padding: _cardMargin, child: TasksErrorCard()),
-                ],
-                data: (data) => [
-                  if (data.overdue.isNotEmpty)
-                    Padding(
-                      padding: _cardMargin,
-                      child: _OverdueRows(items: data.overdue),
-                    ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

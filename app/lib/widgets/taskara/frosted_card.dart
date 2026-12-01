@@ -15,6 +15,13 @@ const BorderRadius _radius = BorderRadius.all(
 /// Frosted glass card: backdrop blur, gradient fill, border, inner top
 /// highlight and a shadow that falls outside the card only.
 ///
+/// Inside a scroll view the card is drawn without the blur. Only the smooth
+/// page background is ever behind a card that scrolls with the page, so there
+/// is nothing to blur, and the blur would take colour from the card's
+/// neighbours, which the browser's backdrop-filter does not. Flutter's bounded
+/// blur draws bands across such cards on Android. A card that floats over
+/// content, like the nav bar, is blurred.
+///
 /// [padding] starts inside the border, as CSS padding does.
 class FrostedCard extends StatelessWidget {
   /// The recipe for section cards and the bottom nav.
@@ -55,6 +62,7 @@ class FrostedCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: _radius,
         child: BackdropFilter(
+          enabled: Scrollable.maybeOf(context) == null,
           filter: ui.ImageFilter.blur(
             sigmaX: frost.blur,
             sigmaY: frost.blur,

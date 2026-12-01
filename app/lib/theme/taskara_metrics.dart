@@ -75,6 +75,10 @@ abstract class TaskaraMetrics {
   /// Least space between the status bar and a header. Not a mockup value.
   static const double statusBarHeaderGap = 12;
 
+  /// The strip behind the status bar fades out over this much. Not a mockup
+  /// value.
+  static const double statusBarStripFade = 8;
+
   /// Back arrow, as on the email sign-in mockup.
   static const double backIconSize = 20;
 

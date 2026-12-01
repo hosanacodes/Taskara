@@ -21,6 +21,7 @@ import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/complete_circle.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
+import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/task_row.dart';
 import 'package:taskara/widgets/taskara/task_tiles.dart';
 import 'package:taskara/widgets/taskara/taskara_background.dart';
@@ -82,27 +83,29 @@ class DashboardScreen extends ConsumerWidget {
       child: TaskaraBackground(
         child: Material(
           type: MaterialType.transparency,
-          child: RefreshIndicator(
-            color: tokens.indt,
-            edgeOffset: MediaQuery.paddingOf(context).top,
-            onRefresh: () => ref.read(syncStatusProvider.notifier).sync(),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(
-                top: headerTopSpace(context),
-                bottom: bottomSpace,
-              ),
-              children: [
-                const _Header(),
-                const _HeroBlock(),
-                ...data.when(
-                  loading: () => const <Widget>[],
-                  error: (_, __) => const [
-                    Padding(padding: _cardMargin, child: TasksErrorCard()),
-                  ],
-                  data: (data) => _taskCards(context, data),
+          child: StatusBarStrip(
+            child: RefreshIndicator(
+              color: tokens.indt,
+              edgeOffset: MediaQuery.paddingOf(context).top,
+              onRefresh: () => ref.read(syncStatusProvider.notifier).sync(),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.only(
+                  top: headerTopSpace(context),
+                  bottom: bottomSpace,
                 ),
-              ],
+                children: [
+                  const _Header(),
+                  const _HeroBlock(),
+                  ...data.when(
+                    loading: () => const <Widget>[],
+                    error: (_, __) => const [
+                      Padding(padding: _cardMargin, child: TasksErrorCard()),
+                    ],
+                    data: (data) => _taskCards(context, data),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
