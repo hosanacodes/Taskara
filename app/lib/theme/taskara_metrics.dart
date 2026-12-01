@@ -1,0 +1,73 @@
+import 'package:flutter/painting.dart';
+
+/// Redesign shape and spacing, in logical pixels on a 390 x 844 frame.
+abstract class TaskaraMetrics {
+  // ── Margins and gaps ──────────────────────────────────────────────────────
+
+  /// Screen side margin for cards.
+  static const double screenMarginCard = 16;
+
+  /// Screen side margin for the header.
+  static const double screenMarginHeader = 20;
+
+  /// Screen side margin for auth text and buttons.
+  static const double screenMarginAuth = 24;
+
+  static const double cardGap = 12;
+  static const double heroTopGap = 14;
+
+  // ── Radii ─────────────────────────────────────────────────────────────────
+
+  static const double radiusHero = 28;
+  static const double radiusSectionCard = 26;
+  static const double radiusNavBar = 26;
+  static const double radiusLoginPhotoCard = 32;
+  static const double radiusAuthPhotoBand = 28;
+  static const double radiusPrimaryButton = 18;
+  static const double radiusFab = 18;
+  static const double radiusInput = 16;
+  static const double radiusRowTile = 16;
+  static const double radiusHeaderIconButton = 14;
+  static const double radiusNavPill = 14;
+
+  // Round buttons: half their size.
+  static const double radiusCompleteCircle = completeCircleSize / 2;
+  static const double radiusCardArrowButton = cardArrowButtonSize / 2;
+
+  // ── Sizes ─────────────────────────────────────────────────────────────────
+
+  static const double headerIconButtonSize = 42;
+  static const double rowTileSize = 52;
+  static const double completeCircleSize = 32;
+  static const double completeCircleBorderWidth = 2;
+
+  /// The border uses the circle's own colour at this opacity.
+  static const double completeCircleBorderOpacity = 0.5;
+
+  static const double cardArrowButtonSize = 34;
+  static const double fabSize = 56;
+  static const double navBarHeight = 70;
+
+  /// Distance of the nav bar from the left, right and bottom edges.
+  static const double navBarInset = 14;
+
+  static const double navPillWidth = 46;
+  static const double navPillHeight = 28;
+  static const double inputHeight = 54;
+  static const double primaryButtonHeight = 56;
+  static const double emailSecondaryButtonHeight = 54;
+
+  // ── Floating action button ────────────────────────────────────────────────
+
+  static const double fabRight = 22;
+  static const double fabBottom = 100;
+
+  /// Same in light and dark.
+  static const List<BoxShadow> fabShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(67, 56, 202, 0.38),
+      offset: Offset(0, 10),
+      blurRadius: 24,
+    ),
+  ];
+}
