@@ -20,8 +20,11 @@ import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/complete_circle.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
+import 'package:taskara/widgets/taskara/hero/attention_art.dart';
 import 'package:taskara/widgets/taskara/hero/hero_carousel.dart';
+import 'package:taskara/widgets/taskara/hero/overdue_art.dart';
 import 'package:taskara/widgets/taskara/hero/today_art.dart';
+import 'package:taskara/widgets/taskara/hero/upcoming_art.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
 import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/task_row.dart';
@@ -268,8 +271,12 @@ class HeaderLineIcon extends StatelessWidget {
 /// "1 task", "{n} tasks".
 String _tasks(int n) => n == 1 ? '1 task' : '$n tasks';
 
+bool _isHighOrUrgent(Task task) =>
+    task.priority == 'high' || task.priority == 'urgent';
+
 /// The hero carousel: Today, Overdue, Needs attention, Recurring, Upcoming.
-/// Subtitles stay blank until the tasks have loaded.
+/// Subtitles and the Overdue, Needs attention and Upcoming art stay blank
+/// until the tasks have loaded.
 class _Hero extends StatelessWidget {
   const _Hero({required this.data});
 
@@ -278,6 +285,7 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = this.data;
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final pending = data?.pendingCount ?? 0;
     final ongoing = data?.ongoingCount ?? 0;
     final done = data?.doneCount ?? 0;
@@ -313,7 +321,17 @@ class _Hero extends StatelessWidget {
           subtitle: subtitle(
             (_) => overdue == 0 ? 'Nothing overdue' : _tasks(overdue),
           ),
-          trailing: const HeroArrowChip(),
+          art: data == null
+              ? null
+              : OverdueArt(
+                  daysLate: [
+                    for (final item in data.overdue.take(2)) item.daysLate,
+                  ],
+                ),
+          trailing: HeroArrowChip(
+            label: 'Open the overdue list',
+            onTap: () => context.push(AppRoutes.overdueList),
+          ),
         ),
         HeroCarouselItem(
           title: 'Needs attention',
@@ -321,7 +339,11 @@ class _Hero extends StatelessWidget {
             (_) =>
                 attention == 0 ? 'Nothing urgent' : '$attention High or Urgent',
           ),
-          trailing: const HeroArrowChip(),
+          art: data == null
+              ? null
+              : AttentionArt(count: attention, badgeColor: tokens.heroBadge),
+          // Search takes no priority filter from a route yet.
+          trailing: const HeroArrowChip(label: 'High and urgent tasks'),
         ),
         HeroCarouselItem(
           title: 'Recurring',
@@ -329,7 +351,7 @@ class _Hero extends StatelessWidget {
             (_) =>
                 recurring == 0 ? 'None due soon' : '$recurring due in 3 days',
           ),
-          trailing: const HeroArrowChip(),
+          trailing: const HeroArrowChip(label: 'Recurring tasks'),
         ),
         HeroCarouselItem(
           title: 'Upcoming',
@@ -338,7 +360,25 @@ class _Hero extends StatelessWidget {
                 ? 'Nothing coming up'
                 : '$upcoming in the next 3 days',
           ),
-          trailing: const HeroArrowChip(),
+          art: data == null
+              ? null
+              : UpcomingArt(
+                  days: [
+                    for (final day in data.upcoming)
+                      UpcomingArtDay(
+                        weekday: DateFormat('EEE').format(day.date),
+                        dayNumber: day.date.day,
+                        urgent: day.tasks.where(_isHighOrUrgent).length,
+                        other: day.tasks
+                            .where((t) => !_isHighOrUrgent(t))
+                            .length,
+                      ),
+                  ],
+                ),
+          trailing: HeroArrowChip(
+            label: 'Open the week view',
+            onTap: () => context.go(AppRoutes.calendarWeek),
+          ),
         ),
       ],
     );

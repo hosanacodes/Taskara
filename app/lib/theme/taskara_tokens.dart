@@ -83,6 +83,9 @@ abstract class TaskaraAccents {
   static const Color coralHero = Color(0xFFFF918A);
   static const Color coralDot = Color(0xFFEF6A64);
 
+  /// Day count on a coral overdue bar.
+  static const Color coralLabel = Color(0xFF2B1450);
+
   // ── Inside the hero ───────────────────────────────────────────────────────
 
   static const Color heroText = Color(0xFFFFFFFF);
@@ -113,6 +116,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.heroTop,
     required this.heroBottom,
     required this.heroShadow,
+    required this.heroBadge,
     required this.pageTop,
     required this.pageBottom,
     required this.pageGlows,
@@ -171,6 +175,9 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   final Color heroBottom;
   final List<BoxShadow> heroShadow;
 
+  /// Disc behind the Needs attention badge mark.
+  final Color heroBadge;
+
   // ── Page background ───────────────────────────────────────────────────────
 
   final Color pageTop;
@@ -214,6 +221,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         blurRadius: 34,
       ),
     ],
+    heroBadge: Color(0xFF4A4DE2),
     pageTop: Color(0xFFEEF0F9),
     pageBottom: Color(0xFFE2E5F4),
     pageGlows: [
@@ -300,6 +308,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         blurRadius: 34,
       ),
     ],
+    heroBadge: Color(0xFF3C3FB9),
     pageTop: Color(0xFF0E1124),
     pageBottom: Color(0xFF151933),
     pageGlows: [
@@ -373,6 +382,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? heroTop,
     Color? heroBottom,
     List<BoxShadow>? heroShadow,
+    Color? heroBadge,
     Color? pageTop,
     Color? pageBottom,
     List<TaskaraGlow>? pageGlows,
@@ -397,6 +407,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       heroTop: heroTop ?? this.heroTop,
       heroBottom: heroBottom ?? this.heroBottom,
       heroShadow: heroShadow ?? this.heroShadow,
+      heroBadge: heroBadge ?? this.heroBadge,
       pageTop: pageTop ?? this.pageTop,
       pageBottom: pageBottom ?? this.pageBottom,
       pageGlows: pageGlows ?? this.pageGlows,
@@ -426,6 +437,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       heroTop: Color.lerp(heroTop, other.heroTop, t)!,
       heroBottom: Color.lerp(heroBottom, other.heroBottom, t)!,
       heroShadow: BoxShadow.lerpList(heroShadow, other.heroShadow, t)!,
+      heroBadge: Color.lerp(heroBadge, other.heroBadge, t)!,
       pageTop: Color.lerp(pageTop, other.pageTop, t)!,
       pageBottom: Color.lerp(pageBottom, other.pageBottom, t)!,
       pageGlows: [

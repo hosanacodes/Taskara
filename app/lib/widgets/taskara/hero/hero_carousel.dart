@@ -219,9 +219,13 @@ class _HeroCarouselState extends State<HeroCarousel>
         opacity: 1 - towardsNeighbour * (1 - TaskaraMetrics.heroNeighbourOpacity),
         child: Transform.rotate(
           angle: tilt * math.pi / 180,
-          child: ExcludeSemantics(
-            excluding: offset.abs() >= 0.5,
-            child: _HeroItemView(item: item),
+          // Only the item nearest the centre takes taps and is announced.
+          child: IgnorePointer(
+            ignoring: offset.abs() >= 0.5,
+            child: ExcludeSemantics(
+              excluding: offset.abs() >= 0.5,
+              child: _HeroItemView(item: item),
+            ),
           ),
         ),
       ),
@@ -334,12 +338,31 @@ class _PageDots extends StatelessWidget {
   }
 }
 
-/// The round arrow chip on the right of a hero item's title row.
+/// The round arrow chip on the right of a hero item's title row. Without
+/// [onTap] it is drawn the same but does nothing.
 class HeroArrowChip extends StatelessWidget {
-  const HeroArrowChip({super.key});
+  const HeroArrowChip({super.key, this.onTap, required this.label});
+
+  final VoidCallback? onTap;
+
+  /// What a tap opens, for screen readers.
+  final String label;
 
   @override
   Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: _chip(),
+      ),
+    );
+  }
+
+  Widget _chip() {
     return Container(
       width: TaskaraMetrics.heroArrowChipSize,
       height: TaskaraMetrics.heroArrowChipSize,

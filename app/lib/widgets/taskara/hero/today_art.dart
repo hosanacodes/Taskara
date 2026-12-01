@@ -177,7 +177,7 @@ class _TodayArtPainter extends CustomPainter {
         ..restore();
 
       final baseline = _legendFirstBaseline + step;
-      _paintText(
+      final countWidth = _paintText(
         canvas,
         '$count',
         Offset(_legendCountX, baseline),
@@ -185,10 +185,13 @@ class _TodayArtPainter extends CustomPainter {
         weight: FontWeight.w800,
         color: TaskaraAccents.heroText,
       );
+      // The mockup places labels for a one-digit count; a longer count pushes
+      // its label right by the extra width.
+      final extra = count >= 10 ? countWidth - _oneDigitWidth() : 0.0;
       _paintText(
         canvas,
         label,
-        Offset(_legendLabelX, baseline),
+        Offset(_legendLabelX + extra, baseline),
         fontSize: _legendLabelFontSize,
         weight: FontWeight.w600,
         color: TaskaraAccents.heroTextSecondary,
@@ -196,9 +199,29 @@ class _TodayArtPainter extends CustomPainter {
     }
   }
 
+  /// Width of one legend count digit. Figures are tabular, so all match.
+  static double _oneDigitWidth() {
+    final painter = TextPainter(
+      text: const TextSpan(text: '0', style: _legendCountStyle),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  static const TextStyle _legendCountStyle = TextStyle(
+    fontFamily: TaskaraText.fontFamily,
+    fontSize: _legendCountFontSize,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   /// Draws [text] with its baseline at [anchor.dy], starting at [anchor.dx] or
-  /// centred on it, like SVG `text-anchor`.
-  static void _paintText(
+  /// centred on it, like SVG `text-anchor`. Returns the text's width.
+  static double _paintText(
     Canvas canvas,
     String text,
     Offset anchor, {
@@ -224,15 +247,17 @@ class _TodayArtPainter extends CustomPainter {
     )..layout();
     final baseline =
         painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    final width = painter.width;
     painter
       ..paint(
         canvas,
         Offset(
-          centred ? anchor.dx - painter.width / 2 : anchor.dx,
+          centred ? anchor.dx - width / 2 : anchor.dx,
           anchor.dy - baseline,
         ),
       )
       ..dispose();
+    return width;
   }
 
   @override
