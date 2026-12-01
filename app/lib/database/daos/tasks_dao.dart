@@ -195,6 +195,43 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     );
   }
 
+  /// Every task row owned by [userId], deleted or not.
+  Future<List<TaskRow>> getTasksOwnedBy(String userId) {
+    return (select(tasksTable)..where((t) => t.userId.equals(userId))).get();
+  }
+
+  /// Moves every task row owned by [fromUserId] to [toUserId].
+  Future<int> transferOwner(String fromUserId, String toUserId) {
+    return (update(tasksTable)..where((t) => t.userId.equals(fromUserId)))
+        .write(TasksTableCompanion(userId: Value(toUserId)));
+  }
+
+  /// Points [userId]'s tasks in [fromCategoryId] at [toCategoryId].
+  Future<int> moveTasksToCategory({
+    required String userId,
+    required String fromCategoryId,
+    required String toCategoryId,
+  }) {
+    return (update(tasksTable)
+          ..where((t) =>
+              t.userId.equals(userId) & t.categoryId.equals(fromCategoryId)))
+        .write(TasksTableCompanion(categoryId: Value(toCategoryId)));
+  }
+
+  /// Clears the category of one task.
+  Future<int> clearTaskCategory(String id) {
+    return (update(tasksTable)..where((t) => t.id.equals(id)))
+        .write(const TasksTableCompanion(categoryId: Value(null)));
+  }
+
+  /// Moves every recurrence rule owned by [fromUserId] to [toUserId].
+  Future<int> transferRecurrenceRulesOwner(String fromUserId, String toUserId) {
+    final rules = attachedDatabase.recurrenceRulesTable;
+    return (attachedDatabase.update(rules)
+          ..where((r) => r.userId.equals(fromUserId)))
+        .write(RecurrenceRulesTableCompanion(userId: Value(toUserId)));
+  }
+
   Future<void> markTaskSynced(String id, int syncedAt) {
     return (update(tasksTable)..where((t) => t.id.equals(id))).write(
       TasksTableCompanion(syncedAt: Value(syncedAt)),

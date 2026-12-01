@@ -1,6 +1,12 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 import 'package:taskara/database/app_database.dart';
+import 'package:taskara/models/category.dart';
 import 'package:taskara/models/sync_queue_item.dart';
+import 'package:taskara/models/task.dart';
+
+const _uuid = Uuid();
 
 /// Repository for sync queue operations.
 ///
@@ -68,6 +74,109 @@ class SyncRepository {
   /// full sync where the server has confirmed all changes.
   Future<void> clearAll() async {
     await _db.delete(_db.syncQueueTable).go();
+  }
+
+  // ── Guest adoption ────────────────────────────────────────────────────────
+
+  /// Gives every local row owned by [guestId] to [userId], in one transaction.
+  ///
+  /// - A live guest category whose name matches one of [userId]'s live
+  ///   categories (ignoring case and surrounding spaces) is merged: its tasks
+  ///   move to the account's category and it is removed locally, unqueued.
+  /// - Every adopted live category, then every adopted live task, is queued
+  ///   as a create, replacing older queue items for the same row.
+  /// - An adopted task whose category is not one of [userId]'s live
+  ///   categories loses that category, so the server accepts it.
+  ///
+  /// Returns the number of task and category rows adopted. Changes nothing
+  /// when the guest owns no rows.
+  Future<int> adoptGuestData(String userId, {String guestId = 'guest'}) {
+    return _db.transaction(() async {
+      final guestCategories = await _db.categoriesDao.getCategoriesOwnedBy(guestId);
+      final guestTasks      = await _db.tasksDao.getTasksOwnedBy(guestId);
+
+      // Merge guest categories into same-named account categories.
+      final accountByName = <String, String>{
+        for (final c in await _db.categoriesDao.getAllCategories(userId))
+          _nameKey(c.name): c.id,
+      };
+      final merged = <String>{};
+      for (final c in guestCategories) {
+        if (c.deletedAt != null) continue;
+        final target = accountByName[_nameKey(c.name)];
+        if (target == null) continue;
+        await _db.tasksDao.moveTasksToCategory(
+          userId: guestId,
+          fromCategoryId: c.id,
+          toCategoryId: target,
+        );
+        await _removeQueuedItemsFor(c.id);
+        await _db.categoriesDao.hardDeleteCategory(c.id);
+        merged.add(c.id);
+      }
+
+      // Hand every guest row to the account.
+      await _db.categoriesDao.transferOwner(guestId, userId);
+      await _db.tasksDao.transferOwner(guestId, userId);
+      await _db.tagsDao.transferOwner(guestId, userId);
+      await _db.tasksDao.transferRecurrenceRulesOwner(guestId, userId);
+
+      // Queue creates: categories first, then tasks.
+      var order = DateTime.now().millisecondsSinceEpoch;
+      final liveCategoryIds = {
+        for (final c in await _db.categoriesDao.getAllCategories(userId)) c.id,
+      };
+      for (final c in guestCategories) {
+        if (merged.contains(c.id)) continue;
+        await _removeQueuedItemsFor(c.id);
+        if (c.deletedAt != null) continue;
+        final row = await _db.categoriesDao.getCategoryByIdIncludingDeleted(c.id);
+        if (row == null) continue;
+        await _queueCreate('category', row.id, Category.fromRow(row).toJson(), order++);
+      }
+      for (final t in guestTasks) {
+        await _removeQueuedItemsFor(t.id);
+        if (t.deletedAt != null) continue;
+        var row = await _db.tasksDao.getTaskById(t.id);
+        if (row == null) continue;
+        final categoryId = row.categoryId;
+        if (categoryId != null && !liveCategoryIds.contains(categoryId)) {
+          await _db.tasksDao.clearTaskCategory(row.id);
+          row = await _db.tasksDao.getTaskById(t.id);
+          if (row == null) continue;
+        }
+        await _queueCreate('task', row.id, Task.fromRow(row).toJson(), order++);
+      }
+
+      return guestCategories.length + guestTasks.length;
+    });
+  }
+
+  static String _nameKey(String name) => name.trim().toLowerCase();
+
+  Future<void> _removeQueuedItemsFor(String entityId) async {
+    await (_db.delete(_db.syncQueueTable)
+          ..where((s) => s.entityId.equals(entityId)))
+        .go();
+  }
+
+  Future<void> _queueCreate(
+    String entityType,
+    String entityId,
+    Map<String, dynamic> payload,
+    int createdAt,
+  ) async {
+    await _db.into(_db.syncQueueTable).insert(
+      SyncQueueTableCompanion(
+        id: Value(_uuid.v4()),
+        entityType: Value(entityType),
+        entityId: Value(entityId),
+        operation: const Value('create'),
+        payload: Value(jsonEncode(payload)),
+        createdAt: Value(createdAt),
+        attempts: const Value(0),
+      ),
+    );
   }
 
   /// Update the last sync timestamp stored in the local database.

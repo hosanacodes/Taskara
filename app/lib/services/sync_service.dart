@@ -92,6 +92,17 @@ class SyncService {
 
     final pull = await deltaSync(userId);
     if (pull == ServiceSyncResult.offline) return pull;
+
+    // Guest rows join the account once its own data has been pulled, so
+    // same-named categories can be merged into the account's.
+    if (pull == ServiceSyncResult.synced) {
+      try {
+        await _syncRepository.adoptGuestData(userId);
+      } catch (_) {
+        return ServiceSyncResult.error;
+      }
+    }
+
     final push = await processQueue(userId);
     if (push == ServiceSyncResult.offline) return push;
     if (pull == ServiceSyncResult.error || push == ServiceSyncResult.error) {
@@ -105,7 +116,7 @@ class SyncService {
   Future<ServiceSyncResult> deltaSync(String userId) async {
     try {
       final response = await _dio.get('/sync/delta', queryParameters: {
-        'since': _lastSyncTimestamp().toIso8601String(),
+        'since': _lastSyncTimestamp(userId).toIso8601String(),
       });
       final data = response.data as Map<String, dynamic>;
       for (final t in (data['tasks']      as List? ?? [])) {
@@ -115,7 +126,7 @@ class SyncService {
         await _mergeRemoteCategory(c as Map<String, dynamic>, userId);
       }
       // The server's clock marks what has been pulled — never the device's.
-      await _saveLastSyncTimestamp(DateTime.parse(data['server_time'] as String));
+      await _saveLastSyncTimestamp(userId, DateTime.parse(data['server_time'] as String));
       return ServiceSyncResult.synced;
     } on DioException catch (e) {
       return _resultFor(e);
@@ -169,10 +180,9 @@ class SyncService {
               }
             }
             await _syncRepository.removeItem(item.id);
+            // Categories have no synced_at column; their updated_at is left alone.
             if (item.entityType == 'task') {
               await _db.tasksDao.markTaskSynced(item.entityId, nowMs);
-            } else if (item.entityType == 'category') {
-              await _db.categoriesDao.markCategorySynced(item.entityId, nowMs);
             }
           } else {
             failed = true;
@@ -251,26 +261,29 @@ class SyncService {
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    final existing = await _db.categoriesDao.getCategoryById(id);
+    // Deleted rows count too, so a category deleted here is never re-inserted.
+    final existing = await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
 
-    if (r['deleted_at'] != null) {
-      if (existing != null) {
-        await _db.categoriesDao.softDeleteCategory(id, DateTime.now().millisecondsSinceEpoch);
-      }
+    if (existing == null) {
+      // Nothing to hide locally for a category deleted on the server.
+      if (r['deleted_at'] != null) return;
+      await _writeRemoteCategory(r, userId, existing: existing);
       return;
     }
 
-    if (existing == null) {
-      await _db.categoriesDao.insertCategory(_categoryCompanion(r, _owner(r['user_id'], null, userId)));
-    } else {
-      final remoteMs = _parseMs(r['updated_at']);
-      if (remoteMs != null && remoteMs > existing.updatedAt) {
-        await _writeRemoteCategory(r, userId, existing: existing);
-      }
+    if (r['deleted_at'] != null) {
+      await _writeRemoteCategory(r, userId, existing: existing);
+      return;
+    }
+
+    final remoteMs = _parseMs(r['updated_at']);
+    if (remoteMs != null && remoteMs > existing.updatedAt) {
+      await _writeRemoteCategory(r, userId, existing: existing);
     }
   }
 
   /// Writes the server copy [r] of a category over the local row.
+  /// A deleted category stays deleted, and the owner is never blanked.
   Future<void> _writeRemoteCategory(
     Map<String, dynamic> r,
     String userId, {
@@ -278,11 +291,24 @@ class SyncService {
   }) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    existing ??= await _db.categoriesDao.getCategoryById(id);
-    if (existing == null) return;
-    final companion = _categoryCompanion(r, _owner(r['user_id'], existing.userId, userId))
-        .copyWith(deletedAt: Value(existing.deletedAt));
-    await _db.categoriesDao.updateCategory(companion);
+    existing ??= await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
+
+    final remoteDeletedMs = _parseMs(r['deleted_at']);
+    if (remoteDeletedMs != null) {
+      if (existing != null && existing.deletedAt == null) {
+        await _db.categoriesDao.softDeleteCategory(id, remoteDeletedMs);
+      }
+      return;
+    }
+
+    final owner = _owner(r['user_id'], existing?.userId, userId);
+    final companion = _categoryCompanion(r, owner)
+        .copyWith(deletedAt: Value(existing?.deletedAt));
+    if (existing == null) {
+      await _db.categoriesDao.insertCategory(companion);
+    } else {
+      await _db.categoriesDao.updateCategory(companion);
+    }
   }
 
   // ── Companion builders ────────────────────────────────────────────────────
@@ -363,14 +389,18 @@ class SyncService {
     });
   }
 
-  DateTime _lastSyncTimestamp() {
-    final ms = _prefs.getInt(_lastSyncKey);
+  /// Each account keeps its own pull marker; one never reads another's.
+  String _lastSyncKeyFor(String userId) => '${_lastSyncKey}_$userId';
+
+  /// The account's pull marker, or the epoch (a full pull) when it has none.
+  DateTime _lastSyncTimestamp(String userId) {
+    final ms = _prefs.getInt(_lastSyncKeyFor(userId));
     if (ms == null) return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
   }
 
-  Future<void> _saveLastSyncTimestamp(DateTime t) async {
-    await _prefs.setInt(_lastSyncKey, t.millisecondsSinceEpoch);
+  Future<void> _saveLastSyncTimestamp(String userId, DateTime t) async {
+    await _prefs.setInt(_lastSyncKeyFor(userId), t.millisecondsSinceEpoch);
   }
 
   int? _parseMs(dynamic value) {
