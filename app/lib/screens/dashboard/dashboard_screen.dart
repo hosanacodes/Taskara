@@ -20,13 +20,14 @@ import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/complete_circle.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
+import 'package:taskara/widgets/taskara/hero/hero_carousel.dart';
+import 'package:taskara/widgets/taskara/hero/today_art.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
 import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/task_row.dart';
 import 'package:taskara/widgets/taskara/task_tiles.dart';
 import 'package:taskara/widgets/taskara/taskara_background.dart';
 import 'package:taskara/widgets/taskara/taskara_icon_buttons.dart';
-import 'package:taskara/widgets/taskara/taskara_shadow.dart';
 
 /// Rows a dashboard card shows. The arrow leads to the rest.
 const int _rowsPerCard = 3;
@@ -59,7 +60,7 @@ double headerTopSpace(BuildContext context) {
   );
 }
 
-/// Greeting, the Overdue and Today cards, and room for the hero.
+/// Greeting, the hero carousel, and the Overdue and Today cards.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -96,7 +97,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 children: [
                   const _Header(),
-                  const _HeroBlock(),
+                  _Hero(data: data.value),
                   ...data.when(
                     loading: () => const <Widget>[],
                     error: (_, __) => const [
@@ -264,61 +265,82 @@ class HeaderLineIcon extends StatelessWidget {
 
 // ── Hero ────────────────────────────────────────────────────────────────────
 
-/// Stands where the hero will go: its gradient, shape, shadow and size.
-class _HeroBlock extends StatelessWidget {
-  const _HeroBlock();
+/// "1 task", "{n} tasks".
+String _tasks(int n) => n == 1 ? '1 task' : '$n tasks';
 
-  /// Where CSS `linear-gradient(<degrees>deg, ...)` starts and ends in [size].
-  static (Alignment, Alignment) _gradientLine(double degrees, Size size) {
-    final radians = degrees * math.pi / 180;
-    final dx = math.sin(radians);
-    final dy = -math.cos(radians);
-    final length = (size.width * dx).abs() + (size.height * dy).abs();
-    final end = Alignment(dx * length / size.width, dy * length / size.height);
-    return (-end, end);
-  }
+/// The hero carousel: Today, Overdue, Needs attention, Recurring, Upcoming.
+/// Subtitles stay blank until the tasks have loaded.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.data});
+
+  final DashboardData? data;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final data = this.data;
+    final pending = data?.pendingCount ?? 0;
+    final ongoing = data?.ongoingCount ?? 0;
+    final done = data?.doneCount ?? 0;
+    final total = pending + ongoing + done;
+    final left = pending + ongoing;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        TaskaraMetrics.screenMarginCard,
-        TaskaraMetrics.heroTopGap,
-        TaskaraMetrics.screenMarginCard,
-        0,
-      ),
-      child: SizedBox(
-        height: TaskaraMetrics.heroHeight,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final (begin, end) = _gradientLine(
-              TaskaraTokens.heroGradientAngle,
-              constraints.biggest,
-            );
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(TaskaraMetrics.radiusHero),
-                gradient: LinearGradient(
-                  begin: begin,
-                  end: end,
-                  colors: [tokens.heroTop, tokens.heroBottom],
-                ),
-                boxShadow: [
-                  for (final shadow in tokens.heroShadow)
-                    taskaraShadow(
-                      x: shadow.offset.dx,
-                      y: shadow.offset.dy,
-                      blur: shadow.blurRadius, // tokens hold the CSS blur value
-                      color: shadow.color,
-                    ),
-                ],
-              ),
-            );
-          },
+    String subtitle(String Function(DashboardData data) wording) =>
+        data == null ? '' : wording(data);
+
+    final overdue = data?.overdue.length ?? 0;
+    final attention = data?.needsAttention.length ?? 0;
+    final recurring = data?.recurringDueSoonCount ?? 0;
+    final upcoming =
+        data?.upcoming.fold<int>(0, (sum, day) => sum + day.tasks.length) ?? 0;
+
+    return HeroCarousel(
+      items: [
+        HeroCarouselItem(
+          title: 'Today',
+          subtitle: subtitle(
+            (_) => switch ((left, done)) {
+              (0, 0) => 'Nothing due today',
+              (0, _) => 'All done',
+              (1, _) => '1 task left',
+              _ => '$left tasks left',
+            },
+          ),
+          art: TodayArt(pending: pending, ongoing: ongoing, done: done),
+          trailing: TodayRing(done: done, total: total),
         ),
-      ),
+        HeroCarouselItem(
+          title: 'Overdue',
+          subtitle: subtitle(
+            (_) => overdue == 0 ? 'Nothing overdue' : _tasks(overdue),
+          ),
+          trailing: const HeroArrowChip(),
+        ),
+        HeroCarouselItem(
+          title: 'Needs attention',
+          subtitle: subtitle(
+            (_) =>
+                attention == 0 ? 'Nothing urgent' : '$attention High or Urgent',
+          ),
+          trailing: const HeroArrowChip(),
+        ),
+        HeroCarouselItem(
+          title: 'Recurring',
+          subtitle: subtitle(
+            (_) =>
+                recurring == 0 ? 'None due soon' : '$recurring due in 3 days',
+          ),
+          trailing: const HeroArrowChip(),
+        ),
+        HeroCarouselItem(
+          title: 'Upcoming',
+          subtitle: subtitle(
+            (_) => upcoming == 0
+                ? 'Nothing coming up'
+                : '$upcoming in the next 3 days',
+          ),
+          trailing: const HeroArrowChip(),
+        ),
+      ],
     );
   }
 }

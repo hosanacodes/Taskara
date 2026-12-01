@@ -89,6 +89,63 @@ abstract class TaskaraMetrics {
   /// 22 top padding, 222 stage, 8 gap, 7 page dots and 14 bottom padding.
   static const double heroHeight = 273;
 
+  // ── Hero carousel ─────────────────────────────────────────────────────────
+
+  static const double heroPaddingTop = 22;
+  static const double heroPaddingBottom = 14;
+  static const double heroStageHeight = 222;
+
+  static const double heroItemWidth = 320;
+  static const EdgeInsets heroItemPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 6,
+  );
+
+  /// From one item's left edge to the next (340 - 19 on a 358 wide hero).
+  static const double heroItemSpacing = 321;
+
+  /// A neighbour sits this much lower than the centre item.
+  static const double heroNeighbourDrop = 22;
+
+  /// A neighbour's tilt in degrees: positive on the right, negative on the left.
+  static const double heroNeighbourTilt = 7;
+
+  static const double heroNeighbourOpacity = 0.6;
+
+  static const double heroArtWidth = 300;
+  static const double heroArtHeight = 127;
+
+  /// Between the art and the title row.
+  static const double heroArtTitleGap = 14;
+
+  /// Extra side inset of the title row.
+  static const double heroTitleRowInset = 6;
+
+  static const double heroTitleSubtitleGap = 2;
+
+  /// Between the stage and the page dots.
+  static const double heroDotsGap = 8;
+
+  static const double heroDotSize = 7;
+  static const double heroDotSpacing = 6;
+
+  /// Inactive dots use the hero text colour at this opacity.
+  static const double heroDotInactiveOpacity = 0.45;
+
+  /// Arrow chip on the right of the title row; its fill is the hero text
+  /// colour at [heroArrowChipFillOpacity].
+  static const double heroArrowChipSize = 28;
+  static const double heroArrowChipFillOpacity = 0.2;
+  static const double heroArrowIconSize = 14;
+  static const double heroArrowIconStroke = 2.4;
+
+  /// Today's progress ring on the right of the title row; its track is the
+  /// hero text colour at [heroRingTrackOpacity].
+  static const double heroRingSize = 30;
+  static const double heroRingRadius = 11;
+  static const double heroRingStroke = 4;
+  static const double heroRingTrackOpacity = 0.3;
+
   // ── Section card ──────────────────────────────────────────────────────────
 
   static const EdgeInsets sectionCardPadding = EdgeInsets.fromLTRB(
