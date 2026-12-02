@@ -251,6 +251,10 @@ class SyncService {
     final companion = _taskCompanion(r, owner).copyWith(
       deletedAt: Value(existing?.deletedAt),
       syncedAt:  Value(existing?.syncedAt),
+      // The server does not store rules yet; never blank the local link.
+      recurrenceId: Value(
+        r['recurrence_id'] as String? ?? existing?.recurrenceId,
+      ),
     );
     if (existing == null) {
       await _db.tasksDao.insertTask(companion);
