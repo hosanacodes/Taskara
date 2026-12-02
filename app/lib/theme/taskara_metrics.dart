@@ -176,6 +176,10 @@ abstract class TaskaraMetrics {
   /// Between the title and the meta lines.
   static const double taskRowLineGap = 1;
 
+  /// The strike drawn through a completed title, as a multiple of the font's
+  /// own strike-through thickness.
+  static const double taskRowStrikeThickness = 1.6;
+
   // ── Empty state ───────────────────────────────────────────────────────────
 
   /// The indigo block that replaces the hero carousel.
@@ -306,10 +310,23 @@ abstract class TaskaraMetrics {
   static const double motionDotScaleTo = 1.15;
   static const double motionDotOpacityFrom = 0.25;
 
-  /// Tap to complete: the circle fills and the tick draws, then the row fades
-  /// and folds away.
-  static const int motionCompleteFillMs = 250;
+  /// Tap to complete, in order: the circle fills with green, its tick draws and
+  /// it bounces; a line strikes the title while the text dims; the row holds so
+  /// the strike can be seen; then it fades and folds away.
+  static const int motionCompleteCircleMs = 350;
+  static const int motionCompleteStrikeMs = 250;
+  static const int motionCompleteHoldMs = 300;
   static const int motionCompleteFoldMs = 300;
+  static const int motionCompleteTotalMs = motionCompleteCircleMs +
+      motionCompleteStrikeMs +
+      motionCompleteHoldMs +
+      motionCompleteFoldMs;
+
+  /// The circle grows to this size at the top of its bounce, then settles at 1.
+  static const double motionCompleteBounceScale = 1.18;
+
+  /// The title and meta lines dim to this opacity while the strike draws.
+  static const double motionCompleteDimOpacity = 0.55;
 
   // ── Bottom nav ────────────────────────────────────────────────────────────
 

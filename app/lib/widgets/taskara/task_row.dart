@@ -77,6 +77,10 @@ class FoldAway extends StatelessWidget {
 
 /// One task in a section card: tile, title over two muted lines, then a
 /// trailing control. Each line of text is cut off with an ellipsis.
+///
+/// While [strike] runs from 0 to 1 a line draws across the title from left to
+/// right, in the title's colour, and the title and the meta lines dim. The
+/// caller runs it; null means the row does not animate.
 class TaskaraTaskRow extends StatelessWidget {
   const TaskaraTaskRow({
     super.key,
@@ -85,6 +89,7 @@ class TaskaraTaskRow extends StatelessWidget {
     required this.firstMeta,
     required this.secondMeta,
     required this.trailing,
+    this.strike,
   });
 
   final Widget tile;
@@ -92,20 +97,11 @@ class TaskaraTaskRow extends StatelessWidget {
   final String firstMeta;
   final String secondMeta;
   final Widget trailing;
+  final Animation<double>? strike;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final metaStyle = TaskaraText.meta.copyWith(color: tokens.mut2);
-
-    Widget line(String text, TextStyle style) {
-      return Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
-      );
-    }
+    final strike = this.strike;
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -116,22 +112,80 @@ class TaskaraTaskRow extends StatelessWidget {
           tile,
           const SizedBox(width: TaskaraMetrics.taskRowGap),
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                line(title, TaskaraText.rowTitle.copyWith(color: tokens.ink)),
-                const SizedBox(height: TaskaraMetrics.taskRowLineGap),
-                line(firstMeta, metaStyle),
-                const SizedBox(height: TaskaraMetrics.taskRowLineGap),
-                line(secondMeta, metaStyle),
-              ],
-            ),
+            child: strike == null
+                ? _text(context, 0)
+                : AnimatedBuilder(
+                    animation: strike,
+                    builder: (context, _) => _text(context, strike.value),
+                  ),
           ),
           const SizedBox(width: TaskaraMetrics.taskRowGap),
           trailing,
         ],
       ),
+    );
+  }
+
+  /// The three lines, [struck] of the way through being struck out.
+  Widget _text(BuildContext context, double struck) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final dim = 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck;
+    Color dimmed(Color color) => color.withValues(alpha: color.a * dim);
+
+    final titleStyle = TaskaraText.rowTitle.copyWith(color: dimmed(tokens.ink));
+    final metaStyle = TaskaraText.meta.copyWith(color: dimmed(tokens.mut2));
+
+    Widget line(String text, TextStyle style) {
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            line(title, titleStyle),
+            if (struck > 0)
+              Positioned(
+                left: 0,
+                top: 0,
+                child: ExcludeSemantics(
+                  child: ClipRect(
+                    // Its own width times [struck]: the line grows from the
+                    // left end of the title to the right end.
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: struck,
+                      // The text is clear: only the strike-through shows, in
+                      // the full title colour.
+                      child: line(
+                        title,
+                        titleStyle.copyWith(
+                          color: tokens.ink.withValues(alpha: 0),
+                          decoration: TextDecoration.lineThrough,
+                          decorationColor: tokens.ink,
+                          decorationThickness:
+                              TaskaraMetrics.taskRowStrikeThickness,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+        line(firstMeta, metaStyle),
+        const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+        line(secondMeta, metaStyle),
+      ],
     );
   }
 }

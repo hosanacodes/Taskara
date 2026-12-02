@@ -661,9 +661,10 @@ class _TodayTaskRow extends ConsumerWidget {
 
 /// A task row: tap it to open the task, tap the circle to mark it done.
 ///
-/// Completing plays first: the circle fills and its tick draws, then the row
-/// fades and its height folds to nothing, and only then is the task marked
-/// done. If that fails the row comes back. Taps during the animation do
+/// Completing plays first: the circle fills with green and bounces as its tick
+/// draws, a line strikes the title while the text dims, the row holds a moment,
+/// then it fades and its height folds to nothing, and only then is the task
+/// marked done. If that fails the row comes back. Taps during the animation do
 /// nothing, and with animations removed the task is marked done at once.
 class _TaskEntry extends ConsumerStatefulWidget {
   const _TaskEntry({
@@ -683,31 +684,54 @@ class _TaskEntry extends ConsumerStatefulWidget {
 }
 
 class _TaskEntryState extends ConsumerState<_TaskEntry>
-    with TickerProviderStateMixin {
-  late final AnimationController _fill = AnimationController(
+    with SingleTickerProviderStateMixin {
+  /// One timeline for the whole sequence, cut into its four steps below.
+  late final AnimationController _sequence = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: TaskaraMetrics.motionCompleteFillMs),
+    duration: const Duration(milliseconds: TaskaraMetrics.motionCompleteTotalMs),
   );
-  late final AnimationController _fold = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: TaskaraMetrics.motionCompleteFoldMs),
+
+  late final CurvedAnimation _circle = _step(
+    0,
+    TaskaraMetrics.motionCompleteCircleMs,
+    Curves.linear,
   );
-  late final Animation<double> _foldCurve =
-      CurvedAnimation(parent: _fold, curve: Curves.easeInOut);
+  late final CurvedAnimation _strike = _step(
+    TaskaraMetrics.motionCompleteCircleMs,
+    TaskaraMetrics.motionCompleteStrikeMs,
+    Curves.easeOut,
+  );
+  late final CurvedAnimation _fold = _step(
+    TaskaraMetrics.motionCompleteTotalMs - TaskaraMetrics.motionCompleteFoldMs,
+    TaskaraMetrics.motionCompleteFoldMs,
+    Curves.easeInOut,
+  );
+
+  /// The part of the timeline from [startMs] for [durationMs], as 0 to 1.
+  CurvedAnimation _step(int startMs, int durationMs, Curve curve) {
+    const total = TaskaraMetrics.motionCompleteTotalMs;
+    return CurvedAnimation(
+      parent: _sequence,
+      curve: Interval(startMs / total, (startMs + durationMs) / total,
+          curve: curve),
+    );
+  }
 
   /// Set from the first tap until the row is back after a failure.
   bool _completing = false;
 
   @override
   void dispose() {
-    _fill.dispose();
+    _circle.dispose();
+    _strike.dispose();
     _fold.dispose();
+    _sequence.dispose();
     super.dispose();
   }
 
   Future<void> _complete() async {
     if (_completing) return;
-    _completing = true;
+    setState(() => _completing = true);
 
     // Taken now: the row may be gone by the time the task is saved.
     final notifier = ref.read(taskNotifierProvider.notifier);
@@ -715,8 +739,7 @@ class _TaskEntryState extends ConsumerState<_TaskEntry>
 
     if (!MediaQuery.disableAnimationsOf(context)) {
       try {
-        await _fill.forward().orCancel;
-        await _fold.forward().orCancel;
+        await _sequence.forward().orCancel;
       } on TickerCanceled {
         // The row left the screen part-way. The task is still done.
       }
@@ -726,8 +749,14 @@ class _TaskEntryState extends ConsumerState<_TaskEntry>
       await notifier.updateStatus(id, 'done');
     } catch (_) {
       if (!mounted) return;
-      await Future.wait([_fold.reverse(), _fill.reverse()]);
-      _completing = false;
+      // Quickly back to how it was.
+      await _sequence.animateBack(
+        0,
+        duration: const Duration(
+          milliseconds: TaskaraMetrics.motionCompleteFoldMs,
+        ),
+      );
+      if (mounted) setState(() => _completing = false);
     }
   }
 
@@ -741,7 +770,7 @@ class _TaskEntryState extends ConsumerState<_TaskEntry>
     final animate = !MediaQuery.disableAnimationsOf(context);
 
     return FoldAway(
-      progress: _foldCurve,
+      progress: _fold,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -751,18 +780,19 @@ class _TaskEntryState extends ConsumerState<_TaskEntry>
           Material(
             type: MaterialType.transparency,
             child: InkWell(
-              onTap: () {
-                if (!_completing) TaskDetailScreen.show(context, task.id);
-              },
+              onTap: _completing
+                  ? null
+                  : () => TaskDetailScreen.show(context, task.id),
               borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
               child: TaskaraTaskRow(
                 tile: widget.tile,
                 title: task.title,
                 firstMeta: category?.name ?? 'No category',
                 secondMeta: widget.due,
+                strike: animate ? _strike : null,
                 trailing: CompleteCircle(
                   color: widget.circleColor,
-                  fill: animate ? _fill : null,
+                  fill: animate ? _circle : null,
                   onTap: _complete,
                 ),
               ),

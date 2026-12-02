@@ -16,6 +16,10 @@ import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 /// the way SVG does by default: evenly, to fit, centred. The text is part of
 /// the art and ignores the system text size.
 ///
+/// The most overdue task gets the full bar, from the first day line to the
+/// Today line; the other bar is as long in proportion to its days late. Labels
+/// always give the real days.
+///
 /// Plays when it first becomes the centre item and again when the bars change
 /// while it is: the wedge sweeps open as the hands turn into place, the bars
 /// grow to the Today line and their labels fade in.
@@ -111,7 +115,8 @@ const Offset _minuteHandEnd = Offset(34, 25);
 const Offset _hourHandEnd = Offset(47, 50);
 
 // Timeline.
-const List<double> _dayLineXs = [84, 108, 132, 156];
+const double _firstDayLineX = 84;
+const List<double> _dayLineXs = [_firstDayLineX, 108, 132, 156];
 const double _dayLineTop = 24;
 const double _dayLineBottom = 72;
 const double _dayLineStroke = 1;
@@ -123,9 +128,11 @@ const double _todayDash = 3;
 const double _todayLabelBaseline = 14;
 const double _todayLabelFontSize = 12;
 
-// Bars: as drawn in the mockup, one day is 48 units, so the lines are half a
-// day apart and a bar never starts left of the first line.
-const double _dayWidth = 48;
+// Bars: the most overdue one runs from the first day line to the Today line.
+// The other is as long as its days late are of the first's, but never shorter
+// than the mockup's one-day bar. With 2 days and 1 day that is the mockup.
+const double _fullBarLength = _todayX - _firstDayLineX;
+const double _minBarLength = 48; // the mockup's one-day bar
 const List<double> _barTops = [28, 52];
 const double _barHeight = 16;
 const double _barRadius = 8;
@@ -135,14 +142,20 @@ const double _barLabelInset = 22;
 const double _barLabelBaseline = 12; // below the bar top
 const double _barLabelFontSize = 12;
 
+/// How long a bar is, in view box units, from its days late and those of the
+/// most overdue task shown. Two tasks due earlier today are equally late, so
+/// both are full.
+double _barLength(int daysLate, int mostLate) {
+  if (mostLate <= 0) return _fullBarLength;
+  final share = (daysLate / mostLate).clamp(0.0, 1.0);
+  return math.max(_minBarLength, _fullBarLength * share);
+}
+
 /// Where one bar sits. Kept apart from painting so a later batch can grow or
 /// slide the bars in.
 class _OverdueBar {
-  _OverdueBar(int daysLate, this.top)
-      : left = math.max(
-          _dayLineXs.first,
-          _todayX - _dayWidth * math.max(daysLate, 1),
-        ),
+  _OverdueBar(int daysLate, this.top, int mostLate)
+      : left = _todayX - _barLength(daysLate, mostLate),
         label = _label(daysLate);
 
   final double left;
@@ -154,11 +167,17 @@ class _OverdueBar {
 
 class _OverdueArtPainter extends CustomPainter {
   _OverdueArtPainter(this.daysLate, this.clock)
-      : bars = [
-          for (final (row, days) in daysLate.indexed)
-            _OverdueBar(days, _barTops[row]),
-        ],
+      : bars = _barsFor(daysLate),
         super(repaint: clock.progress);
+
+  static List<_OverdueBar> _barsFor(List<int> daysLate) {
+    if (daysLate.isEmpty) return const [];
+    final mostLate = daysLate.reduce(math.max);
+    return [
+      for (final (row, days) in daysLate.indexed)
+        _OverdueBar(days, _barTops[row], mostLate),
+    ];
+  }
 
   final List<int> daysLate;
   final List<_OverdueBar> bars;
