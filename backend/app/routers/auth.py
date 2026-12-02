@@ -16,12 +16,19 @@ from app.core.security import (
 )
 from app.core.dependencies import get_current_user
 from app.models.user import User
-from app.schemas.user import UserCreate, UserResponse, TokenResponse
+from app.schemas.user import (
+    NAME_MAX_LENGTH,
+    AuthResponse,
+    TokenResponse,
+    UserCreate,
+    UserRegister,
+    UserResponse,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-# ── Helper ────────────────────────────────────────────────────────────────────
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _build_token_response(user_id: str) -> TokenResponse:
     """Generate and return both tokens for a given user id."""
@@ -31,9 +38,25 @@ def _build_token_response(user_id: str) -> TokenResponse:
     )
 
 
+def _build_auth_response(user: User) -> AuthResponse:
+    """Both tokens plus the user's display name (null when unknown)."""
+    return AuthResponse(
+        access_token=create_access_token(user.id),
+        refresh_token=create_refresh_token(user.id),
+        name=user.name,
+    )
+
+
+def _google_display_name(raw) -> str | None:
+    """Trim Google's `name` claim to the same shape as a registered name."""
+    if not isinstance(raw, str):
+        return None
+    return raw.strip()[:NAME_MAX_LENGTH].strip() or None
+
+
 # ── Google OAuth ──────────────────────────────────────────────────────────────
 
-@router.post("/google", response_model=TokenResponse)
+@router.post("/google", response_model=AuthResponse)
 def google_login(payload: dict, db: Session = Depends(get_db)):
     """
     Exchange a Google ID token for Taskara JWT tokens.
@@ -61,6 +84,7 @@ def google_login(payload: dict, db: Session = Depends(get_db)):
 
     google_id = google_user.get("sub")      # Google's unique user ID
     email = google_user.get("email")
+    name = _google_display_name(google_user.get("name"))
 
     # Find existing user or create a new one
     user = db.query(User).filter(User.google_id == google_id).first()
@@ -69,18 +93,24 @@ def google_login(payload: dict, db: Session = Depends(get_db)):
             id=str(uuid.uuid4()),
             email=email,
             google_id=google_id,
+            name=name,
         )
         db.add(user)
         db.commit()
         db.refresh(user)
+    elif not user.name and name:
+        # Fill in a missing name only; a stored name is never overwritten.
+        user.name = name
+        db.commit()
+        db.refresh(user)
 
-    return _build_token_response(user.id)
+    return _build_auth_response(user)
 
 
 # ── Email / Password Register ─────────────────────────────────────────────────
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(user_in: UserCreate, db: Session = Depends(get_db)):
+@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+def register(user_in: UserRegister, db: Session = Depends(get_db)):
     """Create a new account with email and password."""
     if not user_in.email or not user_in.password:
         raise HTTPException(
@@ -100,17 +130,18 @@ def register(user_in: UserCreate, db: Session = Depends(get_db)):
         id=str(uuid.uuid4()),
         email=user_in.email,
         password=hash_password(user_in.password),
+        name=user_in.name,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    return _build_token_response(user.id)
+    return _build_auth_response(user)
 
 
 # ── Email / Password Login ────────────────────────────────────────────────────
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=AuthResponse)
 def login(user_in: UserCreate, db: Session = Depends(get_db)):
     """Login with email and password."""
     user = db.query(User).filter(
@@ -130,7 +161,15 @@ def login(user_in: UserCreate, db: Session = Depends(get_db)):
             detail="Invalid email or password",
         )
 
-    return _build_token_response(user.id)
+    return _build_auth_response(user)
+
+
+# ── Current User ──────────────────────────────────────────────────────────────
+
+@router.get("/me", response_model=UserResponse)
+def read_me(current_user: User = Depends(get_current_user)):
+    """Return the caller's own user. Requires a valid access token."""
+    return current_user
 
 
 # ── Refresh Token ─────────────────────────────────────────────────────────────
