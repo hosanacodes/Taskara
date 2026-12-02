@@ -342,8 +342,10 @@ class _Hero extends StatelessWidget {
           art: data == null
               ? null
               : AttentionArt(count: attention, badgeColor: tokens.heroBadge),
-          // Search takes no priority filter from a route yet.
-          trailing: const HeroArrowChip(label: 'High and urgent tasks'),
+          trailing: HeroArrowChip(
+            label: 'Open the high and urgent tasks',
+            onTap: () => context.push(AppRoutes.needsAttentionList),
+          ),
         ),
         HeroCarouselItem(
           title: 'Recurring',
@@ -428,6 +430,33 @@ class OverdueTaskRow extends StatelessWidget {
       },
       circleColor: tokens.red,
     );
+  }
+}
+
+/// A row of the needs attention list: an overdue row when the task is also
+/// overdue, otherwise a row like the Today card's.
+class AttentionTaskRow extends StatelessWidget {
+  const AttentionTaskRow({
+    super.key,
+    required this.task,
+    required this.overdue,
+    required this.alternate,
+  });
+
+  final Task task;
+
+  /// The task's overdue entry, or null when it is not overdue.
+  final OverdueTask? overdue;
+
+  /// Which calendar tile an overdue row draws.
+  final bool alternate;
+
+  @override
+  Widget build(BuildContext context) {
+    final overdue = this.overdue;
+    return overdue == null
+        ? _TodayTaskRow(task: task)
+        : OverdueTaskRow(item: overdue, alternate: alternate);
   }
 }
 

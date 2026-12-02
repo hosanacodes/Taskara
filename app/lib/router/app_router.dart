@@ -14,7 +14,7 @@ import '../screens/auth/register_screen.dart';
 
 // ── App screens ───────────────────────────────────────────────────────────────
 import '../screens/dashboard/dashboard_screen.dart';
-import '../screens/dashboard/overdue_list_screen.dart';
+import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/day_view_screen.dart';
 import '../screens/calendar/week_view_screen.dart';
 import '../screens/calendar/month_view_screen.dart';
@@ -48,6 +48,7 @@ abstract class AppRoutes {
 
   // Opened from the dashboard, outside the shell
   static const String overdueList = '/overdue';
+  static const String needsAttentionList = '/needs-attention';
 
   // Task screens — modals, outside the shell
   static const String taskDetail = '/task/:id';
@@ -255,12 +256,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
-      // ── Overdue list — pushed from the dashboard, no bottom nav ───────────
+      // ── Dashboard lists — pushed from the dashboard, no bottom nav ────────
       GoRoute(
         path: AppRoutes.overdueList,
         pageBuilder: (context, state) => _horizontalSlide(
           state,
-          const OverdueListScreen(),
+          const DashboardTaskListScreen(list: DashboardTaskList.overdue),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.needsAttentionList,
+        pageBuilder: (context, state) => _horizontalSlide(
+          state,
+          const DashboardTaskListScreen(
+            list: DashboardTaskList.needsAttention,
+          ),
         ),
       ),
 
