@@ -8,10 +8,6 @@ import '../../theme/taskara_tokens.dart';
 import 'cached_chrome.dart';
 import 'taskara_shadow.dart';
 
-const BorderRadius _radius = BorderRadius.all(
-  Radius.circular(TaskaraMetrics.radiusSectionCard),
-);
-
 /// Frosted glass card: backdrop blur, gradient fill, border, inner top
 /// highlight and a shadow that falls outside the card only.
 ///
@@ -28,6 +24,7 @@ class FrostedCard extends StatelessWidget {
   const FrostedCard({
     super.key,
     this.padding = EdgeInsets.zero,
+    this.radius = TaskaraMetrics.radiusSectionCard,
     this.blurSigma,
     this.underlay,
     required this.child,
@@ -37,10 +34,15 @@ class FrostedCard extends StatelessWidget {
   const FrostedCard.auth({
     super.key,
     this.padding = EdgeInsets.zero,
+    this.radius = TaskaraMetrics.radiusSectionCard,
     this.blurSigma,
     this.underlay,
     required this.child,
   }) : _auth = true;
+
+  /// The corner radius: a section card's, unless a button-sized card wants a
+  /// smaller one.
+  final double radius;
 
   /// The backdrop blur's sigma, where the recipe's own is not wanted.
   final double? blurSigma;
@@ -68,6 +70,7 @@ class FrostedCard extends StatelessWidget {
         ),
     ];
     final sigma = blurSigma ?? frost.blur;
+    final corners = BorderRadius.circular(radius);
 
     // The shadow is drawn over the card, so the backdrop blur never samples
     // it. It is clipped to the outside of the card, so it covers nothing. The
@@ -76,11 +79,12 @@ class FrostedCard extends StatelessWidget {
     final blurred = Scrollable.maybeOf(context) == null;
     return CachedChrome(
       foreground: true,
-      recipe: frost,
+      recipe: (frost, radius),
       margin: _shadowReach(shadows),
-      paintChrome: (canvas, size) => _paintOuterShadow(canvas, size, shadows),
+      paintChrome: (canvas, size) =>
+          _paintOuterShadow(canvas, size, shadows, corners),
       child: ClipRRect(
-        borderRadius: _radius,
+        borderRadius: corners,
         child: BackdropFilter(
           enabled: blurred,
           filter: ui.ImageFilter.blur(
@@ -89,11 +93,12 @@ class FrostedCard extends StatelessWidget {
             tileMode: TileMode.mirror, // as the browser's backdrop-filter
           ),
           child: CachedChrome(
-            recipe: (frost, blurred, underlay),
+            recipe: (frost, blurred, underlay, radius),
             paintChrome: (canvas, size) => _paintFrost(
               canvas,
               size,
               frost,
+              corners,
               underlay: underlay,
               bleed: !blurred,
             ),
@@ -121,11 +126,12 @@ class FrostedCard extends StatelessWidget {
 void _paintFrost(
   Canvas canvas,
   Size size,
-  TaskaraFrost frost, {
+  TaskaraFrost frost,
+  BorderRadius radius, {
   required Color? underlay,
   required bool bleed,
 }) {
-  final outer = _radius.toRRect(Offset.zero & size);
+  final outer = radius.toRRect(Offset.zero & size);
   final inner = outer.deflate(TaskaraFrost.borderWidth);
   final edge = bleed ? outer.inflate(1) : outer;
 
@@ -176,8 +182,13 @@ double _shadowReach(List<BoxShadow> shadows) {
 }
 
 /// Draws [shadows] everywhere except under the card, like a CSS box-shadow.
-void _paintOuterShadow(Canvas canvas, Size size, List<BoxShadow> shadows) {
-  final card = _radius.toRRect(Offset.zero & size);
+void _paintOuterShadow(
+  Canvas canvas,
+  Size size,
+  List<BoxShadow> shadows,
+  BorderRadius radius,
+) {
+  final card = radius.toRRect(Offset.zero & size);
   final reach = _shadowReach(shadows);
 
   canvas.save();

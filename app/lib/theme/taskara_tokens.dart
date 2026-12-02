@@ -71,6 +71,63 @@ class TaskaraFrost {
   }
 }
 
+/// Colours only the auth screens use: the splash, the welcome screen and the
+/// sign-in forms.
+///
+/// The auth mockups carry a few values of their own, such as a lighter muted
+/// text in dark, so they are kept apart from the shared colour table.
+@immutable
+class TaskaraAuth {
+  const TaskaraAuth({
+    required this.muted,
+    required this.caption,
+    required this.divider,
+    required this.googleBorder,
+    required this.googleShadow,
+    required this.photoTop,
+    required this.photoBottom,
+    required this.photoShadow,
+    required this.splashGlow,
+  });
+
+  /// The line under an auth title.
+  final Color muted;
+
+  /// The "or" between the buttons and the terms line.
+  final Color caption;
+
+  /// The hairlines either side of "or".
+  final Color divider;
+
+  /// The white Continue with Google button's border and shadow. The shadow's
+  /// blur is the CSS value.
+  final Color googleBorder;
+  final List<BoxShadow> googleShadow;
+
+  /// What shows behind the login photo until it is drawn, and its shadow. The
+  /// shadow's blur is the CSS value.
+  final Color photoTop;
+  final Color photoBottom;
+  final List<BoxShadow> photoShadow;
+
+  /// The indigo glow behind the splash's tile.
+  final Color splashGlow;
+
+  static TaskaraAuth lerp(TaskaraAuth a, TaskaraAuth b, double t) {
+    return TaskaraAuth(
+      muted: Color.lerp(a.muted, b.muted, t)!,
+      caption: Color.lerp(a.caption, b.caption, t)!,
+      divider: Color.lerp(a.divider, b.divider, t)!,
+      googleBorder: Color.lerp(a.googleBorder, b.googleBorder, t)!,
+      googleShadow: BoxShadow.lerpList(a.googleShadow, b.googleShadow, t)!,
+      photoTop: Color.lerp(a.photoTop, b.photoTop, t)!,
+      photoBottom: Color.lerp(a.photoBottom, b.photoBottom, t)!,
+      photoShadow: BoxShadow.lerpList(a.photoShadow, b.photoShadow, t)!,
+      splashGlow: Color.lerp(a.splashGlow, b.splashGlow, t)!,
+    );
+  }
+}
+
 /// Accents and in-hero colours that are the same in light and dark.
 abstract class TaskaraAccents {
   // ── Fixed accents (used inside art) ───────────────────────────────────────
@@ -121,6 +178,53 @@ abstract class TaskaraAccents {
   static const Color heroTextSecondary = Color.fromRGBO(255, 255, 255, 0.8);
   static const Color heroLine = Color.fromRGBO(255, 255, 255, 0.38);
   static const Color heroSoftFill = Color.fromRGBO(255, 255, 255, 0.16);
+
+  // ── Logo (logo-mark.svg) ──────────────────────────────────────────────────
+
+  /// The two cards behind the front one, back-most first.
+  static const Color logoCardBack = Color(0xFFB9BCFF);
+  static const Color logoCardMiddle = Color(0xFFD5D7FF);
+
+  /// The front card, top to bottom.
+  static const Color logoCardTop = Color(0xFFFFFFFF);
+  static const Color logoCardBottom = Color(0xFFECEEFF);
+
+  /// The ticked disc, top left to bottom right.
+  static const Color logoDiscTop = Color(0xFFFFD877);
+  static const Color logoDiscBottom = Color(0xFFFFB130);
+
+  /// The tick and the title line; the faded circles and lines are this colour
+  /// at lower opacity. The same in light and dark, as the mark is art.
+  static const Color logoInk = Color(0xFF4F52E8);
+  static const Color logoRing = Color.fromRGBO(79, 82, 232, 0.32);
+  static const Color logoLine = Color.fromRGBO(79, 82, 232, 0.26);
+
+  /// The soft shadow under each card.
+  static const Color logoShadow = Color.fromRGBO(27, 28, 122, 0.28);
+
+  // ── App tile ──────────────────────────────────────────────────────────────
+
+  /// The tile gradient, top to bottom along the 160 degree line.
+  static const Color logoTileTop = Color(0xFF6366F6);
+  static const Color logoTileBottom = Color(0xFF4245D8);
+
+  /// The soft highlight at the tile's top left.
+  static const Color logoTileHighlight = Color.fromRGBO(160, 162, 255, 0.75);
+  static const Color logoTileShadow = Color.fromRGBO(60, 63, 200, 0.38);
+
+  /// The 1 px light edge along the tile's top.
+  static const Color logoTileRim = Color.fromRGBO(255, 255, 255, 0.3);
+
+  // ── Back button over a photo ──────────────────────────────────────────────
+
+  static const Color photoButtonFill = Color.fromRGBO(255, 255, 255, 0.22);
+  static const Color photoButtonBorder = Color.fromRGBO(255, 255, 255, 0.45);
+
+  // ── Continue with Google ──────────────────────────────────────────────────
+
+  /// The button is white with dark text in light and dark alike.
+  static const Color googleButtonFill = Color(0xFFFFFFFF);
+  static const Color googleButtonText = Color(0xFF14172B);
 }
 
 /// Redesign colours, gradients and surface recipes that change with the theme.
@@ -153,6 +257,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.frostCard,
     required this.frostAuth,
     required this.tileShadow,
+    required this.auth,
   });
 
   /// CSS angle of the hero gradient, in degrees.
@@ -228,6 +333,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   final TaskaraFrost frostAuth;
 
   final List<BoxShadow> tileShadow;
+
+  // ── Auth screens ──────────────────────────────────────────────────────────
+
+  final TaskaraAuth auth;
 
   // ── Light ─────────────────────────────────────────────────────────────────
 
@@ -315,6 +424,29 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         blurRadius: 8,
       ),
     ],
+    auth: TaskaraAuth(
+      muted: Color(0xFF626883),
+      caption: Color(0xFF8D93AA),
+      divider: Color.fromRGBO(20, 23, 43, 0.12),
+      googleBorder: Color.fromRGBO(20, 23, 43, 0.06),
+      googleShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(60, 70, 150, 0.18),
+          offset: Offset(0, 8),
+          blurRadius: 22,
+        ),
+      ],
+      photoTop: Color(0xFF6366F6),
+      photoBottom: Color(0xFF4A4DE2),
+      photoShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(74, 77, 226, 0.30),
+          offset: Offset(0, 18),
+          blurRadius: 40,
+        ),
+      ],
+      splashGlow: Color.fromRGBO(99, 102, 246, 0.28),
+    ),
   );
 
   // ── Dark ──────────────────────────────────────────────────────────────────
@@ -397,6 +529,29 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       blur: 20,
     ),
     tileShadow: [],
+    auth: TaskaraAuth(
+      muted: Color(0xFFAEB4D0),
+      caption: Color(0xFF8188A8),
+      divider: Color.fromRGBO(255, 255, 255, 0.16),
+      googleBorder: Color.fromRGBO(255, 255, 255, 0),
+      googleShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(0, 0, 0, 0.35),
+          offset: Offset(0, 8),
+          blurRadius: 22,
+        ),
+      ],
+      photoTop: Color(0xFF3C3FB9),
+      photoBottom: Color(0xFF2E3199),
+      photoShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(10, 12, 60, 0.5),
+          offset: Offset(0, 18),
+          blurRadius: 40,
+        ),
+      ],
+      splashGlow: Color.fromRGBO(99, 102, 246, 0.34),
+    ),
   );
 
   @override
@@ -425,6 +580,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     TaskaraFrost? frostCard,
     TaskaraFrost? frostAuth,
     List<BoxShadow>? tileShadow,
+    TaskaraAuth? auth,
   }) {
     return TaskaraTokens(
       ink: ink ?? this.ink,
@@ -451,6 +607,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: frostCard ?? this.frostCard,
       frostAuth: frostAuth ?? this.frostAuth,
       tileShadow: tileShadow ?? this.tileShadow,
+      auth: auth ?? this.auth,
     );
   }
 
@@ -485,6 +642,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: TaskaraFrost.lerp(frostCard, other.frostCard, t),
       frostAuth: TaskaraFrost.lerp(frostAuth, other.frostAuth, t),
       tileShadow: BoxShadow.lerpList(tileShadow, other.tileShadow, t)!,
+      auth: TaskaraAuth.lerp(auth, other.auth, t),
     );
   }
 }

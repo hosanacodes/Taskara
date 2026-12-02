@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 /// Redesign shape and spacing, in logical pixels on a 390 x 844 frame.
@@ -252,6 +254,103 @@ abstract class TaskaraMetrics {
 
   /// Between the title and the line under it.
   static const double caughtUpTitleLineGap = 3;
+
+  // ── Logo and app tile ─────────────────────────────────────────────────────
+  // The tile is drawn at this reference size and scaled to the size asked for.
+
+  static const double logoTileReferenceSize = 112;
+  static const double logoTileRadius = 32;
+  static const double logoTilePadding = 15;
+  static const double logoTileShadowOffsetY = 18;
+
+  /// The CSS blur value.
+  static const double logoTileShadowBlur = 37;
+
+  /// The soft highlight's centre, as a fraction of the tile, and where it has
+  /// faded out, as a fraction of its distance to the farthest corner.
+  static const FractionalOffset logoTileHighlightCenter =
+      FractionalOffset(0.28, 0.14);
+  static const double logoTileHighlightStop = 0.55;
+
+  /// The 1 px light edge along the top is not scaled.
+  static const double logoTileRimHeight = 1;
+
+  // ── Splash ────────────────────────────────────────────────────────────────
+
+  static const double splashTileSize = 112;
+  static const double splashWordmarkGap = 28;
+
+  /// Kept clear at the bottom, so the centred tile and wordmark sit this much
+  /// higher than the middle.
+  static const double splashBottomSpace = 40;
+
+  static const double splashGlowSize = 420;
+
+  /// The glow's centre sits this far above the middle of the screen.
+  static const double splashGlowRise = 30;
+
+  /// The glow has faded out at this fraction of its distance to the farthest
+  /// corner.
+  static const double splashGlowStop = 0.65;
+
+  // ── Welcome screen ────────────────────────────────────────────────────────
+
+  static const double welcomePhotoHeight = 392;
+
+  /// The photo shrinks to this on a short screen before the page scrolls. Not
+  /// a mockup value.
+  static const double welcomePhotoMinHeight = 300;
+
+  /// The photo's position in its card: 50% across, 45% down.
+  static const Alignment welcomePhotoAlignment = Alignment(0, -0.1);
+
+  static const double welcomeTitleTop = 30;
+  static const double welcomeLineGap = 8;
+  static const double welcomeButtonsTop = 26;
+
+  /// Between a button's icon and its label.
+  static const double authButtonIconGap = 12;
+  static const double authButtonIconSize = 20;
+
+  /// Above and below the "or" row.
+  static const double authDividerMargin = 18;
+
+  /// Between the hairlines and the "or".
+  static const double authDividerGap = 12;
+  static const double authDividerThickness = 1;
+
+  /// From the email button to the guest link's text.
+  static const double authLinkGap = 18;
+
+  /// Extra room round the guest link's text that takes a tap. Not a mockup
+  /// value; the text itself stays where the mockup puts it.
+  static const double authLinkTapPadding = 10;
+
+  static const double authTermsSideInset = 32;
+  static const double authTermsBottom = 28;
+
+  /// Least space between the last control and the terms line when the page is
+  /// short. Not a mockup value.
+  static const double authTermsMinGap = 12;
+
+  /// The spinner that replaces the Google mark while signing in. Not mockup
+  /// values.
+  static const double authSpinnerSize = 20;
+  static const double authSpinnerStroke = 2.4;
+
+  /// A button laid over a photo, such as the welcome screen's back arrow.
+  static const double photoButtonInset = 14;
+  static const double photoButtonBlurSigma = 16;
+  static const double photoButtonIconStroke = 2.2;
+
+  /// Space above the first thing on an auth screen: the mockup's, or more
+  /// under a tall status bar.
+  static double authTopSpace(BuildContext context) {
+    return math.max(
+      screenMarginCard,
+      MediaQuery.paddingOf(context).top + statusBarHeaderGap,
+    );
+  }
 
   // ── Motion ────────────────────────────────────────────────────────────────
   // The dashboard's timing table (ui-spec section 7), in milliseconds. Entrances

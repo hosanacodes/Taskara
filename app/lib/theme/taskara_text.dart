@@ -59,6 +59,61 @@ abstract class TaskaraText {
     fontFeatures: _figures,
   );
 
+  /// The line under the welcome title: body size with a taller line.
+  static const TextStyle authLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.45,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The "or" between the welcome buttons.
+  static const TextStyle authDivider = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A text link, such as Continue as guest.
+  static const TextStyle authLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The terms line; its two links are the same style at weight 700.
+  static const TextStyle authTerms = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.5,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "Terms" and "Privacy Policy" in the terms line.
+  static const TextStyle authTermsLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: 1.5,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
   static const TextStyle splashWordmark = TextStyle(
     fontFamily: fontFamily,
     fontSize: 38,

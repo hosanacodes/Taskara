@@ -320,12 +320,20 @@ class _Header extends ConsumerWidget {
   }
 }
 
-/// Shows the sync state; a tap syncs.
+/// Shows the sync state; a tap syncs. For a guest, who has no account to sync
+/// with, it asks them to sign in instead, and a tap opens the welcome screen.
 class _SyncButton extends ConsumerWidget {
   const _SyncButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(authProvider.select((auth) => auth.isGuest))) {
+      return HeaderIconButton(
+        onTap: () => context.push(AppRoutes.login),
+        icon: const HeaderLineIcon(_cloud, label: 'Sign in to sync'),
+      );
+    }
+
     final status = ref.watch(syncStatusProvider.select((s) => s.status));
     final (mark, label) = switch (status) {
       SyncStatus.idle => (_syncedMark, 'Synced'),

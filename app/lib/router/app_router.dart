@@ -10,6 +10,7 @@ import '../widgets/taskara/taskara_fab.dart';
 // ── Auth screens ──────────────────────────────────────────────────────────────
 import '../screens/auth/splash_screen.dart';
 import '../screens/auth/login_screen.dart';
+import '../screens/auth/email_login_screen.dart';
 import '../screens/auth/register_screen.dart';
 
 // ── App screens ───────────────────────────────────────────────────────────────
@@ -32,6 +33,7 @@ abstract class AppRoutes {
   // Auth screens — outside the shell, no bottom nav
   static const String splash         = '/splash';
   static const String login          = '/login';
+  static const String loginEmail     = '/login/email';
   static const String register       = '/register';
   static const String forgotPassword = '/forgot-password';
 
@@ -169,6 +171,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _fadeTransition(
           state,
           const LoginScreen(),
+        ),
+      ),
+
+      // The email form, opened from the welcome screen. Public like /login, as
+      // the redirect matches routes by prefix.
+      GoRoute(
+        path: AppRoutes.loginEmail,
+        pageBuilder: (context, state) => _horizontalSlide(
+          state,
+          const EmailLoginScreen(),
         ),
       ),
 

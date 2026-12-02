@@ -5,6 +5,8 @@ import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/complete_circle.dart';
+import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/logo/taskara_logo.dart';
 import '../../widgets/taskara/section_card.dart';
 import '../../widgets/taskara/task_row.dart';
 import '../../widgets/taskara/task_tiles.dart';
@@ -77,6 +79,8 @@ class _DesignPreviewScreenState extends State<DesignPreviewScreen> {
                             _OverdueCard(tokens: tokens),
                             const SizedBox(height: TaskaraMetrics.cardGap),
                             _TodayCard(tokens: tokens),
+                            const SizedBox(height: TaskaraMetrics.cardGap),
+                            _LogoCard(tokens: tokens),
                           ],
                         ),
                       ),
@@ -215,6 +219,55 @@ class _TodayCard extends StatelessWidget {
           trailing: CompleteCircle(color: tokens.amb, onTap: () {}),
         ),
       ],
+    );
+  }
+}
+
+/// The tile sizes on the logo sheet, large to small (the first is the splash
+/// tile), and the bare mark's size.
+const List<double> _tileSizes = [112, 64, 40];
+const double _markSize = 96;
+
+/// The logo: the app tile at three sizes, and the bare mark on the hero colour.
+class _LogoCard extends StatelessWidget {
+  const _LogoCard({required this.tokens});
+
+  final TaskaraTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return FrostedCard(
+      padding: TaskaraMetrics.sectionCardPadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Logo',
+            style: TaskaraText.sectionTitle.copyWith(color: tokens.ink),
+          ),
+          const SizedBox(height: TaskaraMetrics.cardGap),
+          Wrap(
+            spacing: TaskaraMetrics.cardGap,
+            runSpacing: TaskaraMetrics.cardGap,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              for (final size in _tileSizes) TaskaraLogoTile(size: size),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.heroTop,
+                  borderRadius:
+                      BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(TaskaraMetrics.heroTitleRowInset),
+                  child: TaskaraLogo(size: _markSize),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: TaskaraMetrics.cardGap),
+        ],
+      ),
     );
   }
 }
