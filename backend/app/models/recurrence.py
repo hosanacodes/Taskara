@@ -18,5 +18,5 @@ class RecurrenceRule(Base):
     max_count     = Column(Integer, nullable=True)
     created_at    = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    # Relationships
-    task = relationship("Task", back_populates="recurrence", uselist=False)
+    # Relationships: every task of the series shares this rule.
+    tasks = relationship("Task", back_populates="recurrence")

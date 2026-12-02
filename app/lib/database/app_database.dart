@@ -17,6 +17,7 @@ import 'daos/tasks_dao.dart';
 import 'daos/categories_dao.dart';
 import 'daos/tags_dao.dart';
 import 'daos/subtasks_dao.dart';
+import 'daos/recurrence_rules_dao.dart';
 
 part 'app_database.g.dart';
 
@@ -47,6 +48,7 @@ const int _kSchemaVersion = 1;
     CategoriesDao,
     TagsDao,
     SubtasksDao,
+    RecurrenceRulesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {

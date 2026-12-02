@@ -2965,6 +2965,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final CategoriesDao categoriesDao = CategoriesDao(this as AppDatabase);
   late final TagsDao tagsDao = TagsDao(this as AppDatabase);
   late final SubtasksDao subtasksDao = SubtasksDao(this as AppDatabase);
+  late final RecurrenceRulesDao recurrenceRulesDao =
+      RecurrenceRulesDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
