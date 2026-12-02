@@ -73,7 +73,9 @@ class RecurrenceRepository {
       endDate: Value(settings.endDate?.millisecondsSinceEpoch),
       maxCount: Value(settings.maxCount),
     ));
-    return (await getRule(id))!;
+    final rule = (await getRule(id))!;
+    await _enqueue(rule, 'create');
+    return rule;
   }
 
   /// Replaces the settings of rule [id]. Tasks already created keep their
@@ -92,7 +94,9 @@ class RecurrenceRepository {
       endDate: Value(settings.endDate?.millisecondsSinceEpoch),
       maxCount: Value(settings.maxCount),
     ));
-    return getRule(id);
+    final rule = await getRule(id);
+    if (rule != null) await _enqueue(rule, 'update');
+    return rule;
   }
 
   Future<RecurrenceRule?> getRule(String id) async {
@@ -110,4 +114,21 @@ class RecurrenceRepository {
 
   static String? _encodeDays(List<String>? days) =>
       days == null || days.isEmpty ? null : jsonEncode(days);
+
+  /// Queues the whole [rule] for upload. Runs inside the caller's transaction,
+  /// so the rule, its task and both queue items are written together.
+  Future<void> _enqueue(RecurrenceRule rule, String operation) async {
+    await _db.into(_db.syncQueueTable).insert(SyncQueueTableCompanion(
+          id: Value(_uuid.v4()),
+          entityType: const Value(recurrenceRuleEntity),
+          entityId: Value(rule.id),
+          operation: Value(operation),
+          payload: Value(jsonEncode(rule.toJson())),
+          createdAt: Value(DateTime.now().millisecondsSinceEpoch),
+          attempts: const Value(0),
+        ));
+  }
 }
+
+/// The sync queue's entity type for recurrence rules.
+const String recurrenceRuleEntity = 'recurrence_rule';

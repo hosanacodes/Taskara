@@ -26,6 +26,18 @@ class RecurrenceRulesDao extends DatabaseAccessor<AppDatabase>
         .getSingleOrNull();
   }
 
+  /// Every rule owned by [userId].
+  Future<List<RecurrenceRuleRow>> getRulesOwnedBy(String userId) {
+    return (select(recurrenceRulesTable)
+          ..where((r) => r.userId.equals(userId)))
+        .get();
+  }
+
+  /// Inserts [rule], or replaces the row with the same id.
+  Future<void> upsertRule(RecurrenceRulesTableCompanion rule) {
+    return into(recurrenceRulesTable).insertOnConflictUpdate(rule);
+  }
+
   /// Non-deleted tasks that follow the rule, whatever their status.
   Future<int> countLiveTasksForRule(String ruleId) async {
     final count = tasksTable.id.count();

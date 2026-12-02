@@ -119,6 +119,13 @@ class SyncService {
         'since': _lastSyncTimestamp(userId).toIso8601String(),
       });
       final data = response.data as Map<String, dynamic>;
+      // Rules first, so pulled tasks find the rule they point at. The server
+      // sends every rule of the user on each pull.
+      final remoteRules = data['recurrence_rules'] as List?;
+      final rules = [
+        for (final r in remoteRules ?? const []) r as Map<String, dynamic>,
+      ];
+      await _syncRepository.mergeRemoteRules(rules, userId);
       for (final t in (data['tasks']      as List? ?? [])) {
         await _mergeRemoteTask(t as Map<String, dynamic>, userId);
       }
@@ -127,6 +134,15 @@ class SyncService {
       }
       // The server's clock marks what has been pulled — never the device's.
       await _saveLastSyncTimestamp(userId, DateTime.parse(data['server_time'] as String));
+
+      // Rules the server lacks (made before rules were synced) go up on the
+      // next push. Skipped against a server that does not send rules at all.
+      if (remoteRules != null) {
+        await _syncRepository.queueRulesMissingOnServer(
+          userId,
+          {for (final r in rules) r['id'] as String},
+        );
+      }
       return ServiceSyncResult.synced;
     } on DioException catch (e) {
       return _resultFor(e);
