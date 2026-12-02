@@ -30,4 +30,4 @@ class Task(Base):
     category   = relationship("Category", back_populates="tasks")
     subtasks   = relationship("Subtask", back_populates="task", cascade="all, delete-orphan", order_by="Subtask.position")
     tags       = relationship("Tag", secondary=task_tags, back_populates="tasks")
-    recurrence = relationship("RecurrenceRule", back_populates="task")
+    recurrence = relationship("RecurrenceRule", back_populates="tasks")

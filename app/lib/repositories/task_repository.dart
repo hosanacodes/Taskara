@@ -8,6 +8,8 @@ import 'package:taskara/models/task.dart';
 import 'package:taskara/models/tag.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/recurrence_rule.dart';
+import 'package:taskara/repositories/recurrence_repository.dart';
+import 'package:taskara/services/recurrence_instance.dart';
 
 const _uuid = Uuid();
 
@@ -28,8 +30,9 @@ const _uuid = Uuid();
 /// DAOs talk to SQLite.
 class TaskRepository {
   final AppDatabase _db;
+  final RecurrenceRepository _rules;
 
-  TaskRepository(this._db);
+  TaskRepository(this._db) : _rules = RecurrenceRepository(_db);
 
   // ── Private helpers ───────────────────────────────────────────────────────
 
@@ -227,6 +230,9 @@ class TaskRepository {
   // ── Writes ────────────────────────────────────────────────────────────────
 
   /// Create a new task and enqueue it for sync.
+  ///
+  /// With [repeat], a recurrence rule is saved first and the task joins it.
+  /// A repeating task needs a [dueAt].
   Future<Task> createTask({
     required String userId,
     required String title,
@@ -240,42 +246,122 @@ class TaskRepository {
     bool isRecurring = false,
     String? recurrenceId,
     List<String> tagIds = const [],
+    RecurrenceSettings? repeat,
   }) async {
+    if (repeat != null && dueAt == null) {
+      throw ArgumentError('A repeating task needs a due date.');
+    }
     final id = _uuid.v4();
     final now = _now;
 
-    final companion = TasksTableCompanion(
-      id: Value(id),
-      userId: Value(userId),
-      title: Value(title),
-      description: Value(description),
-      status: Value(status),
-      priority: Value(priority),
-      startAt: Value(startAt?.millisecondsSinceEpoch),
-      dueAt: Value(dueAt?.millisecondsSinceEpoch),
-      durationMins: Value(durationMins),
-      categoryId: Value(categoryId),
-      isRecurring: Value(isRecurring),
-      recurrenceId: Value(recurrenceId),
-      completedAt: Value(status == 'done' ? now : null),
-      createdAt: Value(now),
-      updatedAt: Value(now),
-    );
+    return _db.transaction(() async {
+      if (repeat != null) {
+        final rule = await _rules.createRule(
+          userId: userId,
+          settings: _withDueDay(repeat, dueAt!),
+          now: DateTime.fromMillisecondsSinceEpoch(now),
+        );
+        isRecurring = true;
+        recurrenceId = rule.id;
+      }
 
-    await _db.tasksDao.insertTask(companion);
-    if (tagIds.isNotEmpty) {
-      await _db.tasksDao.setTagsForTask(id, tagIds);
-    }
+      final companion = TasksTableCompanion(
+        id: Value(id),
+        userId: Value(userId),
+        title: Value(title),
+        description: Value(description),
+        status: Value(status),
+        priority: Value(priority),
+        startAt: Value(startAt?.millisecondsSinceEpoch),
+        dueAt: Value(dueAt?.millisecondsSinceEpoch),
+        durationMins: Value(durationMins),
+        categoryId: Value(categoryId),
+        isRecurring: Value(isRecurring),
+        recurrenceId: Value(recurrenceId),
+        completedAt: Value(status == 'done' ? now : null),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      );
 
-    final row = await _db.tasksDao.getTaskById(id);
-    final task = await _hydrate(row!);
-    await _enqueue(id, 'create', task.toJson());
-    return task;
+      await _db.tasksDao.insertTask(companion);
+      if (tagIds.isNotEmpty) {
+        await _db.tasksDao.setTagsForTask(id, tagIds);
+      }
+
+      final row = await _db.tasksDao.getTaskById(id);
+      final task = await _hydrate(row!);
+      await _enqueue(id, 'create', task.toJson());
+
+      // A repeating task created already done starts its series at once.
+      if (task.isDone) await _createNextInSeries(id, now);
+      return task;
+    });
   }
 
   /// Update an existing task and enqueue for sync.
-  Future<Task> updateTask(Task task) async {
+  ///
+  /// [repeatOn] null leaves the repeat settings as they are on [task]. False
+  /// stops the series at this task; it keeps its rule, so history stays
+  /// linked. True saves [repeat] to the task's rule, or to a new rule when it
+  /// has none; a changed rule only affects the tasks created from then on.
+  ///
+  /// When the task becomes done, the next task of its series is created.
+  Future<Task> updateTask(
+    Task task, {
+    bool? repeatOn,
+    RecurrenceSettings? repeat,
+  }) async {
+    if (repeatOn == true && (repeat == null || task.dueAt == null)) {
+      throw ArgumentError('A repeating task needs settings and a due date.');
+    }
     final now = _now;
+
+    return _db.transaction(() async {
+      final before = await _db.tasksDao.getTaskById(task.id);
+      final saved = await _applyRepeat(task, repeatOn, repeat, now);
+      final updated = await _writeTask(saved, now);
+      if (before != null && before.status != 'done' && updated.isDone) {
+        await _createNextInSeries(updated.id, now);
+      }
+      return updated;
+    });
+  }
+
+  /// [task] with its repeat settings applied as [updateTask] describes.
+  Future<Task> _applyRepeat(
+    Task task,
+    bool? repeatOn,
+    RecurrenceSettings? repeat,
+    int now,
+  ) async {
+    if (repeatOn == null) return task;
+    if (!repeatOn) return task.copyWith(isRecurring: false);
+
+    final settings = _withDueDay(repeat!, task.dueAt!);
+    final current = task.recurrenceId == null
+        ? null
+        : await _rules.getRule(task.recurrenceId!);
+    final RecurrenceRule? rule;
+    if (current == null) {
+      rule = await _rules.createRule(
+        userId: task.userId,
+        settings: settings,
+        now: DateTime.fromMillisecondsSinceEpoch(now),
+      );
+    } else if (!settings.matches(current)) {
+      rule = await _rules.updateRule(current.id, settings);
+    } else {
+      rule = current;
+    }
+    return task.copyWith(
+      isRecurring: true,
+      recurrenceId: rule!.id,
+      recurrence: rule,
+    );
+  }
+
+  /// Writes [task] over its row and enqueues the update.
+  Future<Task> _writeTask(Task task, int now) async {
     // A done task keeps its completion time or gets one now; others have none.
     final completedAt = task.isDone
         ? task.completedAt ?? DateTime.fromMillisecondsSinceEpoch(now)
@@ -329,6 +415,8 @@ class TaskRepository {
   }
 
   /// Change task status with proper side effects (start_at, completed_at).
+  ///
+  /// When the task becomes done, the next task of its series is created.
   Future<void> updateStatus(String id, String newStatus) async {
     final now = _now;
     int? completedAt;
@@ -336,13 +424,93 @@ class TaskRepository {
     if (newStatus == 'done') completedAt = now;
     if (newStatus == 'pending') completedAt = null;
 
-    await _db.tasksDao.updateTaskStatus(id, newStatus, now, completedAt);
+    await _db.transaction(() async {
+      final before = await _db.tasksDao.getTaskById(id);
+      await _db.tasksDao.updateTaskStatus(id, newStatus, now, completedAt);
 
-    final row = await _db.tasksDao.getTaskById(id);
-    if (row != null) {
-      final task = await _hydrate(row);
-      await _enqueue(id, 'update', task.toJson());
+      final row = await _db.tasksDao.getTaskById(id);
+      if (row != null) {
+        final task = await _hydrate(row);
+        await _enqueue(id, 'update', task.toJson());
+      }
+
+      if (before != null && before.status != 'done' && newStatus == 'done') {
+        await _createNextInSeries(id, now);
+      }
+    });
+  }
+
+  // ── Recurring series ──────────────────────────────────────────────────────
+
+  /// The settings as saved: weekdays for weekly only, and a monthly rule
+  /// repeats on the day of the task's due date.
+  static RecurrenceSettings _withDueDay(
+    RecurrenceSettings settings,
+    DateTime dueAt,
+  ) {
+    return RecurrenceSettings(
+      frequency: settings.frequency,
+      interval: settings.interval,
+      daysOfWeek: settings.frequency == 'weekly' ? settings.daysOfWeek : null,
+      dayOfMonth: settings.frequency == 'monthly' ? dueAt.day : null,
+      endDate: settings.endDate,
+      maxCount: settings.maxCount,
+    );
+  }
+
+  /// Creates the task after [completedId] in its series, unless the task no
+  /// longer repeats, an open task of the series already exists, or the series
+  /// has ended. Runs inside the caller's transaction.
+  Future<void> _createNextInSeries(String completedId, int nowMs) async {
+    final row = await _db.tasksDao.getTaskById(completedId);
+    final ruleId = row?.recurrenceId;
+    if (row == null || !row.isRecurring || ruleId == null) return;
+
+    final rule = await _rules.getRule(ruleId);
+    if (rule == null) return;
+    if (await _rules.findOpenTask(ruleId) != null) return;
+
+    final next = nextRecurringTask(
+      completed: await _hydrate(row),
+      rule: rule,
+      existingCount: await _rules.countLiveTasks(ruleId),
+      now: DateTime.fromMillisecondsSinceEpoch(nowMs),
+      newId: _uuid.v4,
+    );
+    if (next == null) return;
+
+    await _db.tasksDao.insertTask(TasksTableCompanion(
+      id: Value(next.id),
+      userId: Value(next.userId),
+      title: Value(next.title),
+      description: Value(next.description),
+      status: Value(next.status),
+      priority: Value(next.priority),
+      startAt: Value(next.startAt?.millisecondsSinceEpoch),
+      dueAt: Value(next.dueAt?.millisecondsSinceEpoch),
+      durationMins: Value(next.durationMins),
+      categoryId: Value(next.categoryId),
+      isRecurring: Value(next.isRecurring),
+      recurrenceId: Value(next.recurrenceId),
+      createdAt: Value(nowMs),
+      updatedAt: Value(nowMs),
+    ));
+    await _db.tasksDao
+        .setTagsForTask(next.id, next.tags.map((t) => t.id).toList());
+    for (final subtask in next.subtasks) {
+      await _db.subtasksDao.insertSubtask(SubtasksTableCompanion(
+        id: Value(subtask.id),
+        taskId: Value(next.id),
+        title: Value(subtask.title),
+        isDone: const Value(false),
+        position: Value(subtask.position),
+        createdAt: Value(nowMs),
+        updatedAt: Value(nowMs),
+      ));
     }
+
+    final created = await _hydrate((await _db.tasksDao.getTaskById(next.id))!);
+    await _enqueue(next.id, 'create', created.toJson());
   }
 
   /// Soft-delete a task and enqueue deletion for sync.

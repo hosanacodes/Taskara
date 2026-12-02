@@ -112,11 +112,12 @@ class RecurrenceRule {
       daysOfWeek: (json['days_of_week'] as List<dynamic>?)?.cast<String>(),
       dayOfMonth: json['day_of_month'] as int?,
       weekOfMonth: json['week_of_month'] as int?,
+      // The server sends UTC; the app works in device-local time.
       endDate: json['end_date'] != null
-          ? DateTime.parse(json['end_date'] as String)
+          ? DateTime.parse(json['end_date'] as String).toLocal()
           : null,
       maxCount: json['max_count'] as int?,
-      createdAt: DateTime.parse(json['created_at'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
     );
   }
 
@@ -131,9 +132,10 @@ class RecurrenceRule {
       'days_of_week': daysOfWeek,
       'day_of_month': dayOfMonth,
       'week_of_month': weekOfMonth,
-      'end_date': endDate?.toIso8601String(),
+      // Times go to the server in UTC with a zone marker.
+      'end_date': endDate?.toUtc().toIso8601String(),
       'max_count': maxCount,
-      'created_at': createdAt.toIso8601String(),
+      'created_at': createdAt.toUtc().toIso8601String(),
     };
   }
 

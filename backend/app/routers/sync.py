@@ -2,18 +2,26 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.services.database import get_db
-from app.services.ownership import CategoryNotAllowed, check_task_category
+from app.services.ownership import (
+    CategoryNotAllowed,
+    RecurrenceRuleNotAllowed,
+    check_task_category,
+    check_task_recurrence,
+)
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.task import Task
 from app.models.category import Category
 from app.models.tag import Tag
+from app.models.recurrence import RecurrenceRule
 from app.schemas.task import TaskResponse
 from app.schemas.category import CategoryResponse
 from app.schemas.tag import TagResponse
+from app.schemas.recurrence import RecurrenceRuleResponse, RecurrenceRuleSyncIn
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -35,6 +43,11 @@ def _task_out(task: Task) -> dict:
 def _category_out(category: Category) -> dict:
     """Serialise a category the same way for every sync response (datetimes carry a zone)."""
     return CategoryResponse.model_validate(category).model_dump(mode="json")
+
+
+def _rule_out(rule: RecurrenceRule) -> dict:
+    """Serialise a recurrence rule the same way for every sync response (datetimes carry a zone)."""
+    return RecurrenceRuleResponse.model_validate(rule).model_dump(mode="json")
 
 
 # ── Delta Sync ────────────────────────────────────────────────────────────────
@@ -69,11 +82,17 @@ def delta_sync(
         Tag.user_id == current_user.id,
     ).all()
 
+    # Every rule of the user, on every call: rules have no updated_at to filter by.
+    rules = db.query(RecurrenceRule).filter(
+        RecurrenceRule.user_id == current_user.id,
+    ).all()
+
     return {
         "server_time": datetime.now(timezone.utc).isoformat(),
         "tasks": [_task_out(t) for t in tasks],
         "categories": [_category_out(c) for c in categories],
         "tags": [TagResponse.model_validate(t) for t in tags],
+        "recurrence_rules": [_rule_out(r) for r in rules],
     }
 
 
@@ -95,7 +114,7 @@ def batch_sync(
     results = []
 
     for change in changes:
-        entity_type = change.get("entity_type")   # 'task' | 'category' | 'tag'
+        entity_type = change.get("entity_type")   # 'task' | 'category' | 'tag' | 'recurrence_rule'
         operation   = change.get("operation")     # 'create' | 'update' | 'delete'
         data        = change.get("payload") or {}
         entity_id   = change.get("entity_id")
@@ -108,6 +127,8 @@ def batch_sync(
                     result, server_newer = _sync_category(operation, entity_id, data, current_user.id, db)
                 elif entity_type == "tag":
                     result, server_newer = _sync_tag(operation, entity_id, data, current_user.id, db)
+                elif entity_type == "recurrence_rule":
+                    result, server_newer = _sync_recurrence_rule(operation, entity_id, data, current_user.id, db)
                 else:
                     raise SyncItemError(f"Unknown entity type: {entity_type}")
 
@@ -121,7 +142,7 @@ def batch_sync(
                 item["server_newer"] = True
             results.append(item)
 
-        except (SyncItemError, CategoryNotAllowed) as e:
+        except (SyncItemError, CategoryNotAllowed, RecurrenceRuleNotAllowed) as e:
             results.append({
                 "entity_type": entity_type,
                 "entity_id": entity_id,
@@ -180,6 +201,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
     if existing is None:
         # Create, or an update for a task the server does not have yet.
         check_task_category(db, user_id, data.get("category_id"))
+        check_task_recurrence(db, user_id, data.get("recurrence_id"))
         task = Task(
             id=entity_id,
             user_id=user_id,
@@ -191,6 +213,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             due_at=_parse_datetime(data.get("due_at")),
             duration_mins=data.get("duration_mins"),
             category_id=data.get("category_id"),
+            recurrence_id=data.get("recurrence_id"),
             is_recurring=data.get("is_recurring", False),
             completed_at=_parse_datetime(data.get("completed_at")),
             created_at=_parse_datetime(data.get("created_at")) or datetime.now(timezone.utc),
@@ -208,9 +231,11 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
 
     if "category_id" in data:
         check_task_category(db, user_id, data["category_id"], existing.category_id)
+    if "recurrence_id" in data:
+        check_task_recurrence(db, user_id, data["recurrence_id"], existing.recurrence_id)
 
     fields = ["title", "description", "status", "priority", "duration_mins",
-              "category_id", "is_recurring"]
+              "category_id", "recurrence_id", "is_recurring"]
     for field in fields:
         if field in data:
             setattr(existing, field, data[field])
@@ -303,6 +328,54 @@ def _sync_tag(operation: str, entity_id: str, data: dict, user_id: str, db: Sess
         return TagResponse.model_validate(tag).model_dump(), False
 
     raise SyncItemError(f"Unsupported operation for tag: {operation}")
+
+
+def _sync_recurrence_rule(operation: str, entity_id: str, data: dict, user_id: str, db: Session):
+    """
+    Store a recurrence rule for the caller. Create and update both write the
+    whole rule: rules carry no updated_at, so the latest change received wins.
+    """
+    entity_id = _require_id(entity_id)
+    if operation not in ("create", "update"):
+        raise SyncItemError(f"Unsupported operation for recurrence rule: {operation}")
+
+    try:
+        rule_in = RecurrenceRuleSyncIn.model_validate(data)
+    except ValidationError as e:
+        first = e.errors()[0]
+        field = ".".join(str(part) for part in first["loc"]) or "rule"
+        raise SyncItemError(f"Invalid recurrence rule: {field}: {first['msg']}")
+
+    existing = db.query(RecurrenceRule).filter(RecurrenceRule.id == entity_id).first()
+    if existing is not None and existing.user_id != user_id:
+        # Same answer as for a rule that does not exist: nothing about it leaks.
+        raise SyncItemError("Recurrence rule not found")
+
+    values = {
+        "frequency": rule_in.frequency,
+        "interval": rule_in.interval,
+        "days_of_week": rule_in.days_of_week,
+        "day_of_month": rule_in.day_of_month,
+        "week_of_month": rule_in.week_of_month,
+        "end_date": _parse_datetime(rule_in.end_date),
+        "max_count": rule_in.max_count,
+    }
+
+    if existing is None:
+        rule = RecurrenceRule(
+            id=entity_id,
+            user_id=user_id,
+            created_at=_parse_datetime(rule_in.created_at) or datetime.now(timezone.utc),
+            **values,
+        )
+        db.add(rule)
+    else:
+        rule = existing
+        for key, value in values.items():
+            setattr(rule, key, value)
+
+    db.flush()
+    return _rule_out(rule), False
 
 
 def _as_utc(value: datetime) -> datetime:

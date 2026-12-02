@@ -165,8 +165,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           )));
       if (_subtasks.isNotEmpty) _subtasksExpanded = true;
 
-      if (task.isRecurring && task.recurrence != null) {
-        _recurEnabled   = true;
+      // A task whose series was stopped keeps its rule: the card shows its
+      // settings with Repeat off.
+      _recurEnabled = task.isRecurring;
+      if (task.recurrence != null) {
         _recurFrequency = task.recurrence!.frequency;
         _recurInterval  = task.recurrence!.interval;
         _recurDays.addAll(task.recurrence!.daysOfWeek ?? []);
@@ -201,15 +203,23 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       return;
     }
     if (_isSaving) return;
+
+    final startAt = _buildDateTime(_startDate, _startTime);
+    final dueAt   = _buildDateTime(_dueDate, _dueTime);
+    if (_recurEnabled && dueAt == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Set a due date to repeat this task')),
+      );
+      return;
+    }
+    final repeat = _recurEnabled ? _repeatSettings() : null;
+
     setState(() => _isSaving = true);
 
     try {
       final userId = ref.read(currentUserIdProvider) ?? 'guest';
       final notifier = ref.read(taskNotifierProvider.notifier);
       final repo     = ref.read(taskRepositoryProvider);
-
-      final startAt = _buildDateTime(_startDate, _startTime);
-      final dueAt   = _buildDateTime(_dueDate, _dueTime);
 
       if (widget.isEditing && _originalTask != null) {
         final updated = _originalTask!.copyWith(
@@ -222,7 +232,11 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           durationMins: _durationMins,
           categoryId:   _categoryId,
         );
-        await notifier.updateTask(updated);
+        await notifier.updateTask(
+          updated,
+          repeatOn: _recurEnabled,
+          repeat: repeat,
+        );
       } else {
         await notifier.createTask(
           userId:      userId,
@@ -234,7 +248,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           dueAt:       dueAt,
           durationMins: _durationMins,
           categoryId:  _categoryId,
-          isRecurring: _recurEnabled,
+          repeat:      repeat,
         );
       }
 
@@ -248,6 +262,20 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  /// The Repeat card's values. "On date" with no date picked never ends.
+  RecurrenceSettings _repeatSettings() {
+    const weekOrder = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    return RecurrenceSettings(
+      frequency: _recurFrequency,
+      interval:  _recurInterval,
+      daysOfWeek: _recurFrequency == 'weekly'
+          ? weekOrder.where(_recurDays.contains).toList()
+          : null,
+      endDate:  _recurEnd == 'date' ? _recurEndDate : null,
+      maxCount: _recurEnd == 'count' ? _recurMaxCount : null,
+    );
   }
 
   static DateTime? _buildDateTime(DateTime? date, TimeOfDay? time) {

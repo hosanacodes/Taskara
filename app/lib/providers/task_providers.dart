@@ -6,7 +6,12 @@ import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/providers/auth_providers.dart';
+import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
+
+// Screens pass repeat settings to the notifier without importing a repository.
+export 'package:taskara/repositories/recurrence_repository.dart'
+    show RecurrenceSettings;
 
 // ── Database provider ─────────────────────────────────────────────────────────
 
@@ -236,6 +241,7 @@ class TaskNotifier extends AsyncNotifier<void> {
     bool isRecurring = false,
     String? recurrenceId,
     List<String> tagIds = const [],
+    RecurrenceSettings? repeat,
   }) async {
     return _repo.createTask(
       userId:       userId,
@@ -250,11 +256,18 @@ class TaskNotifier extends AsyncNotifier<void> {
       isRecurring:  isRecurring,
       recurrenceId: recurrenceId,
       tagIds:       tagIds,
+      repeat:       repeat,
     );
   }
 
-  /// Update an existing task.
-  Future<Task> updateTask(Task task) => _repo.updateTask(task);
+  /// Update an existing task. [repeatOn] null leaves its repeat settings as
+  /// they are; see [TaskRepository.updateTask].
+  Future<Task> updateTask(
+    Task task, {
+    bool? repeatOn,
+    RecurrenceSettings? repeat,
+  }) =>
+      _repo.updateTask(task, repeatOn: repeatOn, repeat: repeat);
 
   /// Change a task's status — handles side effects (timestamps).
   Future<void> updateStatus(String taskId, String newStatus) =>

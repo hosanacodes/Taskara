@@ -3,8 +3,11 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/category.dart';
+import 'package:taskara/models/recurrence_rule.dart';
 import 'package:taskara/models/sync_queue_item.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/repositories/recurrence_repository.dart'
+    show recurrenceRuleEntity;
 
 const _uuid = Uuid();
 
@@ -30,22 +33,24 @@ class SyncRepository {
     return rows.map(SyncQueueItem.fromRow).toList();
   }
 
-  /// Pending items [userId] may push, oldest first.
+  /// Pending items [userId] may push: recurrence rules first, so the server
+  /// knows a rule before any task that points at it; otherwise oldest first.
   ///
   /// An item is returned only when the local row it refers to belongs to
   /// [userId]. Items for another user's rows stay in the queue untouched.
   /// Items whose row no longer exists locally are removed from the queue.
   Future<List<SyncQueueItem>> getPendingItemsFor(String userId) async {
-    final own = <SyncQueueItem>[];
+    final rules = <SyncQueueItem>[];
+    final others = <SyncQueueItem>[];
     for (final item in await getPendingItems()) {
       final owner = await _ownerOf(item.entityType, item.entityId);
       if (owner == null) {
         await removeItem(item.id);
       } else if (owner == userId) {
-        own.add(item);
+        (item.entityType == recurrenceRuleEntity ? rules : others).add(item);
       }
     }
-    return own;
+    return [...rules, ...others];
   }
 
   /// The user id on the local row a queue item refers to, or null if that
@@ -58,6 +63,8 @@ class SyncRepository {
         return (await _db.categoriesDao.getCategoryByIdIncludingDeleted(entityId))?.userId;
       case 'tag':
         return (await _db.tagsDao.getTagById(entityId))?.userId;
+      case recurrenceRuleEntity:
+        return (await _db.recurrenceRulesDao.getRuleById(entityId))?.userId;
       default:
         return null;
     }
@@ -116,8 +123,9 @@ class SyncRepository {
   /// - A live guest category whose name matches one of [userId]'s live
   ///   categories (ignoring case and surrounding spaces) is merged: its tasks
   ///   move to the account's category and it is removed locally, unqueued.
-  /// - Every adopted live category, then every adopted live task, is queued
-  ///   as a create, replacing older queue items for the same row.
+  /// - Every adopted live category, then every adopted recurrence rule, then
+  ///   every adopted live task, is queued as a create, replacing older queue
+  ///   items for the same row.
   /// - An adopted task whose category is not one of [userId]'s live
   ///   categories loses that category, so the server accepts it.
   ///
@@ -127,6 +135,7 @@ class SyncRepository {
     return _db.transaction(() async {
       final guestCategories = await _db.categoriesDao.getCategoriesOwnedBy(guestId);
       final guestTasks      = await _db.tasksDao.getTasksOwnedBy(guestId);
+      final guestRules      = await _db.recurrenceRulesDao.getRulesOwnedBy(guestId);
 
       // Merge guest categories into same-named account categories.
       final accountByName = <String, String>{
@@ -154,7 +163,7 @@ class SyncRepository {
       await _db.tagsDao.transferOwner(guestId, userId);
       await _db.tasksDao.transferRecurrenceRulesOwner(guestId, userId);
 
-      // Queue creates: categories first, then tasks.
+      // Queue creates: categories first, then rules, then tasks.
       var order = DateTime.now().millisecondsSinceEpoch;
       final liveCategoryIds = {
         for (final c in await _db.categoriesDao.getAllCategories(userId)) c.id,
@@ -166,6 +175,13 @@ class SyncRepository {
         final row = await _db.categoriesDao.getCategoryByIdIncludingDeleted(c.id);
         if (row == null) continue;
         await _queueCreate('category', row.id, Category.fromRow(row).toJson(), order++);
+      }
+      for (final r in guestRules) {
+        await _removeQueuedItemsFor(r.id);
+        final row = await _db.recurrenceRulesDao.getRuleById(r.id);
+        if (row == null) continue;
+        await _queueCreate(
+            recurrenceRuleEntity, row.id, RecurrenceRule.fromRow(row).toJson(), order++);
       }
       for (final t in guestTasks) {
         await _removeQueuedItemsFor(t.id);
@@ -186,6 +202,71 @@ class SyncRepository {
   }
 
   static String _nameKey(String name) => name.trim().toLowerCase();
+
+  // ── Recurrence rules from the server ──────────────────────────────────────
+
+  /// Stores each pulled rule in [remoteRules], inserting it or replacing the
+  /// local copy, unless a change to that rule is still waiting to upload: the
+  /// local rule is then newer and is kept. The owner is the server's user_id,
+  /// else the local owner, else [userId].
+  Future<void> mergeRemoteRules(
+    List<Map<String, dynamic>> remoteRules,
+    String userId,
+  ) async {
+    for (final r in remoteRules) {
+      final id = r['id'] as String?;
+      if (id == null || await _hasQueuedItemsFor(id)) continue;
+      final existing = await _db.recurrenceRulesDao.getRuleById(id);
+      final remoteOwner = r['user_id'];
+      final owner = remoteOwner is String && remoteOwner.isNotEmpty
+          ? remoteOwner
+          : (existing?.userId ?? userId);
+      final rule = RecurrenceRule.fromJson(r).copyWith(userId: owner);
+      await _db.recurrenceRulesDao.upsertRule(RecurrenceRulesTableCompanion(
+        id: Value(rule.id),
+        userId: Value(rule.userId),
+        frequency: Value(rule.frequency),
+        interval: Value(rule.interval),
+        daysOfWeek: Value(rule.daysOfWeek == null || rule.daysOfWeek!.isEmpty
+            ? null
+            : jsonEncode(rule.daysOfWeek)),
+        dayOfMonth: Value(rule.dayOfMonth),
+        weekOfMonth: Value(rule.weekOfMonth),
+        endDate: Value(rule.endDate?.millisecondsSinceEpoch),
+        maxCount: Value(rule.maxCount),
+        createdAt: Value(rule.createdAt.millisecondsSinceEpoch),
+      ));
+    }
+  }
+
+  /// Queues a create for every rule of [userId] that the server does not
+  /// have ([serverRuleIds] is the server's full list) and that has nothing
+  /// queued, so rules made before rules were synced reach the server.
+  /// Returns how many were queued.
+  Future<int> queueRulesMissingOnServer(
+    String userId,
+    Set<String> serverRuleIds,
+  ) async {
+    var queued = 0;
+    var order = DateTime.now().millisecondsSinceEpoch;
+    for (final row in await _db.recurrenceRulesDao.getRulesOwnedBy(userId)) {
+      if (serverRuleIds.contains(row.id) || await _hasQueuedItemsFor(row.id)) {
+        continue;
+      }
+      await _queueCreate(
+          recurrenceRuleEntity, row.id, RecurrenceRule.fromRow(row).toJson(), order++);
+      queued++;
+    }
+    return queued;
+  }
+
+  Future<bool> _hasQueuedItemsFor(String entityId) async {
+    final row = await (_db.select(_db.syncQueueTable)
+          ..where((s) => s.entityId.equals(entityId))
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
 
   Future<void> _removeQueuedItemsFor(String entityId) async {
     await (_db.delete(_db.syncQueueTable)
