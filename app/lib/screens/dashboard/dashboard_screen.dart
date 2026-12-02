@@ -23,6 +23,7 @@ import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/hero/attention_art.dart';
 import 'package:taskara/widgets/taskara/hero/hero_carousel.dart';
 import 'package:taskara/widgets/taskara/hero/overdue_art.dart';
+import 'package:taskara/widgets/taskara/hero/recurring_art.dart';
 import 'package:taskara/widgets/taskara/hero/today_art.dart';
 import 'package:taskara/widgets/taskara/hero/upcoming_art.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
@@ -275,16 +276,18 @@ bool _isHighOrUrgent(Task task) =>
     task.priority == 'high' || task.priority == 'urgent';
 
 /// The hero carousel: Today, Overdue, Needs attention, Recurring, Upcoming.
-/// Subtitles and the Overdue, Needs attention and Upcoming art stay blank
-/// until the tasks have loaded.
-class _Hero extends StatelessWidget {
+/// Subtitles and the Overdue, Needs attention, Recurring and Upcoming art stay
+/// blank until the tasks have loaded.
+class _Hero extends ConsumerWidget {
   const _Hero({required this.data});
 
   final DashboardData? data;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final data = this.data;
+    final weekday =
+        ref.watch(dashboardClockProvider.select((now) => now.weekday));
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final pending = data?.pendingCount ?? 0;
     final ongoing = data?.ongoingCount ?? 0;
@@ -353,7 +356,17 @@ class _Hero extends StatelessWidget {
             (_) =>
                 recurring == 0 ? 'None due soon' : '$recurring due in 3 days',
           ),
-          trailing: const HeroArrowChip(label: 'Recurring tasks'),
+          art: data == null
+              ? null
+              : RecurringArt(
+                  days: data.recurringWeek,
+                  todayIndex: weekday - DateTime.monday,
+                  tickColor: tokens.heroBadge,
+                ),
+          trailing: HeroArrowChip(
+            label: 'Open the recurring tasks',
+            onTap: () => context.push(AppRoutes.recurringList),
+          ),
         ),
         HeroCarouselItem(
           title: 'Upcoming',
@@ -457,6 +470,34 @@ class AttentionTaskRow extends StatelessWidget {
     return overdue == null
         ? _TodayTaskRow(task: task)
         : OverdueTaskRow(item: overdue, alternate: alternate);
+  }
+}
+
+/// A row of the recurring list: amber circle, or red once the task is overdue.
+class RecurringTaskRow extends ConsumerWidget {
+  const RecurringTaskRow({
+    super.key,
+    required this.task,
+    required this.overdue,
+  });
+
+  final Task task;
+
+  /// The task's overdue entry, or null when it is not overdue.
+  final OverdueTask? overdue;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return _TaskEntry(
+      task: task,
+      tile: const LoopTile(),
+      due: overdue == null
+          ? _dueLine(task, ref.watch(dashboardClockProvider))
+          : 'Today, ${_time(task.dueAt!)}',
+      circleColor: overdue == null ? tokens.amb : tokens.red,
+    );
   }
 }
 

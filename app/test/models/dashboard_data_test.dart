@@ -16,6 +16,8 @@ Task task(
   DateTime? dueAt,
   DateTime? completedAt,
   bool isRecurring = false,
+  String? recurrenceId,
+  DateTime? deletedAt,
 }) {
   return Task(
     id: id,
@@ -26,6 +28,8 @@ Task task(
     dueAt: dueAt,
     completedAt: completedAt,
     isRecurring: isRecurring,
+    recurrenceId: recurrenceId,
+    deletedAt: deletedAt,
     createdAt: day(-30),
     updatedAt: day(-30),
   );
@@ -340,6 +344,166 @@ void main() {
 
     test('caughtUp is false with an overdue task', () {
       expect(build([task('a', dueAt: day(-1))]).caughtUp, isFalse);
+    });
+  });
+
+  group('W1 to W5 Recurring week', () {
+    // Wednesday 17 June 2026, 10:00: the week runs Monday 15 to Sunday 21.
+    final wednesday = DateTime(2026, 6, 17, 10);
+    DateTime weekDay(int index, [int hour = 0]) =>
+        DateTime(2026, 6, 15 + index, hour);
+
+    Task recurring(
+      String id,
+      DateTime dueAt, {
+      String status = 'pending',
+      bool isRecurring = true,
+      String? rule = 'rule',
+      DateTime? deletedAt,
+    }) =>
+        task(
+          id,
+          dueAt: dueAt,
+          status: status,
+          completedAt: status == 'done' ? dueAt : null,
+          isRecurring: isRecurring,
+          recurrenceId: rule,
+          deletedAt: deletedAt,
+        );
+
+    List<RecurringDayState> week(
+      List<Task> tasks, {
+      List<DateTime> projected = const [],
+      DateTime? at,
+    }) =>
+        buildDashboardData(
+          const [],
+          at ?? wednesday,
+          true,
+          recurringWeekTasks: tasks,
+          projectedRecurringDates: projected,
+        ).recurringWeek;
+
+    const done = RecurringDayState.done;
+    const due = RecurringDayState.due;
+    const none = RecurringDayState.none;
+
+    test('W1 a week with nothing has seven none days', () {
+      expect(week([]), List.filled(7, none));
+      expect(build([]).recurringWeek, List.filled(7, none));
+    });
+
+    test('W1 the week is Monday to Sunday whichever day today is', () {
+      final tasks = [
+        recurring('mon', weekDay(0, 8), status: 'done'),
+        recurring('sun', weekDay(6, 20)),
+      ];
+      final expected = [done, none, none, none, none, none, due];
+
+      expect(week(tasks, at: weekDay(0, 9)), expected);
+      expect(week(tasks), expected);
+      expect(week(tasks, at: weekDay(6, 23)), expected);
+    });
+
+    test('W2 a day whose recurring tasks are all done is done', () {
+      expect(
+        week([
+          recurring('a', weekDay(0), status: 'done'),
+          recurring('b', weekDay(0, 18), status: 'done'),
+        ]),
+        [done, none, none, none, none, none, none],
+      );
+    });
+
+    test('W3 one done and one open task on a day makes it due', () {
+      expect(
+        week([
+          recurring('a', weekDay(1, 9), status: 'done'),
+          recurring('b', weekDay(1, 17)),
+        ]),
+        [none, due, none, none, none, none, none],
+      );
+    });
+
+    test('W3 an open task in the past or today is due', () {
+      expect(
+        week([
+          recurring('missed', weekDay(0)),
+          recurring('today', weekDay(2, 18), status: 'ongoing'),
+        ]),
+        [due, none, due, none, none, none, none],
+      );
+    });
+
+    test('W3 a projected occurrence makes a future day due', () {
+      expect(
+        week(
+          [recurring('a', weekDay(2))],
+          projected: [weekDay(4), weekDay(6, 9)],
+        ),
+        [none, none, due, none, due, none, due],
+      );
+    });
+
+    test('W3 a projected occurrence turns a done future day due', () {
+      expect(
+        week(
+          [recurring('early', weekDay(4), status: 'done')],
+          projected: [weekDay(4, 7)],
+        ),
+        [none, none, none, none, due, none, none],
+      );
+    });
+
+    test('W3 projected occurrences today or earlier do not count', () {
+      expect(
+        week(
+          [recurring('done', weekDay(2), status: 'done')],
+          projected: [weekDay(0), weekDay(1), weekDay(2, 20)],
+        ),
+        [none, none, done, none, none, none, none],
+      );
+    });
+
+    test('W1 dates outside the week are ignored', () {
+      expect(
+        week(
+          [
+            recurring('lastSunday', weekDay(-1, 12)),
+            recurring('nextMonday', weekDay(7)),
+          ],
+          projected: [weekDay(7), weekDay(-1)],
+        ),
+        List.filled(7, none),
+      );
+    });
+
+    test('W5 deleted, non-recurring and rule-less tasks do not count', () {
+      expect(
+        week([
+          recurring('deleted', weekDay(0), deletedAt: weekDay(0, 1)),
+          recurring('oneOff', weekDay(1), isRecurring: false),
+          recurring('noRule', weekDay(2), rule: null),
+          recurring('doneDay', weekDay(3), status: 'done'),
+          recurring('deletedOpen', weekDay(3, 9), deletedAt: weekDay(0)),
+        ]),
+        [none, none, none, done, none, none, none],
+      );
+    });
+
+    test('W1 to W5 the mockup week', () {
+      // Seen on Friday: Monday missed, Wednesday and Friday done.
+      expect(
+        week(
+          [
+            recurring('mon', weekDay(0)),
+            recurring('wed', weekDay(2), status: 'done'),
+            recurring('fri', weekDay(4), status: 'done'),
+          ],
+          at: weekDay(4, 18),
+        ),
+        [due, none, done, none, done, none, none],
+      );
     });
   });
 }

@@ -49,6 +49,7 @@ abstract class AppRoutes {
   // Opened from the dashboard, outside the shell
   static const String overdueList = '/overdue';
   static const String needsAttentionList = '/needs-attention';
+  static const String recurringList = '/recurring';
 
   // Task screens — modals, outside the shell
   static const String taskDetail = '/task/:id';
@@ -271,6 +272,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           const DashboardTaskListScreen(
             list: DashboardTaskList.needsAttention,
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.recurringList,
+        pageBuilder: (context, state) => _horizontalSlide(
+          state,
+          const DashboardTaskListScreen(list: DashboardTaskList.recurring),
         ),
       ),
 

@@ -23,6 +23,18 @@ class UpcomingDay {
   UpcomingDay(this.date, List<Task> tasks) : tasks = List.unmodifiable(tasks);
 }
 
+/// How a day of the Recurring week stands.
+enum RecurringDayState {
+  /// Recurring tasks were due that day and all of them are done.
+  done,
+
+  /// A recurring task is still to do that day.
+  due,
+
+  /// Nothing recurring that day.
+  none,
+}
+
 /// Everything the dashboard shows at one moment. Built by [buildDashboardData].
 class DashboardData {
   /// Oldest due first.
@@ -43,6 +55,9 @@ class DashboardData {
   /// Oldest due first.
   final List<Task> recurringDueSoon;
 
+  /// Monday to Sunday of the current week.
+  final List<RecurringDayState> recurringWeek;
+
   /// Whether the user has any task at all, of any status.
   final bool hasAnyTask;
 
@@ -53,8 +68,12 @@ class DashboardData {
     required List<Task> needsAttention,
     required List<UpcomingDay> upcoming,
     required List<Task> recurringDueSoon,
+    List<RecurringDayState>? recurringWeek,
     required this.hasAnyTask,
-  })  : overdue = List.unmodifiable(overdue),
+  })  : recurringWeek = List.unmodifiable(
+          recurringWeek ?? List.filled(7, RecurringDayState.none),
+        ),
+        overdue = List.unmodifiable(overdue),
         today = List.unmodifiable(today),
         doneToday = List.unmodifiable(doneToday),
         needsAttention = List.unmodifiable(needsAttention),
@@ -79,11 +98,17 @@ class DashboardData {
 /// [tasks] are the user's non-deleted tasks: all open ones, plus at least those
 /// finished today. [hasAnyTask] is passed in because [tasks] leaves out older
 /// finished ones.
+///
+/// [recurringWeekTasks] are the user's recurring tasks due this week, any
+/// status. [projectedRecurringDates] are the dates the rules of the open ones
+/// produce, counted from each one's due date.
 DashboardData buildDashboardData(
   List<Task> tasks,
   DateTime now,
-  bool hasAnyTask,
-) {
+  bool hasAnyTask, {
+  List<Task> recurringWeekTasks = const [],
+  List<DateTime> projectedRecurringDates = const [],
+}) {
   final today = _dayOf(now);
   final nextDays = [
     for (var i = 1; i <= 3; i++)
@@ -144,8 +169,41 @@ DashboardData buildDashboardData(
         ),
     ],
     recurringDueSoon: recurringDueSoon,
+    recurringWeek: _recurringWeek(
+      recurringWeekTasks,
+      projectedRecurringDates,
+      today,
+    ),
     hasAnyTask: hasAnyTask,
   );
+}
+
+/// The state of each day, Monday to Sunday, of the week holding [today].
+List<RecurringDayState> _recurringWeek(
+  List<Task> tasks,
+  List<DateTime> projected,
+  DateTime today,
+) {
+  final monday =
+      DateTime(today.year, today.month, today.day - (today.weekday - 1));
+  final counted = tasks.where(
+    (t) => t.deletedAt == null && t.isRecurring && t.recurrenceId != null,
+  );
+  final projectedDays = projected.map(_dayOf).toSet();
+
+  return [
+    for (var i = 0; i < 7; i++)
+      () {
+        final day = DateTime(monday.year, monday.month, monday.day + i);
+        final dueThatDay = counted.where((t) => _isDueOn(t, day)).toList();
+        if (dueThatDay.any((t) => !t.isDone)) return RecurringDayState.due;
+        if (day.isAfter(today) && projectedDays.contains(day)) {
+          return RecurringDayState.due;
+        }
+        if (dueThatDay.isNotEmpty) return RecurringDayState.done;
+        return RecurringDayState.none;
+      }(),
+  ];
 }
 
 // ── Dates ───────────────────────────────────────────────────────────────────

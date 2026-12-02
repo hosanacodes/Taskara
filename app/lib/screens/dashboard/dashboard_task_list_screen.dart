@@ -27,7 +27,8 @@ const EdgeInsets _cardMargin = EdgeInsets.fromLTRB(
 /// The dashboard lists that open in full.
 enum DashboardTaskList {
   overdue('Overdue'),
-  needsAttention('Needs attention');
+  needsAttention('Needs attention'),
+  recurring('Recurring');
 
   const DashboardTaskList(this.title);
 
@@ -161,6 +162,16 @@ class DashboardTaskListScreen extends ConsumerWidget {
               task: task,
               overdue: overdue[task.id],
               alternate: index.isOdd,
+            ),
+        ];
+      case DashboardTaskList.recurring:
+        final overdue = {for (final item in data.overdue) item.task.id: item};
+        return [
+          for (final task in data.recurringDueSoon)
+            RecurringTaskRow(
+              key: ValueKey(task.id),
+              task: task,
+              overdue: overdue[task.id],
             ),
         ];
     }

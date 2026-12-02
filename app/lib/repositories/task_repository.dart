@@ -13,6 +13,10 @@ import 'package:taskara/services/recurrence_instance.dart';
 
 const _uuid = Uuid();
 
+/// A week's recurring tasks, and the dates the open ones' rules produce later
+/// in that week.
+typedef RecurringWeekTasks = ({List<Task> tasks, List<DateTime> projected});
+
 /// Repository for all task-related data operations.
 ///
 /// Responsibilities:
@@ -140,6 +144,38 @@ class TaskRepository {
     return _db.tasksDao
         .watchDashboardTasks(userId, startOfToday.millisecondsSinceEpoch)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
+  }
+
+  /// Stream of the recurring tasks of [userId] due in the week that starts at
+  /// [weekStart] (local midnight), any status, each with its rule. Also gives
+  /// the dates the rules of the open ones produce later in that week.
+  Stream<RecurringWeekTasks> watchRecurringWeek(
+    String userId,
+    DateTime weekStart,
+  ) {
+    final weekEnd =
+        DateTime(weekStart.year, weekStart.month, weekStart.day + 7);
+    return _db.tasksDao
+        .watchRecurringTasksDueBetween(
+          userId,
+          weekStart.millisecondsSinceEpoch,
+          weekEnd.millisecondsSinceEpoch,
+        )
+        .asyncMap((rows) async {
+      final tasks = await Future.wait(rows.map(_hydrate));
+      final projected = <DateTime>[];
+      for (final task in tasks) {
+        final rule = task.recurrence;
+        final due = task.dueAt;
+        if (task.isDone || rule == null || due == null) continue;
+        projected.addAll(await _rules.occurrencesBetween(
+          rule,
+          after: due.toLocal(),
+          before: weekEnd,
+        ));
+      }
+      return (tasks: tasks, projected: projected);
+    });
   }
 
   /// Stream of whether [userId] has any task at all.

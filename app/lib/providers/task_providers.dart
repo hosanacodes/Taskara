@@ -119,6 +119,17 @@ final _hasAnyTaskProvider = StreamProvider.family<bool, String>((ref, userId) {
   return ref.watch(taskRepositoryProvider).watchHasAnyTask(userId);
 });
 
+// The recurring tasks due this week, Monday to Sunday. A new week re-runs the
+// query.
+final _recurringWeekProvider =
+    StreamProvider.family<RecurringWeekTasks, String>((ref, userId) {
+  final weekStart = ref.watch(dashboardClockProvider.select(
+      (now) => DateTime(now.year, now.month, now.day - (now.weekday - 1))));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchRecurringWeek(userId, weekStart);
+});
+
 /// Everything the redesigned dashboard shows. Recalculated when tasks change
 /// and when the clock moves.
 final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
@@ -126,16 +137,26 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   final now = ref.watch(dashboardClockProvider);
   final tasks = ref.watch(_dashboardTasksProvider(userId));
   final hasAnyTask = ref.watch(_hasAnyTaskProvider(userId));
+  final recurringWeek = ref.watch(_recurringWeekProvider(userId));
 
-  for (final source in [tasks, hasAnyTask]) {
+  for (final source in <AsyncValue<Object>>[tasks, hasAnyTask, recurringWeek]) {
     if (source.hasError) {
       return AsyncError(source.error!, source.stackTrace!);
     }
   }
   final taskList = tasks.value;
   final any = hasAnyTask.value;
-  if (taskList == null || any == null) return const AsyncLoading();
-  return AsyncData(buildDashboardData(taskList, now, any));
+  final week = recurringWeek.value;
+  if (taskList == null || any == null || week == null) {
+    return const AsyncLoading();
+  }
+  return AsyncData(buildDashboardData(
+    taskList,
+    now,
+    any,
+    recurringWeekTasks: week.tasks,
+    projectedRecurringDates: week.projected,
+  ));
 });
 
 /// Single task by ID — watched by Task Detail screen.
