@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
 /// The Overdue hero art: a clock on the left and, on the right, a short
 /// timeline of the last days ending at a dashed Today line, with a coral bar
@@ -13,7 +15,11 @@ import 'package:taskara/theme/taskara_tokens.dart';
 /// Drawn from the mockup's SVG (view box `0 -3 212 90`), scaled into its box
 /// the way SVG does by default: evenly, to fit, centred. The text is part of
 /// the art and ignores the system text size.
-class OverdueArt extends StatelessWidget {
+///
+/// Plays when it first becomes the centre item and again when the bars change
+/// while it is: the wedge sweeps open as the hands turn into place, the bars
+/// grow to the Today line and their labels fade in.
+class OverdueArt extends StatefulWidget {
   const OverdueArt({super.key, required this.daysLate});
 
   /// Whole days late of the most overdue tasks, most overdue first. Only the
@@ -21,17 +27,63 @@ class OverdueArt extends StatelessWidget {
   final List<int> daysLate;
 
   @override
+  State<OverdueArt> createState() => _OverdueArtState();
+}
+
+class _OverdueArtState extends State<OverdueArt>
+    with SingleTickerProviderStateMixin {
+  late final ArtPlayer _player = ArtPlayer(vsync: this, id: 'hero.overdue');
+
+  List<int> get _shown => widget.daysLate.take(_maxBars).toList();
+
+  int get _totalMs {
+    var end = TaskaraMetrics.motionSweepMs;
+    for (var bar = 0; bar < _shown.length; bar++) {
+      end = math.max(
+        end,
+        math.max(
+          TaskaraMetrics.motionBarDelays[bar] + TaskaraMetrics.motionDrawMs,
+          TaskaraMetrics.motionBarLabelDelays[bar] +
+              TaskaraMetrics.motionFadeMs,
+        ),
+      );
+    }
+    return end;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _player.update(context, values: _shown, totalMs: _totalMs);
+  }
+
+  @override
+  void didUpdateWidget(OverdueArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _player.update(context, values: _shown, totalMs: _totalMs);
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: daysLate.isEmpty
+      label: widget.daysLate.isEmpty
           ? 'Nothing overdue'
-          : 'Most overdue: ${daysLate.take(_maxBars).map(_label).join(', ')}',
-      child: CustomPaint(
-        size: const Size(
-          TaskaraMetrics.heroArtWidth,
-          TaskaraMetrics.heroArtHeight,
+          : 'Most overdue: '
+              '${widget.daysLate.take(_maxBars).map(_label).join(', ')}',
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(
+            TaskaraMetrics.heroArtWidth,
+            TaskaraMetrics.heroArtHeight,
+          ),
+          painter: _OverdueArtPainter(_shown, _player.clock),
         ),
-        painter: _OverdueArtPainter(daysLate.take(_maxBars).toList()),
       ),
     );
   }
@@ -101,14 +153,16 @@ class _OverdueBar {
 }
 
 class _OverdueArtPainter extends CustomPainter {
-  _OverdueArtPainter(this.daysLate)
+  _OverdueArtPainter(this.daysLate, this.clock)
       : bars = [
           for (final (row, days) in daysLate.indexed)
             _OverdueBar(days, _barTops[row]),
-        ];
+        ],
+        super(repaint: clock.progress);
 
   final List<int> daysLate;
   final List<_OverdueBar> bars;
+  final ArtClock clock;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -125,13 +179,16 @@ class _OverdueArtPainter extends CustomPainter {
       )
       ..scale(scale);
 
+    final ms = clock.ms;
+    final sweep = TaskaraMotion.step(ms, 0, TaskaraMetrics.motionSweepMs);
+
     _paintClockFace(canvas);
-    if (bars.isNotEmpty) _paintWedge(canvas);
-    _paintClockHands(canvas);
+    if (bars.isNotEmpty) _paintWedge(canvas, sweep);
+    _paintClockHands(canvas, sweep);
     _paintDayLines(canvas);
     _paintTodayLine(canvas);
-    for (final bar in bars) {
-      _paintBar(canvas, bar);
+    for (final (row, bar) in bars.indexed) {
+      _paintBar(canvas, bar, row, ms);
     }
 
     canvas.restore();
@@ -154,14 +211,16 @@ class _OverdueArtPainter extends CustomPainter {
       );
   }
 
-  void _paintWedge(Canvas canvas) {
+  /// Opens from 12 o'clock to its full angle.
+  void _paintWedge(Canvas canvas, double progress) {
+    if (progress <= 0) return;
     canvas.drawPath(
       Path()
         ..moveTo(_clockCentre.dx, _clockCentre.dy)
         ..arcTo(
           Rect.fromCircle(center: _clockCentre, radius: _clockRadius),
           _wedgeStart,
-          _wedgeSweep,
+          _wedgeSweep * progress,
           false,
         )
         ..close(),
@@ -170,8 +229,9 @@ class _OverdueArtPainter extends CustomPainter {
     );
   }
 
-  /// The four ticks and the two hands.
-  void _paintClockHands(Canvas canvas) {
+  /// The four ticks, then the two hands, which turn into place from 150
+  /// degrees back.
+  void _paintClockHands(Canvas canvas, double progress) {
     final tick = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = _tickStroke
@@ -192,9 +252,18 @@ class _OverdueArtPainter extends CustomPainter {
       ..strokeWidth = _handStroke
       ..strokeCap = StrokeCap.round
       ..color = TaskaraAccents.heroText;
+    final turn = TaskaraMetrics.motionHandsStartDegrees *
+        (1 - progress) *
+        math.pi /
+        180;
     canvas
+      ..save()
+      ..translate(_clockCentre.dx, _clockCentre.dy)
+      ..rotate(turn)
+      ..translate(-_clockCentre.dx, -_clockCentre.dy)
       ..drawLine(_clockCentre, _minuteHandEnd, hand)
-      ..drawLine(_clockCentre, _hourHandEnd, hand);
+      ..drawLine(_clockCentre, _hourHandEnd, hand)
+      ..restore();
   }
 
   void _paintDayLines(Canvas canvas) {
@@ -228,27 +297,51 @@ class _OverdueArtPainter extends CustomPainter {
     );
   }
 
-  void _paintBar(Canvas canvas, _OverdueBar bar) {
+  /// The bar grows from its left end to the Today line; its dot and label
+  /// fade in afterwards.
+  void _paintBar(Canvas canvas, _OverdueBar bar, int row, double ms) {
     final rect = bar.rect;
-    canvas
-      ..drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(_barRadius)),
-        Paint()..color = TaskaraAccents.coralHero,
-      )
-      ..drawCircle(
-        Offset(rect.left + _barDotInset, rect.center.dy),
-        _barDotRadius,
-        Paint()..color = TaskaraAccents.heroSoftFill,
-      );
+    final grow = TaskaraMotion.step(
+      ms,
+      TaskaraMetrics.motionBarDelays[row],
+      TaskaraMetrics.motionDrawMs,
+    );
+    if (grow > 0) {
+      canvas
+        ..save()
+        ..translate(rect.left, 0)
+        ..scale(grow, 1)
+        ..translate(-rect.left, 0)
+        ..drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(_barRadius)),
+          Paint()..color = TaskaraAccents.coralHero,
+        )
+        ..restore();
+    }
+
+    final fade = TaskaraMotion.step(
+      ms,
+      TaskaraMetrics.motionBarLabelDelays[row],
+      TaskaraMetrics.motionFadeMs,
+    );
+    if (fade <= 0) return;
+    canvas.drawCircle(
+      Offset(rect.left + _barDotInset, rect.center.dy),
+      _barDotRadius,
+      Paint()..color = _faded(TaskaraAccents.heroSoftFill, fade),
+    );
     _paintText(
       canvas,
       bar.label,
       Offset(rect.left + _barLabelInset, rect.top + _barLabelBaseline),
       fontSize: _barLabelFontSize,
       weight: FontWeight.w800,
-      color: TaskaraAccents.coralLabel,
+      color: _faded(TaskaraAccents.coralLabel, fade),
     );
   }
+
+  static Color _faded(Color color, double opacity) =>
+      color.withValues(alpha: color.a * opacity);
 
   /// Draws [text] with its baseline at [anchor.dy], starting at [anchor.dx] or
   /// centred on it, like SVG `text-anchor`.
@@ -291,7 +384,7 @@ class _OverdueArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_OverdueArtPainter old) =>
-      !_sameList(old.daysLate, daysLate);
+      !_sameList(old.daysLate, daysLate) || old.clock.totalMs != clock.totalMs;
 }
 
 bool _sameList(List<int> a, List<int> b) {

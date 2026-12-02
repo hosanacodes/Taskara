@@ -1,10 +1,13 @@
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/widgets.dart';
 
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
 /// The caught-up art: a task card with three ticked tasks fanned over two
 /// tinted cards, with a few small dots.
@@ -12,33 +15,64 @@ import 'package:taskara/theme/taskara_tokens.dart';
 /// Drawn from the mockup's SVG (view box `40 0 220 150`, shown 104 x 84),
 /// scaled into its box the way SVG does by default: evenly, to fit, centred.
 /// The parts are painted by separate steps (dots, back cards, front card,
-/// ticks, rows), so each can be animated later. Decoration only: screen
-/// readers skip it.
-class CaughtUpArt extends StatelessWidget {
+/// ticks, rows). Decoration only: screen readers skip it.
+///
+/// Plays once when the card first shows: the back cards fan out, then the
+/// green circles pop one after another and each tick draws.
+class CaughtUpArt extends StatefulWidget {
   const CaughtUpArt({super.key});
+
+  @override
+  State<CaughtUpArt> createState() => _CaughtUpArtState();
+}
+
+class _CaughtUpArtState extends State<CaughtUpArt>
+    with SingleTickerProviderStateMixin {
+  late final ArtPlayer _player =
+      ArtPlayer(vsync: this, id: 'scene.caughtUp.art');
+
+  static const int _totalMs = _tickDelay + 2 * TaskaraMetrics.motionCheckStep +
+      TaskaraMetrics.motionDrawMs;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _player.update(context, values: const [true], totalMs: _totalMs);
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return ExcludeSemantics(
-      child: CustomPaint(
-        size: const Size(
-          TaskaraMetrics.caughtUpArtWidth,
-          TaskaraMetrics.caughtUpArtHeight,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(
+            TaskaraMetrics.caughtUpArtWidth,
+            TaskaraMetrics.caughtUpArtHeight,
+          ),
+          painter: _CaughtUpArtPainter(tint: tokens.indt, clock: _player.clock),
         ),
-        painter: _CaughtUpArtPainter(tint: tokens.indt),
       ),
     );
   }
 }
+
+/// A tick starts a little after its circle does.
+const int _tickDelay =
+    TaskaraMetrics.motionCheckDelay + TaskaraMetrics.motionCheckTickLag;
 
 // Geometry in view box units, read from the mockup's SVG.
 const Rect _viewBox = Rect.fromLTWH(40, 0, 220, 150);
 
 /// Both back cards turn about this point.
 const Offset _fanPivot = Offset(150, 150);
-const double _fanAngle = 16 * math.pi / 180;
 
 const Rect _leftCard = Rect.fromLTWH(80, 26, 84, 108);
 const Rect _rightCard = Rect.fromLTWH(136, 26, 84, 108);
@@ -67,10 +101,12 @@ const double _lineHeight = 8;
 const List<double> _lineWidths = [40, 30, 36];
 
 class _CaughtUpArtPainter extends CustomPainter {
-  _CaughtUpArtPainter({required this.tint});
+  _CaughtUpArtPainter({required this.tint, required this.clock})
+      : super(repaint: clock.progress);
 
   /// Back cards and one dot take the theme's indigo.
   final Color tint;
+  final ArtClock clock;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -87,10 +123,11 @@ class _CaughtUpArtPainter extends CustomPainter {
       )
       ..scale(scale);
 
+    final ms = clock.ms;
     _paintDots(canvas);
-    _paintBackCards(canvas);
+    _paintBackCards(canvas, ms);
     _paintFrontCard(canvas);
-    _paintTicks(canvas);
+    _paintTicks(canvas, ms);
     _paintRows(canvas);
 
     canvas.restore();
@@ -106,7 +143,18 @@ class _CaughtUpArtPainter extends CustomPainter {
     dot(236, 22, 3.5, TaskaraAccents.green);
   }
 
-  void _paintBackCards(Canvas canvas) {
+  /// The back cards fan out from behind the front card to plus and minus 16
+  /// degrees.
+  void _paintBackCards(Canvas canvas, double ms) {
+    final fan = TaskaraMotion.step(
+          ms,
+          TaskaraMetrics.motionFanDelay,
+          TaskaraMetrics.motionUpMs,
+        ) *
+        TaskaraMetrics.motionFanDegrees *
+        math.pi /
+        180;
+
     void card(Rect rect, double angle, double opacity) {
       canvas
         ..save()
@@ -120,8 +168,8 @@ class _CaughtUpArtPainter extends CustomPainter {
         ..restore();
     }
 
-    card(_leftCard, -_fanAngle, _leftCardOpacity);
-    card(_rightCard, _fanAngle, _rightCardOpacity);
+    card(_leftCard, -fan, _leftCardOpacity);
+    card(_rightCard, fan, _rightCardOpacity);
   }
 
   void _paintFrontCard(Canvas canvas) {
@@ -143,9 +191,9 @@ class _CaughtUpArtPainter extends CustomPainter {
       ..drawRRect(shape, Paint()..color = TaskaraAccents.heroText);
   }
 
-  /// A green disc with a white tick for each task.
-  void _paintTicks(Canvas canvas) {
-    final disc = Paint()..color = TaskaraAccents.green;
+  /// A green disc with a white tick for each task: the disc pops, then the
+  /// tick draws, 180 ms after the task before it.
+  void _paintTicks(Canvas canvas, double ms) {
     final tick = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = _tickStroke
@@ -153,14 +201,44 @@ class _CaughtUpArtPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..color = TaskaraAccents.heroText;
 
-    for (final y in _taskYs) {
+    for (final (index, y) in _taskYs.indexed) {
       final centre = Offset(_discX, y);
-      canvas
-        ..drawCircle(centre, _discRadius, disc)
-        ..drawPath(
+      final stagger = TaskaraMetrics.motionCheckStep * index;
+
+      final pop = TaskaraMotion.pop(
+        ms,
+        TaskaraMetrics.motionCheckDelay + stagger,
+        TaskaraMetrics.motionPopMs,
+        TaskaraMetrics.motionPopOvershoot,
+      );
+      if (pop.opacity > 0) {
+        canvas
+          ..save()
+          ..translate(centre.dx, centre.dy)
+          ..scale(pop.scale)
+          ..translate(-centre.dx, -centre.dy)
+          ..drawCircle(
+            centre,
+            _discRadius,
+            Paint()
+              ..color = TaskaraAccents.green.withValues(alpha: pop.opacity),
+          )
+          ..restore();
+      }
+
+      final draw = TaskaraMotion.step(
+        ms,
+        _tickDelay + stagger,
+        TaskaraMetrics.motionDrawMs,
+      );
+      if (draw <= 0) continue;
+      canvas.drawPath(
+        _trimmed(
           Path()..addPolygon([for (final p in _tick) centre + p], false),
-          tick,
-        );
+          draw,
+        ),
+        tick,
+      );
     }
   }
 
@@ -178,6 +256,17 @@ class _CaughtUpArtPainter extends CustomPainter {
     }
   }
 
+  /// The first [fraction] of [path]'s length.
+  static Path _trimmed(Path path, double fraction) {
+    if (fraction >= 1) return path;
+    final out = Path();
+    for (final PathMetric metric in path.computeMetrics()) {
+      out.addPath(metric.extractPath(0, metric.length * fraction), Offset.zero);
+    }
+    return out;
+  }
+
   @override
-  bool shouldRepaint(_CaughtUpArtPainter old) => old.tint != tint;
+  bool shouldRepaint(_CaughtUpArtPainter old) =>
+      old.tint != tint || old.clock.totalMs != clock.totalMs;
 }

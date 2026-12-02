@@ -1,33 +1,88 @@
 import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
 
-import 'package:flutter/material.dart' show Theme;
+import 'package:flutter/material.dart' show Curves, Theme;
 import 'package:flutter/widgets.dart';
 
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
 /// The empty-state art: a blank task card fanned over two others, an amber
 /// plus badge and a few small dots.
 ///
 /// Drawn from the mockup's SVG (view box `0 0 300 150`, shown 260 x 130), so
 /// every unit is scaled by 260 / 300. The parts are painted by separate
-/// steps (ground, dots, back cards, front card, tasks, badge), so each can be
-/// animated later. Decoration only: screen readers skip it.
-class EmptyArt extends StatelessWidget {
+/// steps (ground, dots, back cards, front card, tasks, badge). Decoration
+/// only: screen readers skip it.
+///
+/// The back cards fan out and the badge pops once. Then only the small dots
+/// (drifting, growing and fading, each at its own pace) and the badge (a slow
+/// pulse) keep moving, until the empty state goes away. With animations
+/// removed it rests, with no loops.
+class EmptyArt extends StatefulWidget {
   const EmptyArt({super.key});
+
+  @override
+  State<EmptyArt> createState() => _EmptyArtState();
+}
+
+class _EmptyArtState extends State<EmptyArt> with TickerProviderStateMixin {
+  late final ArtPlayer _player =
+      ArtPlayer(vsync: this, id: 'scene.empty.art');
+
+  /// Runs for a day, long enough that nobody sees it end. The loops read time
+  /// off it.
+  static const Duration _loopLength = Duration(hours: 24);
+  late final AnimationController _loop =
+      AnimationController(vsync: this, duration: _loopLength);
+
+  static const int _totalMs =
+      TaskaraMetrics.motionEmptyBadgeDelay + TaskaraMetrics.motionPopMs;
+
+  bool _looping = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _player.update(context, values: const [true], totalMs: _totalMs);
+
+    _looping = !MediaQuery.disableAnimationsOf(context);
+    if (_looping) {
+      if (!_loop.isAnimating) _loop.forward();
+    } else {
+      _loop.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    _player.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return ExcludeSemantics(
-      child: CustomPaint(
-        size: const Size(
-          TaskaraMetrics.emptyArtWidth,
-          TaskaraMetrics.emptyArtHeight,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(
+            TaskaraMetrics.emptyArtWidth,
+            TaskaraMetrics.emptyArtHeight,
+          ),
+          painter: _EmptyArtPainter(
+            badgeRing: tokens.emptyBadgeRing,
+            clock: _player.clock,
+            loop: _looping ? _loop : null,
+            loopMs: _loopLength.inMilliseconds,
+            // The pulse follows the pop, unless the pop is not played.
+            pulseFromMs: _player.playedEntrance ? _totalMs : 0,
+          ),
         ),
-        painter: _EmptyArtPainter(badgeRing: tokens.emptyBadgeRing),
       ),
     );
   }
@@ -38,7 +93,6 @@ const Size _viewBox = Size(300, 150);
 
 /// Both back cards turn about this point.
 const Offset _fanPivot = Offset(150, 150);
-const double _fanAngle = 16 * math.pi / 180;
 
 const Rect _groundShadow = Rect.fromLTWH(150 - 92, 142 - 7, 184, 14);
 const double _groundOpacity = 0.22;
@@ -73,10 +127,37 @@ const double _badgeRadius = 17;
 const double _plusHalf = 8;
 const double _plusStroke = 3;
 
+/// The four small dots: centre, radius, colour and the opacity they rest at
+/// when nothing moves.
+const List<(Offset, double, Color, double)> _dots = [
+  (Offset(52, 40), 3, TaskaraAccents.heroText, 0.5),
+  (Offset(252, 96), 4, TaskaraAccents.heroText, 0.35),
+  (Offset(238, 26), 2.5, TaskaraAccents.amber, 1),
+  (Offset(64, 106), 2.5, TaskaraAccents.mint, 1),
+];
+
 class _EmptyArtPainter extends CustomPainter {
-  _EmptyArtPainter({required this.badgeRing});
+  _EmptyArtPainter({
+    required this.badgeRing,
+    required this.clock,
+    required this.loop,
+    required this.loopMs,
+    required this.pulseFromMs,
+  }) : super(
+          repaint: Listenable.merge([clock.progress, if (loop != null) loop]),
+        );
 
   final Color badgeRing;
+  final ArtClock clock;
+
+  /// The loop clock, or null when animations are removed.
+  final Animation<double>? loop;
+
+  /// What a full run of [loop] is worth, in milliseconds.
+  final int loopMs;
+
+  /// When the badge starts to pulse, on the entrance clock.
+  final int pulseFromMs;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -93,12 +174,14 @@ class _EmptyArtPainter extends CustomPainter {
       )
       ..scale(scale);
 
+    final ms = clock.ms;
+    final looped = loop == null ? null : loop!.value * loopMs;
     _paintGround(canvas);
-    _paintDots(canvas);
-    _paintBackCards(canvas);
+    _paintDots(canvas, looped);
+    _paintBackCards(canvas, ms);
     _paintFrontCard(canvas);
     _paintTasks(canvas);
-    _paintBadge(canvas);
+    _paintBadge(canvas, ms, looped);
 
     canvas.restore();
   }
@@ -111,18 +194,59 @@ class _EmptyArtPainter extends CustomPainter {
     );
   }
 
-  void _paintDots(Canvas canvas) {
-    void dot(double x, double y, double radius, Color color) {
-      canvas.drawCircle(Offset(x, y), radius, Paint()..color = color);
+  /// Each dot drifts up eight units, grows from 0.7 to 1.15 and fades from 0.25
+  /// to full, then back, on its own period and part-way through it.
+  void _paintDots(Canvas canvas, double? looped) {
+    for (final (index, (centre, radius, color, rest)) in _dots.indexed) {
+      if (looped == null) {
+        canvas.drawCircle(
+          centre,
+          radius,
+          Paint()..color = color.withValues(alpha: color.a * rest),
+        );
+        continue;
+      }
+      final period = TaskaraMetrics.motionDotMs[index];
+      final cycle = (looped + TaskaraMetrics.motionDotOffsetMs[index]) /
+          period %
+          2;
+      final e = Curves.easeInOut.transform(cycle <= 1 ? cycle : 2 - cycle);
+      canvas.drawCircle(
+        centre +
+            Offset(
+              0,
+              _lerp(
+                TaskaraMetrics.motionDotDriftFrom,
+                TaskaraMetrics.motionDotDriftTo,
+                e,
+              ),
+            ),
+        radius *
+            _lerp(
+              TaskaraMetrics.motionDotScaleFrom,
+              TaskaraMetrics.motionDotScaleTo,
+              e,
+            ),
+        Paint()
+          ..color = color.withValues(
+            alpha: _lerp(TaskaraMetrics.motionDotOpacityFrom, 1, e),
+          ),
+      );
     }
-
-    dot(52, 40, 3, TaskaraAccents.heroText.withValues(alpha: 0.5));
-    dot(252, 96, 4, TaskaraAccents.heroText.withValues(alpha: 0.35));
-    dot(238, 26, 2.5, TaskaraAccents.amber);
-    dot(64, 106, 2.5, TaskaraAccents.mint);
   }
 
-  void _paintBackCards(Canvas canvas) {
+  /// The back cards fan out from behind the front card to plus and minus 16
+  /// degrees.
+  void _paintBackCards(Canvas canvas, double ms) {
+    final fan = TaskaraMotion.step(
+          ms,
+          TaskaraMetrics.motionFanDelay,
+          TaskaraMetrics.motionUpMs,
+        ) *
+        TaskaraMetrics.motionFanDegrees *
+        math.pi /
+        180;
+
     void card(Rect rect, double angle, double opacity) {
       canvas
         ..save()
@@ -136,8 +260,8 @@ class _EmptyArtPainter extends CustomPainter {
         ..restore();
     }
 
-    card(_leftCard, -_fanAngle, _leftCardOpacity);
-    card(_rightCard, _fanAngle, _rightCardOpacity);
+    card(_leftCard, -fan, _leftCardOpacity);
+    card(_rightCard, fan, _rightCardOpacity);
   }
 
   void _paintFrontCard(Canvas canvas) {
@@ -199,7 +323,43 @@ class _EmptyArtPainter extends CustomPainter {
     }
   }
 
-  void _paintBadge(Canvas canvas) {
+  /// The badge pops in, then pulses to 1.08 and back, over and over.
+  void _paintBadge(Canvas canvas, double ms, double? looped) {
+    final pop = TaskaraMotion.pop(
+      ms,
+      TaskaraMetrics.motionEmptyBadgeDelay,
+      TaskaraMetrics.motionPopMs,
+      TaskaraMetrics.motionPopOvershoot,
+    );
+    if (pop.opacity <= 0) return;
+
+    var pulse = 1.0;
+    if (looped != null) {
+      final since = looped - pulseFromMs;
+      if (since > 0) {
+        final cycle = since / TaskaraMetrics.motionPulseMs % 1;
+        final e = Curves.easeInOut.transform(
+          cycle <= 0.5 ? cycle * 2 : (1 - cycle) * 2,
+        );
+        pulse = 1 + (TaskaraMetrics.motionPulseScale - 1) * e;
+      }
+    }
+
+    final bounds = Rect.fromCircle(
+      center: _badgeCentre,
+      radius: 1.2 * _badgeRingRadius,
+    );
+    canvas
+      ..save()
+      ..translate(_badgeCentre.dx, _badgeCentre.dy)
+      ..scale(pop.scale * pulse)
+      ..translate(-_badgeCentre.dx, -_badgeCentre.dy);
+    if (pop.opacity < 1) {
+      canvas.saveLayer(
+        bounds,
+        Paint()..color = Color.fromRGBO(0, 0, 0, pop.opacity),
+      );
+    }
     canvas
       ..drawCircle(_badgeCentre, _badgeRingRadius, Paint()..color = badgeRing)
       ..drawCircle(
@@ -219,8 +379,16 @@ class _EmptyArtPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..color = TaskaraAccents.emptyPlus,
       );
+    if (pop.opacity < 1) canvas.restore();
+    canvas.restore();
   }
 
+  static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
   @override
-  bool shouldRepaint(_EmptyArtPainter old) => old.badgeRing != badgeRing;
+  bool shouldRepaint(_EmptyArtPainter old) =>
+      old.badgeRing != badgeRing ||
+      old.clock.totalMs != clock.totalMs ||
+      (old.loop == null) != (loop == null) ||
+      old.pulseFromMs != pulseFromMs;
 }

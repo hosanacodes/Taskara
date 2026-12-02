@@ -6,6 +6,7 @@ import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
 import 'frosted_card.dart';
 import 'taskara_icon_buttons.dart';
+import 'task_row.dart' show RowSeparatorScope;
 
 /// Frosted card with a title, an arrow button and rows separated by hairlines.
 class SectionCard extends StatelessWidget {
@@ -51,17 +52,9 @@ class SectionCard extends StatelessWidget {
               ],
             ),
           ),
-          for (final (index, row) in rows.indexed) ...[
-            if (index > 0)
-              Container(
-                height: TaskaraMetrics.sectionDividerHeight,
-                margin: const EdgeInsets.only(
-                  left: TaskaraMetrics.sectionDividerInset,
-                ),
-                color: tokens.btnline,
-              ),
-            row,
-          ],
+          // A row draws the hairline above it, so it can fold away with it.
+          for (final (index, row) in rows.indexed)
+            RowSeparatorScope(separated: index > 0, child: row),
         ],
       ),
     );

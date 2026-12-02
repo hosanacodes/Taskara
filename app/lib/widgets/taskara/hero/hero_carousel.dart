@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 import 'package:taskara/widgets/taskara/taskara_shadow.dart';
 
 /// One page of the hero carousel.
@@ -224,7 +225,11 @@ class _HeroCarouselState extends State<HeroCarousel>
             ignoring: offset.abs() >= 0.5,
             child: ExcludeSemantics(
               excluding: offset.abs() >= 0.5,
-              child: _HeroItemView(item: item),
+              // Artworks play when they first become the centre item.
+              child: HeroItemScope(
+                isCentre: offset.abs() < 0.5,
+                child: _HeroItemView(item: item),
+              ),
             ),
           ),
         ),

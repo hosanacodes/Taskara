@@ -26,6 +26,8 @@ import 'package:taskara/widgets/taskara/hero/overdue_art.dart';
 import 'package:taskara/widgets/taskara/hero/recurring_art.dart';
 import 'package:taskara/widgets/taskara/hero/today_art.dart';
 import 'package:taskara/widgets/taskara/hero/upcoming_art.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
 import 'package:taskara/widgets/taskara/states/caught_up_card.dart';
 import 'package:taskara/widgets/taskara/states/empty_hero.dart';
@@ -77,6 +79,14 @@ class DashboardScreen extends ConsumerWidget {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final data = ref.watch(dashboardDataProvider);
 
+    // What has been animated already, so coming back from another tab or
+    // scrolling a card out and in plays nothing again.
+    final memory = ref.watch(
+      dashboardMotionProvider(ref.watch(currentUserIdProvider) ?? 'guest'),
+    );
+    final loaded = data.value;
+    if (loaded != null) memory.retain(_liveMotionIds(loaded));
+
     // The shell reports the nav bar as bottom padding. The add button reaches
     // further up, and the last row has to scroll clear of it.
     final bottomSpace = MediaQuery.paddingOf(context).bottom +
@@ -97,26 +107,29 @@ class DashboardScreen extends ConsumerWidget {
               color: tokens.indt,
               edgeOffset: MediaQuery.paddingOf(context).top,
               onRefresh: () => ref.read(syncStatusProvider.notifier).sync(),
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.only(
-                  top: headerTopSpace(context),
-                  bottom: bottomSpace,
-                ),
-                children: [
-                  const _Header(),
-                  if (data.value?.hasAnyTask == false)
-                    EmptyHero(onAdd: () => context.push(AppRoutes.taskNew))
-                  else
-                    _Hero(data: data.value),
-                  ...data.when(
-                    loading: () => const <Widget>[],
-                    error: (_, __) => const [
-                      Padding(padding: _cardMargin, child: TasksErrorCard()),
-                    ],
-                    data: (data) => _taskCards(context, data),
+              child: DashboardMotionScope(
+                memory: memory,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.only(
+                    top: headerTopSpace(context),
+                    bottom: bottomSpace,
                   ),
-                ],
+                  children: [
+                    const _Header(),
+                    if (data.value?.hasAnyTask == false)
+                      EmptyHero(onAdd: () => context.push(AppRoutes.taskNew))
+                    else
+                      _Hero(data: data.value),
+                    ...data.when(
+                      loading: () => const <Widget>[],
+                      error: (_, __) => const [
+                        Padding(padding: _cardMargin, child: TasksErrorCard()),
+                      ],
+                      data: (data) => _taskCards(context, data),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -129,17 +142,20 @@ class DashboardScreen extends ConsumerWidget {
   /// empty and caught-up states.
   List<Widget> _taskCards(BuildContext context, DashboardData data) {
     if (!data.hasAnyTask) {
-      return const [
-        Padding(padding: _cardMargin, child: EmptyFeaturesCard()),
+      return [
+        _card(0, 'card.features', const EmptyFeaturesCard()),
       ];
     }
     if (data.caughtUp) return _caughtUpCards(context, data);
 
+    // The first card shown is the first of the two entrance slots.
+    var slot = 0;
     return [
       if (data.overdue.isNotEmpty)
-        Padding(
-          padding: _cardMargin,
-          child: SectionCard(
+        _card(
+          slot++,
+          'card.overdue',
+          SectionCard(
             title: 'Overdue',
             onArrowTap: () => context.push(AppRoutes.overdueList),
             rows: [
@@ -154,9 +170,10 @@ class DashboardScreen extends ConsumerWidget {
           ),
         ),
       if (data.today.isNotEmpty)
-        Padding(
-          padding: _cardMargin,
-          child: SectionCard(
+        _card(
+          slot++,
+          'card.today',
+          SectionCard(
             title: 'Today',
             onArrowTap: () => context.go(AppRoutes.calendarDay),
             rows: [
@@ -168,21 +185,56 @@ class DashboardScreen extends ConsumerWidget {
     ];
   }
 
+  /// A card that fades in and slides up once, in entrance [slot] 0 or 1. The
+  /// key is the card's own, so it keeps its place when another card comes or
+  /// goes.
+  Widget _card(int slot, String id, Widget card) {
+    return MotionUp(
+      key: ValueKey(id),
+      id: id,
+      delayMs: TaskaraMetrics.motionCardDelays[slot],
+      child: Padding(padding: _cardMargin, child: card),
+    );
+  }
+
+  /// The tasks the Up next card lists: the next three that are coming.
+  static List<Task> _upNext(DashboardData data) => [
+        for (final day in data.upcoming) ...day.tasks,
+      ].take(_rowsPerCard).toList();
+
+  /// Keys of the cards and scenes [data] shows, in the motion memory.
+  static Set<String> _liveMotionIds(DashboardData data) {
+    if (!data.hasAnyTask) {
+      return {'scene.empty.art', 'scene.empty.button', 'card.features'};
+    }
+    if (data.caughtUp) {
+      return {
+        'scene.caughtUp.art',
+        'card.caughtUp',
+        if (_upNext(data).isNotEmpty) 'card.upNext',
+      };
+    }
+    return {
+      if (data.overdue.isNotEmpty) 'card.overdue',
+      if (data.today.isNotEmpty) 'card.today',
+    };
+  }
+
   /// The caught-up card, and an Up next card when something is coming.
   List<Widget> _caughtUpCards(BuildContext context, DashboardData data) {
-    final upNext = [
-      for (final day in data.upcoming) ...day.tasks,
-    ].take(_rowsPerCard).toList();
+    final upNext = _upNext(data);
 
     return [
-      Padding(
-        padding: _cardMargin,
-        child: CaughtUpCard(line: _caughtUpLine(data.doneCount)),
+      _card(
+        0,
+        'card.caughtUp',
+        CaughtUpCard(line: _caughtUpLine(data.doneCount)),
       ),
       if (upNext.isNotEmpty)
-        Padding(
-          padding: _cardMargin,
-          child: SectionCard(
+        _card(
+          1,
+          'card.upNext',
+          SectionCard(
             title: 'Up next',
             onArrowTap: () => context.go(AppRoutes.calendarWeek),
             rows: [
@@ -368,10 +420,16 @@ class _Hero extends ConsumerWidget {
               _ => '$left tasks left',
             },
           ),
-          art: TodayArt(pending: pending, ongoing: ongoing, done: done),
-          trailing: left == 0 && done > 0
-              ? const TodayDoneMark()
-              : TodayRing(done: done, total: total),
+          // Nothing plays before the tasks have loaded: the first picture has
+          // to be the real one.
+          art: data == null
+              ? null
+              : TodayArt(pending: pending, ongoing: ongoing, done: done),
+          trailing: data == null
+              ? const SizedBox.square(dimension: TaskaraMetrics.heroRingSize)
+              : left == 0 && done > 0
+                  ? const TodayDoneMark()
+                  : TodayRing(done: done, total: total),
         ),
         HeroCarouselItem(
           title: 'Overdue',
@@ -458,20 +516,21 @@ class _Hero extends ConsumerWidget {
 
 String _time(DateTime time) => DateFormat('HH:mm').format(time.toLocal());
 
-/// The due line of a task that is not overdue, in the mockup's wording.
+/// The due line of a task that is not overdue. A timed and an all-day task
+/// read alike: the day, then the time or "all day". Only today's all-day task
+/// says no more than "All day".
 String _dueLine(Task task, DateTime now) {
   final due = task.dueAt?.toLocal();
   if (due == null) return 'No due date';
+  if (task.isAllDay && DateUtils.isSameDay(due, now)) return 'All day';
+
   final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  if (task.isAllDay) {
-    // Only today's says no more than "All day"; a later one names its day.
-    if (DateUtils.isSameDay(due, now)) return 'All day';
-    if (DateUtils.isSameDay(due, tomorrow)) return 'Tomorrow, all day';
-    return '${DateFormat('EEE d MMM').format(due)}, all day';
-  }
-  if (DateUtils.isSameDay(due, now)) return 'Today, ${_time(due)}';
-  if (DateUtils.isSameDay(due, tomorrow)) return 'Tomorrow, ${_time(due)}';
-  return DateFormat('EEE, d MMM').format(due);
+  final day = DateUtils.isSameDay(due, now)
+      ? 'Today'
+      : DateUtils.isSameDay(due, tomorrow)
+          ? 'Tomorrow'
+          : DateFormat('EEE, d MMM').format(due);
+  return '$day, ${task.isAllDay ? 'all day' : _time(due)}';
 }
 
 /// A row of the Overdue card and of the overdue list.
@@ -601,7 +660,12 @@ class _TodayTaskRow extends ConsumerWidget {
 }
 
 /// A task row: tap it to open the task, tap the circle to mark it done.
-class _TaskEntry extends ConsumerWidget {
+///
+/// Completing plays first: the circle fills and its tick draws, then the row
+/// fades and its height folds to nothing, and only then is the task marked
+/// done. If that fails the row comes back. Taps during the animation do
+/// nothing, and with animations removed the task is marked done at once.
+class _TaskEntry extends ConsumerStatefulWidget {
   const _TaskEntry({
     required this.task,
     required this.tile,
@@ -615,30 +679,96 @@ class _TaskEntry extends ConsumerWidget {
   final Color circleColor;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TaskEntry> createState() => _TaskEntryState();
+}
+
+class _TaskEntryState extends ConsumerState<_TaskEntry>
+    with TickerProviderStateMixin {
+  late final AnimationController _fill = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: TaskaraMetrics.motionCompleteFillMs),
+  );
+  late final AnimationController _fold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: TaskaraMetrics.motionCompleteFoldMs),
+  );
+  late final Animation<double> _foldCurve =
+      CurvedAnimation(parent: _fold, curve: Curves.easeInOut);
+
+  /// Set from the first tap until the row is back after a failure.
+  bool _completing = false;
+
+  @override
+  void dispose() {
+    _fill.dispose();
+    _fold.dispose();
+    super.dispose();
+  }
+
+  Future<void> _complete() async {
+    if (_completing) return;
+    _completing = true;
+
+    // Taken now: the row may be gone by the time the task is saved.
+    final notifier = ref.read(taskNotifierProvider.notifier);
+    final id = widget.task.id;
+
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      try {
+        await _fill.forward().orCancel;
+        await _fold.forward().orCancel;
+      } on TickerCanceled {
+        // The row left the screen part-way. The task is still done.
+      }
+    }
+
+    try {
+      await notifier.updateStatus(id, 'done');
+    } catch (_) {
+      if (!mounted) return;
+      await Future.wait([_fold.reverse(), _fill.reverse()]);
+      _completing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final task = widget.task;
     final categories =
         ref.watch(categoriesProvider).value ?? const <Category>[];
     final category =
         categories.where((c) => c.id == task.categoryId).firstOrNull;
+    final animate = !MediaQuery.disableAnimationsOf(context);
 
-    // Its own Material, so the splash is drawn over the card.
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: () => TaskDetailScreen.show(context, task.id),
-        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
-        child: TaskaraTaskRow(
-          tile: tile,
-          title: task.title,
-          firstMeta: category?.name ?? 'No category',
-          secondMeta: due,
-          trailing: CompleteCircle(
-            color: circleColor,
-            onTap: () => ref
-                .read(taskNotifierProvider.notifier)
-                .updateStatus(task.id, 'done'),
+    return FoldAway(
+      progress: _foldCurve,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (RowSeparatorScope.of(context)) const RowSeparator(),
+          // Its own Material, so the splash is drawn over the card.
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () {
+                if (!_completing) TaskDetailScreen.show(context, task.id);
+              },
+              borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+              child: TaskaraTaskRow(
+                tile: widget.tile,
+                title: task.title,
+                firstMeta: category?.name ?? 'No category',
+                secondMeta: widget.due,
+                trailing: CompleteCircle(
+                  color: widget.circleColor,
+                  fill: animate ? _fill : null,
+                  onTap: _complete,
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/hero/hero_carousel.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
 import 'package:taskara/widgets/taskara/states/empty_art.dart';
 import 'package:taskara/widgets/taskara/task_tiles.dart';
 import 'package:taskara/widgets/taskara/taskara_shadow.dart';
@@ -81,7 +82,12 @@ class EmptyHero extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: TaskaraMetrics.emptyLineButtonGap),
-              _AddButton(onTap: onAdd),
+              // Slides up and fades in after the art has started.
+              MotionUp(
+                id: 'scene.empty.button',
+                delayMs: TaskaraMetrics.motionButtonDelay,
+                child: _AddButton(onTap: onAdd),
+              ),
             ],
           ),
         ),

@@ -13,6 +13,7 @@ import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/taskara_background.dart';
 import 'package:taskara/widgets/taskara/taskara_icon_buttons.dart';
+import 'package:taskara/widgets/taskara/task_row.dart' show RowSeparatorScope;
 
 // The back arrow from the email sign-in mockup (24 x 24 view box).
 const String _backShapes = '<path d="M19 12H5M11 6l-6 6 6 6"/>';
@@ -186,7 +187,6 @@ class _RowsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     const padding = TaskaraMetrics.sectionCardPadding;
 
     return FrostedCard(
@@ -196,17 +196,9 @@ class _RowsCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (index, row) in rows.indexed) ...[
-            if (index > 0)
-              Container(
-                height: TaskaraMetrics.sectionDividerHeight,
-                margin: const EdgeInsets.only(
-                  left: TaskaraMetrics.sectionDividerInset,
-                ),
-                color: tokens.btnline,
-              ),
-            row,
-          ],
+          // A row draws the hairline above it, so it can fold away with it.
+          for (final (index, row) in rows.indexed)
+            RowSeparatorScope(separated: index > 0, child: row),
         ],
       ),
     );

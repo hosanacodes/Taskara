@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
 /// One day tile of the Upcoming art.
 class UpcomingArtDay {
@@ -34,25 +36,69 @@ class UpcomingArtDay {
 /// Drawn from the mockup's SVG (view box `0 -3 212 90`), scaled into its box
 /// the way SVG does by default: evenly, to fit, centred. The text is part of
 /// the art and ignores the system text size.
-class UpcomingArt extends StatelessWidget {
+///
+/// Plays when it first becomes the centre item and again when a day changes
+/// while it is: the tiles drop in from 10 px above and fade in, one after the
+/// other.
+class UpcomingArt extends StatefulWidget {
   const UpcomingArt({super.key, required this.days});
 
   /// Tomorrow first. Only the first three are drawn.
   final List<UpcomingArtDay> days;
 
   @override
+  State<UpcomingArt> createState() => _UpcomingArtState();
+}
+
+class _UpcomingArtState extends State<UpcomingArt>
+    with SingleTickerProviderStateMixin {
+  late final ArtPlayer _player = ArtPlayer(vsync: this, id: 'hero.upcoming');
+
+  List<UpcomingArtDay> get _shown =>
+      widget.days.take(_tileLefts.length).toList();
+
+  List<Object?> get _values => [
+        for (final d in _shown) (d.weekday, d.dayNumber, d.urgent, d.other),
+      ];
+
+  int get _totalMs => _shown.isEmpty
+      ? 1
+      : TaskaraMetrics.motionTileStep * (_shown.length - 1) +
+          TaskaraMetrics.motionPopMs;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _player.update(context, values: _values, totalMs: _totalMs);
+  }
+
+  @override
+  void didUpdateWidget(UpcomingArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _player.update(context, values: _values, totalMs: _totalMs);
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final shown = days.take(_tileLefts.length).toList();
+    final shown = _shown;
     return Semantics(
       label: shown
           .map((d) => '${d.weekday} ${d.dayNumber}: ${d.urgent + d.other}')
           .join(', '),
-      child: CustomPaint(
-        size: const Size(
-          TaskaraMetrics.heroArtWidth,
-          TaskaraMetrics.heroArtHeight,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(
+            TaskaraMetrics.heroArtWidth,
+            TaskaraMetrics.heroArtHeight,
+          ),
+          painter: _UpcomingArtPainter(shown, _player.clock),
         ),
-        painter: _UpcomingArtPainter(shown),
       ),
     );
   }
@@ -84,9 +130,10 @@ const double _dotSpacing = 8;
 const int _maxDots = 5;
 
 class _UpcomingArtPainter extends CustomPainter {
-  _UpcomingArtPainter(this.days);
+  _UpcomingArtPainter(this.days, this.clock) : super(repaint: clock.progress);
 
   final List<UpcomingArtDay> days;
+  final ArtClock clock;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -110,9 +157,27 @@ class _UpcomingArtPainter extends CustomPainter {
         _tileWidth,
         _tileHeight,
       );
+      // Each tile drops in from above and fades in, as one piece.
+      final drop = TaskaraMotion.step(
+        clock.ms,
+        TaskaraMetrics.motionTileStep * index,
+        TaskaraMetrics.motionPopMs,
+      );
+      if (drop <= 0) continue;
+      canvas.save();
+      if (drop < 1) {
+        canvas
+          ..translate(0, -TaskaraMetrics.motionTileDrop * (1 - drop))
+          ..saveLayer(
+            tile.inflate(_tileStroke).inflate(2),
+            Paint()..color = Color.fromRGBO(0, 0, 0, drop),
+          );
+      }
       _paintTile(canvas, tile, highlighted: index == 0);
       _paintLabels(canvas, tile, day);
       _paintDots(canvas, tile, day);
+      if (drop < 1) canvas.restore();
+      canvas.restore();
     }
 
     canvas.restore();
@@ -207,6 +272,7 @@ class _UpcomingArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_UpcomingArtPainter old) {
+    if (old.clock.totalMs != clock.totalMs) return true;
     if (old.days.length != days.length) return true;
     for (var i = 0; i < days.length; i++) {
       final a = old.days[i];

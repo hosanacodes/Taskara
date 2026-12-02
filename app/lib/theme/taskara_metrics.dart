@@ -249,6 +249,68 @@ abstract class TaskaraMetrics {
   /// Between the title and the line under it.
   static const double caughtUpTitleLineGap = 3;
 
+  // ── Motion ────────────────────────────────────────────────────────────────
+  // The dashboard's timing table (ui-spec section 7), in milliseconds. Entrances
+  // use cubic-bezier(0.2, 0.8, 0.2, 1). The tap-to-complete times are not in the
+  // table; they are the agreed "about" values.
+
+  /// Draw, rise and grow: gauge segments, ticks, loop line, columns, bars.
+  static const int motionDrawMs = 770;
+  static const int motionPopMs = 630; // pop and drop
+  static const int motionFadeMs = 560;
+  static const int motionUpMs = 700; // cards, button and card fan
+  static const int motionRollMs = 910;
+  static const int motionSweepMs = 840; // ring, wedge and clock hands
+  static const int motionPulseMs = 2400;
+
+  static const List<int> motionGaugeDelays = [0, 220, 440];
+  static const int motionRollDelay = 140;
+  static const int motionRingDelay = 210;
+  static const List<int> motionBarDelays = [250, 430];
+  static const List<int> motionBarLabelDelays = [750, 930];
+  static const int motionColumnStep = 120;
+  static const int motionBadgeDelay = 600;
+  static const List<int> motionRayDelays = [750, 800, 850];
+  static const int motionBadgeDotDelay = 800;
+  static const int motionBadgeStemDelay = 900;
+  static const int motionDayPopStep = 70;
+  static const int motionTickDelay = 450;
+  static const int motionTickStep = 150;
+  static const int motionLoopDelay = 700;
+  static const int motionArrowheadDelay = 1350;
+  static const int motionTileStep = 140;
+  static const List<int> motionCardDelays = [290, 430];
+  static const int motionFanDelay = 140;
+  static const int motionButtonDelay = 450;
+  static const int motionEmptyBadgeDelay = 550;
+  static const int motionMintTickDelay = 750;
+  static const int motionCheckDelay = 500;
+  static const int motionCheckStep = 180;
+
+  /// A card tick starts this long after its circle.
+  static const int motionCheckTickLag = 150;
+
+  static const double motionCardRise = 18;
+  static const double motionTileDrop = 10;
+  static const double motionPopOvershoot = 1.12;
+  static const double motionPulseScale = 1.08;
+  static const double motionFanDegrees = 16;
+  static const double motionHandsStartDegrees = -150;
+
+  /// The empty-state dots: one loop each, alternating, started part-way in.
+  static const List<int> motionDotMs = [3100, 3800, 4500, 5200];
+  static const List<int> motionDotOffsetMs = [900, 1800, 2700, 3600];
+  static const double motionDotDriftFrom = 3;
+  static const double motionDotDriftTo = -5;
+  static const double motionDotScaleFrom = 0.7;
+  static const double motionDotScaleTo = 1.15;
+  static const double motionDotOpacityFrom = 0.25;
+
+  /// Tap to complete: the circle fills and the tick draws, then the row fades
+  /// and folds away.
+  static const int motionCompleteFillMs = 250;
+  static const int motionCompleteFoldMs = 300;
+
   // ── Bottom nav ────────────────────────────────────────────────────────────
 
   /// Between the bar's border and the space shared out round the items.

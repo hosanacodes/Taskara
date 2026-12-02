@@ -7,6 +7,8 @@ import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/motion/art_player.dart';
+import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
 /// The Recurring hero art: a day of the week, Monday to Sunday, each with a
 /// mark. Done: a filled white circle with a tick. Due: an amber ring. None: a
@@ -16,8 +18,12 @@ import 'package:taskara/theme/taskara_tokens.dart';
 /// Drawn from the mockup's SVG (view box `0 -3 212 90`), scaled into its box
 /// the way SVG does by default: evenly, to fit, centred. The text is part of
 /// the art and ignores the system text size. Labels, day marks, the loop and
-/// its arrowhead are painted by separate steps, so each can be animated later.
-class RecurringArt extends StatelessWidget {
+/// its arrowhead are painted by separate steps.
+///
+/// Plays when it first becomes the centre item and again when a day changes
+/// while it is: the circles pop one after another, the ticks draw, the loop
+/// draws from the later day and its arrowhead fades in last.
+class RecurringArt extends StatefulWidget {
   const RecurringArt({
     super.key,
     required this.days,
@@ -56,26 +62,85 @@ class RecurringArt extends StatelessWidget {
   ];
 
   @override
+  State<RecurringArt> createState() => _RecurringArtState();
+}
+
+class _RecurringArtState extends State<RecurringArt>
+    with SingleTickerProviderStateMixin {
+  late final ArtPlayer _player = ArtPlayer(vsync: this, id: 'hero.recurring');
+
+  List<RecurringDayState> get _shown =>
+      widget.days.take(_letters.length).toList();
+
+  (int, int)? get _loop => RecurringArt.loopDays(_shown, widget.todayIndex);
+
+  List<Object?> get _values => [widget.todayIndex, ..._shown];
+
+  int get _totalMs {
+    var end = TaskaraMetrics.motionDayPopStep * (_shown.length - 1) +
+        TaskaraMetrics.motionPopMs;
+    final ticks = _shown.where((s) => s == RecurringDayState.done).length;
+    if (ticks > 0) {
+      end = math.max(
+        end,
+        TaskaraMetrics.motionTickDelay +
+            TaskaraMetrics.motionTickStep * (ticks - 1) +
+            TaskaraMetrics.motionDrawMs,
+      );
+    }
+    if (_loop != null) {
+      end = math.max(
+        end,
+        math.max(
+          TaskaraMetrics.motionLoopDelay + TaskaraMetrics.motionDrawMs,
+          TaskaraMetrics.motionArrowheadDelay + TaskaraMetrics.motionFadeMs,
+        ),
+      );
+    }
+    return end;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _player.update(context, values: _values, totalMs: _totalMs);
+  }
+
+  @override
+  void didUpdateWidget(RecurringArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _player.update(context, values: _values, totalMs: _totalMs);
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final shown = days.take(_letters.length).toList();
     return Semantics(
       label: [
-        for (final (i, state) in shown.indexed)
-          '${_names[i]}: ${switch (state) {
+        for (final (i, state) in _shown.indexed)
+          '${RecurringArt._names[i]}: ${switch (state) {
             RecurringDayState.done => 'done',
             RecurringDayState.due => 'due',
             RecurringDayState.none => 'nothing',
           }}',
       ].join(', '),
-      child: CustomPaint(
-        size: const Size(
-          TaskaraMetrics.heroArtWidth,
-          TaskaraMetrics.heroArtHeight,
-        ),
-        painter: _RecurringArtPainter(
-          days: shown,
-          loop: loopDays(shown, todayIndex),
-          tickColor: tickColor,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(
+            TaskaraMetrics.heroArtWidth,
+            TaskaraMetrics.heroArtHeight,
+          ),
+          painter: _RecurringArtPainter(
+            days: _shown,
+            loop: _loop,
+            tickColor: widget.tickColor,
+            clock: _player.clock,
+          ),
         ),
       ),
     );
@@ -121,11 +186,13 @@ class _RecurringArtPainter extends CustomPainter {
     required this.days,
     required this.loop,
     required this.tickColor,
-  });
+    required this.clock,
+  }) : super(repaint: clock.progress);
 
   final List<RecurringDayState> days;
   final (int, int)? loop;
   final Color tickColor;
+  final ArtClock clock;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -142,24 +209,33 @@ class _RecurringArtPainter extends CustomPainter {
       )
       ..scale(scale);
 
+    final ms = clock.ms;
+    var ticks = 0;
     for (final (index, state) in days.indexed) {
       final x = _dayX(index);
       _paintLetter(canvas, _letters[index], x);
+
+      final pop = TaskaraMotion.pop(
+        ms,
+        TaskaraMetrics.motionDayPopStep * index,
+        TaskaraMetrics.motionPopMs,
+        TaskaraMetrics.motionPopOvershoot,
+      );
       switch (state) {
         case RecurringDayState.done:
-          _paintDone(canvas, x);
+          _paintDone(canvas, x, pop, ms, ticks++);
         case RecurringDayState.due:
-          _paintRing(canvas, x, TaskaraAccents.amber, _dueStroke);
+          _paintRing(canvas, x, TaskaraAccents.amber, _dueStroke, pop);
         case RecurringDayState.none:
-          _paintRing(canvas, x, TaskaraAccents.heroLine, _noneStroke);
+          _paintRing(canvas, x, TaskaraAccents.heroLine, _noneStroke, pop);
       }
     }
 
     final loop = this.loop;
     if (loop != null) {
       final (earlier, later) = loop;
-      _paintLoop(canvas, _dayX(earlier), _dayX(later));
-      _paintArrowhead(canvas, _dayX(earlier));
+      _paintLoop(canvas, _dayX(earlier), _dayX(later), ms);
+      _paintArrowhead(canvas, _dayX(earlier), ms);
     }
 
     canvas.restore();
@@ -190,39 +266,89 @@ class _RecurringArtPainter extends CustomPainter {
       ..dispose();
   }
 
-  void _paintRing(Canvas canvas, double x, Color color, double stroke) {
-    canvas.drawCircle(
-      Offset(x, _markY),
-      _ringRadius,
+  /// Draws what [paint] makes at [pop]'s size and opacity, about the day's
+  /// mark.
+  void _popped(
+    Canvas canvas,
+    double x,
+    ({double scale, double opacity}) pop,
+    void Function(double opacity) paint,
+  ) {
+    if (pop.opacity <= 0) return;
+    canvas
+      ..save()
+      ..translate(x, _markY)
+      ..scale(pop.scale)
+      ..translate(-x, -_markY);
+    paint(pop.opacity);
+    canvas.restore();
+  }
+
+  void _paintRing(
+    Canvas canvas,
+    double x,
+    Color color,
+    double stroke,
+    ({double scale, double opacity}) pop,
+  ) {
+    _popped(canvas, x, pop, (opacity) {
+      canvas.drawCircle(
+        Offset(x, _markY),
+        _ringRadius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..color = color.withValues(alpha: color.a * opacity),
+      );
+    });
+  }
+
+  /// The white disc pops with its day; its tick draws later, tick after tick.
+  void _paintDone(
+    Canvas canvas,
+    double x,
+    ({double scale, double opacity}) pop,
+    double ms,
+    int tickNumber,
+  ) {
+    final centre = Offset(x, _markY);
+    _popped(canvas, x, pop, (opacity) {
+      canvas.drawCircle(
+        centre,
+        _doneRadius,
+        Paint()..color = TaskaraAccents.heroText.withValues(alpha: opacity),
+      );
+    });
+
+    final draw = TaskaraMotion.step(
+      ms,
+      TaskaraMetrics.motionTickDelay +
+          TaskaraMetrics.motionTickStep * tickNumber,
+      TaskaraMetrics.motionDrawMs,
+    );
+    if (draw <= 0) return;
+    canvas.drawPath(
+      _trimmed(Path()..addPolygon([for (final p in _tick) centre + p], false),
+          draw),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..color = color,
+        ..strokeWidth = _tickStroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = tickColor,
     );
   }
 
-  void _paintDone(Canvas canvas, double x) {
-    final centre = Offset(x, _markY);
-    canvas
-      ..drawCircle(
-        centre,
-        _doneRadius,
-        Paint()..color = TaskaraAccents.heroText,
-      )
-      ..drawPath(
-        Path()
-          ..addPolygon([for (final p in _tick) centre + p], false),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _tickStroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = tickColor,
-      );
-  }
+  /// The dashed curve from under the later day to under the earlier one,
+  /// revealed along its length.
+  void _paintLoop(Canvas canvas, double earlierX, double laterX, double ms) {
+    final reveal = TaskaraMotion.step(
+      ms,
+      TaskaraMetrics.motionLoopDelay,
+      TaskaraMetrics.motionDrawMs,
+    );
+    if (reveal <= 0) return;
 
-  /// The dashed curve from under the later day to under the earlier one.
-  void _paintLoop(Canvas canvas, double earlierX, double laterX) {
     final curve = Path()
       ..moveTo(laterX, _loopStartY)
       ..cubicTo(
@@ -235,36 +361,57 @@ class _RecurringArtPainter extends CustomPainter {
       );
     final dashes = Path();
     for (final PathMetric metric in curve.computeMetrics()) {
-      for (var d = 0.0; d < metric.length; d += _loopDash + _loopGap) {
+      final end = metric.length * reveal;
+      for (var d = 0.0; d < end; d += _loopDash + _loopGap) {
         dashes.addPath(
-          metric.extractPath(d, math.min(d + _loopDash, metric.length)),
+          metric.extractPath(d, math.min(d + _loopDash, end)),
           Offset.zero,
         );
       }
     }
-    canvas.drawPath(dashes, _lineStroke());
+    canvas.drawPath(dashes, _lineStroke(1));
   }
 
-  void _paintArrowhead(Canvas canvas, double earlierX) {
+  void _paintArrowhead(Canvas canvas, double earlierX, double ms) {
+    final fade = TaskaraMotion.step(
+      ms,
+      TaskaraMetrics.motionArrowheadDelay,
+      TaskaraMetrics.motionFadeMs,
+    );
+    if (fade <= 0) return;
     canvas.drawPath(
       Path()
         ..addPolygon(
           [for (final p in _arrowhead) Offset(earlierX + p.dx, p.dy)],
           false,
         ),
-      _lineStroke()..strokeJoin = StrokeJoin.round,
+      _lineStroke(fade)..strokeJoin = StrokeJoin.round,
     );
   }
 
-  static Paint _lineStroke() => Paint()
+  /// The first [fraction] of [path]'s length.
+  static Path _trimmed(Path path, double fraction) {
+    if (fraction >= 1) return path;
+    final out = Path();
+    for (final PathMetric metric in path.computeMetrics()) {
+      out.addPath(metric.extractPath(0, metric.length * fraction), Offset.zero);
+    }
+    return out;
+  }
+
+  static Paint _lineStroke(double opacity) => Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = _loopStroke
     ..strokeCap = StrokeCap.round
-    ..color = TaskaraAccents.heroText;
+    ..color = TaskaraAccents.heroText.withValues(alpha: opacity);
 
   @override
   bool shouldRepaint(_RecurringArtPainter old) {
-    if (old.loop != loop || old.tickColor != tickColor) return true;
+    if (old.loop != loop ||
+        old.tickColor != tickColor ||
+        old.clock.totalMs != clock.totalMs) {
+      return true;
+    }
     if (old.days.length != days.length) return true;
     for (var i = 0; i < days.length; i++) {
       if (old.days[i] != days[i]) return true;
