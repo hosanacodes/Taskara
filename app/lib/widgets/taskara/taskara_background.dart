@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/taskara_tokens.dart';
+import 'cached_chrome.dart';
 
 /// Full-screen page background: the base gradient with the radial glows on
 /// top, both from [TaskaraTokens]. It runs behind a transparent status bar.
@@ -29,8 +30,11 @@ class TaskaraBackground extends StatelessWidget {
         statusBarBrightness: theme.brightness,
       ),
       child: SizedBox.expand(
-        child: CustomPaint(
-          painter: _BackgroundPainter(tokens),
+        // The gradient and the glows never change while the screen is up, so
+        // they are painted once into a texture.
+        child: CachedChrome(
+          recipe: tokens,
+          paintChrome: (canvas, size) => _paintBackground(canvas, size, tokens),
           child: child,
         ),
       ),
@@ -38,48 +42,37 @@ class TaskaraBackground extends StatelessWidget {
   }
 }
 
-class _BackgroundPainter extends CustomPainter {
-  const _BackgroundPainter(this.tokens);
+/// The base gradient with the glows on top.
+void _paintBackground(Canvas canvas, Size size, TaskaraTokens tokens) {
+  final bounds = Offset.zero & size;
 
-  final TaskaraTokens tokens;
+  canvas.drawRect(
+    bounds,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        bounds.topCenter,
+        bounds.bottomCenter,
+        [tokens.pageTop, tokens.pageBottom],
+      ),
+  );
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
+  // Glows are listed top layer first, so paint them in reverse.
+  for (final glow in tokens.pageGlows.reversed) {
+    final center = glow.center.alongSize(size);
+    // CSS measures the radius against the farthest corner.
+    final farthestCorner = Offset(
+      math.max(center.dx, size.width - center.dx),
+      math.max(center.dy, size.height - center.dy),
+    ).distance;
 
     canvas.drawRect(
       bounds,
       Paint()
-        ..shader = ui.Gradient.linear(
-          bounds.topCenter,
-          bounds.bottomCenter,
-          [tokens.pageTop, tokens.pageBottom],
+        ..shader = ui.Gradient.radial(
+          center,
+          glow.radius * farthestCorner,
+          [glow.color, glow.color.withValues(alpha: 0)],
         ),
     );
-
-    // Glows are listed top layer first, so paint them in reverse.
-    for (final glow in tokens.pageGlows.reversed) {
-      final center = glow.center.alongSize(size);
-      // CSS measures the radius against the farthest corner.
-      final farthestCorner = Offset(
-        math.max(center.dx, size.width - center.dx),
-        math.max(center.dy, size.height - center.dy),
-      ).distance;
-
-      canvas.drawRect(
-        bounds,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            center,
-            glow.radius * farthestCorner,
-            [glow.color, glow.color.withValues(alpha: 0)],
-          ),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BackgroundPainter oldDelegate) {
-    return oldDelegate.tokens != tokens;
   }
 }

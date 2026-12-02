@@ -316,6 +316,15 @@ abstract class TaskaraMetrics {
   /// Between the bar's border and the space shared out round the items.
   static const double navBarSidePadding = 6;
 
+  /// The nav's backdrop blur, a sigma of its own. The card recipe's 20 costs the
+  /// GPU about 14 ms a frame on the test phone, which is nearly a whole frame;
+  /// from 8 down the cost stops falling.
+  static const double navBlurSigma = 8;
+
+  /// The page colour laid under the nav's glass at this opacity, so content
+  /// scrolled behind the bar shows through faintly.
+  static const double navUnderlayOpacity = 0.6;
+
   static const double navItemWidth = 76;
   static const double navIconSize = 22;
 

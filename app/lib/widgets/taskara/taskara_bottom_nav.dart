@@ -65,8 +65,14 @@ class TaskaraBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: TaskaraMetrics.navBarHeight,
-      // The card's recipe and corner radius are the nav bar's too.
+      // The card's recipe and corner radius are the nav bar's too; its blur and a
+      // colour under the glass are its own.
       child: FrostedCard(
+        blurSigma: TaskaraMetrics.navBlurSigma,
+        underlay: Theme.of(context)
+            .extension<TaskaraTokens>()!
+            .pageBottom
+            .withValues(alpha: TaskaraMetrics.navUnderlayOpacity),
         padding: const EdgeInsets.symmetric(
           horizontal: TaskaraMetrics.navBarSidePadding,
         ),
