@@ -2,6 +2,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models.category import Category
+from app.models.recurrence import RecurrenceRule
 
 CATEGORY_NOT_FOUND = "Category not found"
 
@@ -35,3 +36,36 @@ def check_task_category(
     ).first()
     if owned is None:
         raise CategoryNotAllowed()
+
+
+RECURRENCE_RULE_NOT_FOUND = "Recurrence rule not found"
+
+
+class RecurrenceRuleNotAllowed(Exception):
+    """A task points at a recurrence rule that is not one of the user's own."""
+
+    def __init__(self, message: str = RECURRENCE_RULE_NOT_FOUND):
+        super().__init__(message)
+
+
+def check_task_recurrence(
+    db: Session,
+    user_id: str,
+    recurrence_id: Optional[str],
+    current_recurrence_id: Optional[str] = None,
+) -> None:
+    """
+    Allow a task's recurrence_id only when it is null, unchanged from the stored
+    task ([current_recurrence_id]), or one of [user_id]'s own rules.
+    Raises RecurrenceRuleNotAllowed otherwise.
+    """
+    if recurrence_id is None:
+        return
+    if current_recurrence_id is not None and recurrence_id == current_recurrence_id:
+        return
+    owned = db.query(RecurrenceRule.id).filter(
+        RecurrenceRule.id == recurrence_id,
+        RecurrenceRule.user_id == user_id,
+    ).first()
+    if owned is None:
+        raise RecurrenceRuleNotAllowed()
