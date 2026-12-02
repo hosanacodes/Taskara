@@ -176,6 +176,79 @@ abstract class TaskaraMetrics {
   /// Between the title and the meta lines.
   static const double taskRowLineGap = 1;
 
+  // ── Empty state ───────────────────────────────────────────────────────────
+
+  /// The indigo block that replaces the hero carousel.
+  static const EdgeInsets emptyHeroPadding = EdgeInsets.fromLTRB(24, 20, 24, 20);
+
+  static const double emptyArtWidth = 260;
+  static const double emptyArtHeight = 130;
+
+  /// Between the art and the title.
+  static const double emptyArtTitleGap = 12;
+
+  /// Between the title and the line under it.
+  static const double emptyTitleLineGap = 5;
+
+  /// The line under the title wraps at this width.
+  static const double emptyLineMaxWidth = 250;
+
+  /// Between the line and the button.
+  static const double emptyLineButtonGap = 14;
+
+  static const double emptyButtonHeight = 44;
+  static const double emptyButtonRadius = 23;
+  static const EdgeInsets emptyButtonPadding = EdgeInsets.fromLTRB(16, 0, 22, 0);
+
+  /// Between the plus and the label.
+  static const double emptyButtonIconGap = 8;
+  static const double emptyButtonIconSize = 18;
+
+  static const List<BoxShadow> emptyButtonShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(27, 29, 110, 0.28),
+      offset: Offset(0, 8),
+      blurRadius: 18,
+    ),
+  ];
+
+  /// The "What Taskara does for you" card.
+  static const EdgeInsets featureCardPadding = EdgeInsets.fromLTRB(
+    16,
+    16,
+    16,
+    8,
+  );
+
+  /// Between the card title and the first row.
+  static const double featureTitleBottom = 2;
+
+  static const double featureRowVerticalPadding = 9;
+
+  /// Between a row's title and its line.
+  static const double featureRowLineGap = 2;
+
+  /// Measured from the left edge of the rows.
+  static const double featureDividerInset = 64;
+
+  // ── Caught-up state ───────────────────────────────────────────────────────
+
+  static const EdgeInsets caughtUpCardPadding = EdgeInsets.fromLTRB(
+    10,
+    8,
+    16,
+    8,
+  );
+
+  static const double caughtUpArtWidth = 104;
+  static const double caughtUpArtHeight = 84;
+
+  /// Between the art and the text.
+  static const double caughtUpArtTextGap = 8;
+
+  /// Between the title and the line under it.
+  static const double caughtUpTitleLineGap = 3;
+
   // ── Bottom nav ────────────────────────────────────────────────────────────
 
   /// Between the bar's border and the space shared out round the items.

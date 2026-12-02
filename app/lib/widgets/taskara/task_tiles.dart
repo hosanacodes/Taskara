@@ -21,13 +21,17 @@ List<BoxShadow> taskaraTileShadows(TaskaraTokens tokens) {
   ];
 }
 
-/// A calendar page with a few marked days, for overdue rows.
+/// A calendar page with a few marked days, for overdue rows. The amber
+/// variant is for rows that are still to come.
 class CalendarTile extends StatelessWidget {
-  const CalendarTile({super.key, this.alternate = false});
+  const CalendarTile({super.key, this.alternate = false, this.amber = false});
 
   /// Uses the second arrangement of marked days. The mockup switches between
   /// the two from one row to the next.
   final bool alternate;
+
+  /// Marks the day amber instead of coral.
+  final bool amber;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +49,8 @@ class CalendarTile extends StatelessWidget {
               : TaskaraAccents.heroText.withValues(alpha: 0.92),
           day: tokens.ink.withValues(alpha: 0.14),
           accentDay: tokens.indt.withValues(alpha: 0.45),
-          markedDay: TaskaraAccents.coralDot,
+          markedDay:
+              amber ? TaskaraAccents.tileAmber : TaskaraAccents.coralDot,
           alternate: alternate,
         ),
       ),

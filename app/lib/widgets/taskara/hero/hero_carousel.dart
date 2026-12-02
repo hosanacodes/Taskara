@@ -117,7 +117,7 @@ class _HeroCarouselState extends State<HeroCarousel>
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final (begin, end) = _gradientLine(
+          final (begin, end) = heroGradientLine(
             TaskaraTokens.heroGradientAngle,
             Size(constraints.maxWidth, TaskaraMetrics.heroHeight),
           );
@@ -234,7 +234,7 @@ class _HeroCarouselState extends State<HeroCarousel>
 }
 
 /// Where CSS `linear-gradient(<degrees>deg, ...)` starts and ends in [size].
-(Alignment, Alignment) _gradientLine(double degrees, Size size) {
+(Alignment, Alignment) heroGradientLine(double degrees, Size size) {
   final radians = degrees * math.pi / 180;
   final dx = math.sin(radians);
   final dy = -math.cos(radians);

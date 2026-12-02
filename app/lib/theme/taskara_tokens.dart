@@ -86,6 +86,35 @@ abstract class TaskaraAccents {
   /// Day count on a coral overdue bar.
   static const Color coralLabel = Color(0xFF2B1450);
 
+  // ── Empty and caught-up art ───────────────────────────────────────────────
+
+  /// Shadows and the ground ellipse under the empty-state cards.
+  static const Color emptyShadow = Color(0xFF1B1D6E);
+
+  /// Dashed task circles on the empty-state card.
+  static const Color emptyDash = Color(0xFFC5C8F3);
+
+  /// Placeholder lines on the empty-state card.
+  static const Color emptyLine = Color(0xFFE4E6F9);
+
+  /// The plus on the amber badge.
+  static const Color emptyPlus = Color(0xFF3A2A00);
+
+  /// Placeholder lines on the caught-up card.
+  static const Color caughtUpLine = Color(0xFFDCDFF6);
+
+  /// Shadow under the caught-up card.
+  static const Color caughtUpShadow = Color(0xFF32389A);
+
+  /// The tick on the mint disc of the Today hero.
+  static const Color mintTick = Color(0xFF14532D);
+
+  /// Label and plus of the white "Add a task" button, in light and dark.
+  static const Color heroButtonText = Color(0xFF4338CA);
+
+  /// The line under the empty-state title.
+  static const Color emptyHeroLine = Color.fromRGBO(255, 255, 255, 0.82);
+
   // ── Inside the hero ───────────────────────────────────────────────────────
 
   static const Color heroText = Color(0xFFFFFFFF);
@@ -117,6 +146,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.heroBottom,
     required this.heroShadow,
     required this.heroBadge,
+    required this.emptyBadgeRing,
     required this.pageTop,
     required this.pageBottom,
     required this.pageGlows,
@@ -178,6 +208,9 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   /// Disc behind the Needs attention badge mark.
   final Color heroBadge;
 
+  /// Ring round the amber plus badge on the empty-state card.
+  final Color emptyBadgeRing;
+
   // ── Page background ───────────────────────────────────────────────────────
 
   final Color pageTop;
@@ -222,6 +255,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       ),
     ],
     heroBadge: Color(0xFF4A4DE2),
+    emptyBadgeRing: Color(0xFF5357EC),
     pageTop: Color(0xFFEEF0F9),
     pageBottom: Color(0xFFE2E5F4),
     pageGlows: [
@@ -309,6 +343,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       ),
     ],
     heroBadge: Color(0xFF3C3FB9),
+    emptyBadgeRing: Color(0xFF3538AA),
     pageTop: Color(0xFF0E1124),
     pageBottom: Color(0xFF151933),
     pageGlows: [
@@ -383,6 +418,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? heroBottom,
     List<BoxShadow>? heroShadow,
     Color? heroBadge,
+    Color? emptyBadgeRing,
     Color? pageTop,
     Color? pageBottom,
     List<TaskaraGlow>? pageGlows,
@@ -408,6 +444,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       heroBottom: heroBottom ?? this.heroBottom,
       heroShadow: heroShadow ?? this.heroShadow,
       heroBadge: heroBadge ?? this.heroBadge,
+      emptyBadgeRing: emptyBadgeRing ?? this.emptyBadgeRing,
       pageTop: pageTop ?? this.pageTop,
       pageBottom: pageBottom ?? this.pageBottom,
       pageGlows: pageGlows ?? this.pageGlows,
@@ -438,6 +475,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       heroBottom: Color.lerp(heroBottom, other.heroBottom, t)!,
       heroShadow: BoxShadow.lerpList(heroShadow, other.heroShadow, t)!,
       heroBadge: Color.lerp(heroBadge, other.heroBadge, t)!,
+      emptyBadgeRing: Color.lerp(emptyBadgeRing, other.emptyBadgeRing, t)!,
       pageTop: Color.lerp(pageTop, other.pageTop, t)!,
       pageBottom: Color.lerp(pageBottom, other.pageBottom, t)!,
       pageGlows: [

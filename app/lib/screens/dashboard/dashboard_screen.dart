@@ -27,6 +27,8 @@ import 'package:taskara/widgets/taskara/hero/recurring_art.dart';
 import 'package:taskara/widgets/taskara/hero/today_art.dart';
 import 'package:taskara/widgets/taskara/hero/upcoming_art.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
+import 'package:taskara/widgets/taskara/states/caught_up_card.dart';
+import 'package:taskara/widgets/taskara/states/empty_hero.dart';
 import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/task_row.dart';
 import 'package:taskara/widgets/taskara/task_tiles.dart';
@@ -64,7 +66,9 @@ double headerTopSpace(BuildContext context) {
   );
 }
 
-/// Greeting, the hero carousel, and the Overdue and Today cards.
+/// Greeting, then one of three layouts: the hero carousel with the Overdue and
+/// Today cards; the empty state, when the user has no task at all; or the
+/// carousel with the caught-up card and what is up next.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -101,7 +105,10 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 children: [
                   const _Header(),
-                  _Hero(data: data.value),
+                  if (data.value?.hasAnyTask == false)
+                    EmptyHero(onAdd: () => context.push(AppRoutes.taskNew))
+                  else
+                    _Hero(data: data.value),
                   ...data.when(
                     loading: () => const <Widget>[],
                     error: (_, __) => const [
@@ -118,8 +125,16 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  /// A card for each list that has tasks.
+  /// The cards under the hero: for each list that has tasks, or those of the
+  /// empty and caught-up states.
   List<Widget> _taskCards(BuildContext context, DashboardData data) {
+    if (!data.hasAnyTask) {
+      return const [
+        Padding(padding: _cardMargin, child: EmptyFeaturesCard()),
+      ];
+    }
+    if (data.caughtUp) return _caughtUpCards(context, data);
+
     return [
       if (data.overdue.isNotEmpty)
         Padding(
@@ -152,7 +167,44 @@ class DashboardScreen extends ConsumerWidget {
         ),
     ];
   }
+
+  /// The caught-up card, and an Up next card when something is coming.
+  List<Widget> _caughtUpCards(BuildContext context, DashboardData data) {
+    final upNext = [
+      for (final day in data.upcoming) ...day.tasks,
+    ].take(_rowsPerCard).toList();
+
+    return [
+      Padding(
+        padding: _cardMargin,
+        child: CaughtUpCard(line: _caughtUpLine(data.doneCount)),
+      ),
+      if (upNext.isNotEmpty)
+        Padding(
+          padding: _cardMargin,
+          child: SectionCard(
+            title: 'Up next',
+            onArrowTap: () => context.go(AppRoutes.calendarWeek),
+            rows: [
+              for (final (index, task) in upNext.indexed)
+                _UpNextRow(
+                  key: ValueKey(task.id),
+                  task: task,
+                  alternate: index.isOdd,
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
 }
+
+/// The line of the caught-up card, for [done] tasks finished today.
+String _caughtUpLine(int done) => switch (done) {
+      0 => 'Nothing overdue, and nothing left for today.',
+      1 => 'Nothing overdue, and the 1 task for today is done.',
+      _ => "Nothing overdue, and all $done of today's tasks are done.",
+    };
 
 // ── Header ──────────────────────────────────────────────────────────────────
 
@@ -317,7 +369,9 @@ class _Hero extends ConsumerWidget {
             },
           ),
           art: TodayArt(pending: pending, ongoing: ongoing, done: done),
-          trailing: TodayRing(done: done, total: total),
+          trailing: left == 0 && done > 0
+              ? const TodayDoneMark()
+              : TodayRing(done: done, total: total),
         ),
         HeroCarouselItem(
           title: 'Overdue',
@@ -408,9 +462,14 @@ String _time(DateTime time) => DateFormat('HH:mm').format(time.toLocal());
 String _dueLine(Task task, DateTime now) {
   final due = task.dueAt?.toLocal();
   if (due == null) return 'No due date';
-  if (task.isAllDay) return 'All day';
-  if (DateUtils.isSameDay(due, now)) return 'Today, ${_time(due)}';
   final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  if (task.isAllDay) {
+    // Only today's says no more than "All day"; a later one names its day.
+    if (DateUtils.isSameDay(due, now)) return 'All day';
+    if (DateUtils.isSameDay(due, tomorrow)) return 'Tomorrow, all day';
+    return '${DateFormat('EEE d MMM').format(due)}, all day';
+  }
+  if (DateUtils.isSameDay(due, now)) return 'Today, ${_time(due)}';
   if (DateUtils.isSameDay(due, tomorrow)) return 'Tomorrow, ${_time(due)}';
   return DateFormat('EEE, d MMM').format(due);
 }
@@ -497,6 +556,28 @@ class RecurringTaskRow extends ConsumerWidget {
           ? _dueLine(task, ref.watch(dashboardClockProvider))
           : 'Today, ${_time(task.dueAt!)}',
       circleColor: overdue == null ? tokens.amb : tokens.red,
+    );
+  }
+}
+
+/// A row of the Up next card: the amber calendar tile and an amber circle.
+class _UpNextRow extends ConsumerWidget {
+  const _UpNextRow({super.key, required this.task, required this.alternate});
+
+  final Task task;
+
+  /// Which arrangement of marked days the tile draws.
+  final bool alternate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return _TaskEntry(
+      task: task,
+      tile: CalendarTile(alternate: alternate, amber: true),
+      due: _dueLine(task, ref.watch(dashboardClockProvider)),
+      circleColor: tokens.amb,
     );
   }
 }

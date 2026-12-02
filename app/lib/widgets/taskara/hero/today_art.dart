@@ -146,7 +146,10 @@ class _TodayArtPainter extends CustomPainter {
         start + (share - sweep) / 2,
         sweep,
         false,
-        paint..color = color,
+        paint
+          ..color = color
+          // The caught-up mockup rounds the ends of the all-done arc.
+          ..strokeCap = done == total ? StrokeCap.round : StrokeCap.butt,
       );
       start += share;
     }
@@ -281,6 +284,52 @@ final Path _doneIcon = Path()
   ..moveTo(8, 12.5)
   ..lineTo(11, 15.5)
   ..lineTo(16, 9.5);
+
+/// Today's mark once nothing is left and something was done: a mint disc with
+/// a tick, in the ring's place.
+class TodayDoneMark extends StatelessWidget {
+  const TodayDoneMark({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size.square(TaskaraMetrics.heroRingSize),
+      painter: _TodayDoneMarkPainter(),
+    );
+  }
+}
+
+/// The mockup's mark, in a 30 x 30 box.
+class _TodayDoneMarkPainter extends CustomPainter {
+  static const double _discRadius = 13;
+  static const double _tickStroke = 2.6;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..drawCircle(
+        size.center(Offset.zero),
+        _discRadius,
+        Paint()..color = TaskaraAccents.mint,
+      )
+      // `M9.5 15.5l3.8 3.8 7-8`
+      ..drawPath(
+        Path()
+          ..moveTo(9.5, 15.5)
+          ..relativeLineTo(3.8, 3.8)
+          ..relativeLineTo(7, -8),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _tickStroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = TaskaraAccents.mintTick,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_TodayDoneMarkPainter old) => false;
+}
 
 /// Today's small progress ring: done out of total, from 12 o'clock.
 class TodayRing extends StatelessWidget {
