@@ -1,58 +1,77 @@
-import 'dart:convert';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/recurrence_rule.dart';
-import '../models/task.dart';
+import 'dart:math' as math;
 
-/// Generates the next occurrence dates for a recurring task.
-/// Pure logic — no DB writes, no side effects.
-/// Called by the dashboard "Recurring Due Soon" card and by the
-/// task form when previewing a recurrence pattern.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/recurrence_rule.dart';
+
+/// Works out the dates of a recurring task's occurrences from its rule.
+///
+/// Pure logic: no database, no side effects, and no reading of the device
+/// clock; every computation starts from an explicit `after` date. Nothing in
+/// the app calls it yet.
+///
+/// Every result keeps the time of day of `after` (a midnight `after` gives
+/// midnight results). Weeks start on Monday.
 class RecurrenceService {
   const RecurrenceService();
 
+  /// Safety valve for loops that skip occurrences.
+  static const int _maxSteps = 10000;
+
   // ── Public API ────────────────────────────────────────────────────────────
 
-  /// Returns the next [count] occurrence dates after [after] for a given rule.
-  /// [after] defaults to now if not provided.
+  /// The next [count] occurrences after [after], in order.
+  ///
+  /// [existingCount] is how many occurrences of the series already exist. With
+  /// a `maxCount` on the rule, no more than `maxCount - existingCount` are
+  /// returned. No occurrence falls on a day after the rule's `endDate`.
   List<DateTime> nextOccurrences(
     RecurrenceRule rule, {
-    DateTime? after,
+    required DateTime after,
     int count = 5,
+    int existingCount = 0,
   }) {
-    final start = after ?? DateTime.now();
     final results = <DateTime>[];
-    var cursor = start;
-    var iterations = 0;
-    const maxIterations = 1000; // safety valve
+    var cursor = after;
 
-    while (results.length < count && iterations < maxIterations) {
-      iterations++;
+    while (results.length < count &&
+        !_countReached(rule, existingCount + results.length)) {
       final next = _nextAfter(rule, cursor);
-      if (next == null) break;
-
-      // Respect end_date
-      if (rule.endDate != null && next.isAfter(rule.endDate!)) break;
-
-      // Respect max_count — caller must track how many have been generated
-      // historically; here we just stop at [count] requested
+      if (next == null || _pastEnd(rule, next)) break;
       results.add(next);
       cursor = next;
     }
-
     return results;
   }
 
-  /// Returns the single next occurrence after [after], or null if the series
-  /// has ended.
-  DateTime? nextOccurrence(RecurrenceRule rule, {DateTime? after}) {
-    final list = nextOccurrences(rule, after: after, count: 1);
-    return list.isEmpty ? null : list.first;
+  /// The first occurrence after [after], or null when the series has ended
+  /// (past its `endDate`, or [existingCount] has reached its `maxCount`).
+  ///
+  /// With [notBefore], occurrences that fall before the start of
+  /// [notBefore]'s day are skipped (for example the ones missed while a task
+  /// sat overdue), and the first one on or after that day is returned.
+  /// Skipped occurrences do not count towards `maxCount`.
+  DateTime? nextOccurrence(
+    RecurrenceRule rule, {
+    required DateTime after,
+    int existingCount = 0,
+    DateTime? notBefore,
+  }) {
+    if (_countReached(rule, existingCount)) return null;
+
+    final threshold = notBefore == null ? null : _startOfDay(notBefore);
+    var cursor = after;
+    for (var step = 0; step < _maxSteps; step++) {
+      final next = _nextAfter(rule, cursor);
+      if (next == null || _pastEnd(rule, next)) return null;
+      if (threshold == null || !next.isBefore(threshold)) return next;
+      cursor = next;
+    }
+    return null;
   }
 
   /// Human-readable label for a recurrence rule, e.g. "Every 2 weeks on Mon, Wed".
   String label(RecurrenceRule rule) {
-    final intervalStr = rule.interval == 1 ? '' : 'every ${rule.interval} ';
-
     switch (rule.frequency) {
       case 'daily':
         if (rule.interval == 1) return 'Daily';
@@ -87,151 +106,159 @@ class RecurrenceService {
     }
   }
 
+  // ── Limits ────────────────────────────────────────────────────────────────
+
+  bool _countReached(RecurrenceRule rule, int existing) {
+    final max = rule.maxCount;
+    return max != null && existing >= max;
+  }
+
+  /// Whether [date] falls on a day after the rule's end date. The end date's
+  /// whole day still counts, whatever its time.
+  bool _pastEnd(RecurrenceRule rule, DateTime date) {
+    final end = rule.endDate;
+    return end != null && _startOfDay(date).isAfter(_startOfDay(end));
+  }
+
   // ── Core computation ──────────────────────────────────────────────────────
 
   DateTime? _nextAfter(RecurrenceRule rule, DateTime after) {
+    final interval = math.max(1, rule.interval);
     switch (rule.frequency) {
       case 'daily':
-        return _nextDaily(rule, after);
+        return _at(after, after.year, after.month, after.day + interval);
       case 'weekly':
-        return _nextWeekly(rule, after);
+        return _nextWeekly(rule, after, interval);
       case 'monthly':
-        return _nextMonthly(rule, after);
+        return _nextMonthly(rule, after, interval);
       default:
         return null;
     }
   }
 
-  DateTime _nextDaily(RecurrenceRule rule, DateTime after) {
-    // Add interval days, preserving time-of-day
-    return DateTime(
-      after.year,
-      after.month,
-      after.day + rule.interval,
-      after.hour,
-      after.minute,
-    );
-  }
-
-  DateTime? _nextWeekly(RecurrenceRule rule, DateTime after) {
-    final targetDays = rule.daysOfWeek ?? [];
-
-    if (targetDays.isEmpty) {
-      // No specific days — just add interval weeks
-      return after.add(Duration(days: 7 * rule.interval));
-    }
-
-    // Map day abbreviations to weekday integers (1 = Mon … 7 = Sun)
-    final targetWeekdays = targetDays
+  /// A selected weekday later in the week of [after]; otherwise the first
+  /// selected weekday of the week [interval] weeks on. With no weekdays, the
+  /// same weekday [interval] weeks on.
+  DateTime _nextWeekly(RecurrenceRule rule, DateTime after, int interval) {
+    final weekdays = (rule.daysOfWeek ?? const <String>[])
         .map(_dayAbbrevToWeekday)
         .whereType<int>()
-        .toSet();
+        .toSet()
+        .toList()
+      ..sort();
 
-    // Search forward up to (interval * 7) days for the next matching weekday
-    for (var i = 1; i <= 7 * rule.interval + 7; i++) {
-      final candidate = after.add(Duration(days: i));
-      if (targetWeekdays.contains(candidate.weekday)) {
-        // Make sure we haven't overshot by more than one interval's worth of weeks
-        return candidate;
+    if (weekdays.isEmpty) {
+      return _at(after, after.year, after.month, after.day + 7 * interval);
+    }
+
+    // Day of month of this week's Monday; DateTime normalises overflow.
+    final monday = after.day - (after.weekday - DateTime.monday);
+    for (final weekday in weekdays) {
+      if (weekday > after.weekday) {
+        return _at(after, after.year, after.month,
+            monday + weekday - DateTime.monday);
       }
     }
-    return null;
+    return _at(after, after.year, after.month,
+        monday + 7 * interval + weekdays.first - DateTime.monday);
   }
 
-  DateTime? _nextMonthly(RecurrenceRule rule, DateTime after) {
-    // Specific day of month (e.g. 15th of every month)
-    if (rule.dayOfMonth != null) {
-      return _nextMonthlyByDay(rule, after);
+  DateTime? _nextMonthly(RecurrenceRule rule, DateTime after, int interval) {
+    final dayOfMonth = rule.dayOfMonth;
+    if (dayOfMonth != null) {
+      return _nextMonthlyOnDate(after, interval, dayOfMonth);
     }
 
-    // Relative day (e.g. last Friday of every month)
-    if (rule.weekOfMonth != null &&
-        rule.daysOfWeek != null &&
-        rule.daysOfWeek!.isNotEmpty) {
-      return _nextMonthlyByWeekday(rule, after);
+    final weekOfMonth = rule.weekOfMonth;
+    final days = rule.daysOfWeek;
+    if (weekOfMonth != null && days != null && days.isNotEmpty) {
+      final weekday = _dayAbbrevToWeekday(days.first);
+      if (weekday == null) return null;
+      return _nextMonthlyOnWeekday(after, interval, weekOfMonth, weekday);
     }
 
-    // Fallback: same day next interval months
-    return DateTime(
-      after.year,
-      after.month + rule.interval,
-      after.day,
-      after.hour,
-      after.minute,
-    );
+    // Neither set: the same day of month as [after], [interval] months on.
+    final (year, month) = _addMonths(after.year, after.month, interval);
+    return _at(after, year, month, _clampDay(year, month, after.day));
   }
 
-  DateTime? _nextMonthlyByDay(RecurrenceRule rule, DateTime after) {
-    final targetDay = rule.dayOfMonth!;
+  /// This month's date if it is still to come, otherwise the date [interval]
+  /// months on. A month without that date uses its last day.
+  DateTime _nextMonthlyOnDate(DateTime after, int interval, int dayOfMonth) {
+    final thisMonth = _at(after, after.year, after.month,
+        _clampDay(after.year, after.month, dayOfMonth));
+    if (thisMonth.isAfter(after)) return thisMonth;
+
+    final (year, month) = _addMonths(after.year, after.month, interval);
+    return _at(after, year, month, _clampDay(year, month, dayOfMonth));
+  }
+
+  /// This month's relative day (e.g. last Friday) if it is still to come,
+  /// otherwise the one [interval] months on. A month without it (a fifth
+  /// Monday) is passed over for the next one in the series.
+  DateTime? _nextMonthlyOnWeekday(
+    DateTime after,
+    int interval,
+    int weekOfMonth,
+    int weekday,
+  ) {
+    var year = after.year;
     var month = after.month;
-    var year  = after.year;
-
-    for (var attempt = 0; attempt < 24; attempt++) {
-      month += rule.interval;
-      while (month > 12) {
-        month -= 12;
-        year++;
-      }
-
-      final daysInMonth = DateTime(year, month + 1, 0).day;
-      if (targetDay <= daysInMonth) {
-        final candidate = DateTime(year, month, targetDay, after.hour, after.minute);
+    for (var step = 0; step < 120; step++) {
+      final day = weekOfMonth == -1
+          ? _lastWeekdayInMonth(year, month, weekday)
+          : _nthWeekdayInMonth(year, month, weekOfMonth, weekday);
+      if (day != null) {
+        final candidate = _at(after, year, month, day);
         if (candidate.isAfter(after)) return candidate;
       }
-    }
-    return null;
-  }
-
-  DateTime? _nextMonthlyByWeekday(RecurrenceRule rule, DateTime after) {
-    final weekOfMonth = rule.weekOfMonth!; // -1 = last, 1 = first, 2 = second, etc.
-    final targetWeekday = _dayAbbrevToWeekday(rule.daysOfWeek!.first);
-    if (targetWeekday == null) return null;
-
-    var month = after.month;
-    var year  = after.year;
-
-    for (var attempt = 0; attempt < 24; attempt++) {
-      month += rule.interval;
-      while (month > 12) {
-        month -= 12;
-        year++;
-      }
-
-      DateTime? candidate;
-      if (weekOfMonth == -1) {
-        candidate = _lastWeekdayInMonth(year, month, targetWeekday);
-      } else {
-        candidate = _nthWeekdayInMonth(year, month, weekOfMonth, targetWeekday);
-      }
-
-      if (candidate != null && candidate.isAfter(after)) return candidate;
+      (year, month) = _addMonths(year, month, interval);
     }
     return null;
   }
 
   // ── Date helpers ──────────────────────────────────────────────────────────
 
-  /// Returns the last occurrence of [weekday] in the given month.
-  DateTime? _lastWeekdayInMonth(int year, int month, int weekday) {
-    final lastDay = DateTime(year, month + 1, 0);
-    for (var d = lastDay; d.month == month; d = d.subtract(const Duration(days: 1))) {
-      if (d.weekday == weekday) return d;
-    }
-    return null;
+  /// The given date at the time of day of [time]. Built from parts, so a
+  /// daylight-saving change never shifts the time.
+  DateTime _at(DateTime time, int year, int month, int day) => DateTime(
+        year,
+        month,
+        day,
+        time.hour,
+        time.minute,
+        time.second,
+        time.millisecond,
+        time.microsecond,
+      );
+
+  DateTime _startOfDay(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  (int, int) _addMonths(int year, int month, int months) {
+    final index = year * 12 + (month - 1) + months;
+    return (index ~/ 12, index % 12 + 1);
   }
 
-  /// Returns the [nth] occurrence of [weekday] in the given month (1-indexed).
-  DateTime? _nthWeekdayInMonth(int year, int month, int nth, int weekday) {
-    var count = 0;
-    for (var day = 1; day <= 31; day++) {
-      final d = DateTime(year, month, day);
-      if (d.month != month) break;
-      if (d.weekday == weekday) {
-        count++;
-        if (count == nth) return d;
-      }
-    }
-    return null;
+  int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
+
+  int _clampDay(int year, int month, int day) =>
+      math.min(day, _daysInMonth(year, month));
+
+  /// Day of month of the last [weekday] in the month.
+  int _lastWeekdayInMonth(int year, int month, int weekday) {
+    final last = _daysInMonth(year, month);
+    final lastWeekday = DateTime(year, month, last).weekday;
+    return last - (lastWeekday - weekday + 7) % 7;
+  }
+
+  /// Day of month of the [nth] [weekday] (1-indexed), or null if the month has
+  /// fewer.
+  int? _nthWeekdayInMonth(int year, int month, int nth, int weekday) {
+    if (nth < 1) return null;
+    final firstWeekday = DateTime(year, month, 1).weekday;
+    final day = 1 + (weekday - firstWeekday + 7) % 7 + 7 * (nth - 1);
+    return day <= _daysInMonth(year, month) ? day : null;
   }
 
   int? _dayAbbrevToWeekday(String abbrev) {
