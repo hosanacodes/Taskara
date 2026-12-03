@@ -123,6 +123,18 @@ class AuthState {
   }
 }
 
+// ── Auth failure ──────────────────────────────────────────────────────────────
+
+/// An email sign-in or register request that failed, with the message to show.
+class AuthFailure implements Exception {
+  const AuthFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 // ── Auth notifier ─────────────────────────────────────────────────────────────
 
 class AuthNotifier extends Notifier<AuthState> {
@@ -218,24 +230,26 @@ class AuthNotifier extends Notifier<AuthState> {
       });
       await _handleTokenResponse(response.data);
     } on DioException catch (e) {
-      throw Exception(_parseDioError(e));
+      throw AuthFailure(_parseDioError(e));
     }
   }
 
   // ── Register ──────────────────────────────────────────────────────────────
 
   Future<void> register({
+    required String name,
     required String email,
     required String password,
   }) async {
     try {
       final response = await _dio.post('/auth/register', data: {
+        'name':     name.trim(),
         'email':    email,
         'password': password,
       });
       await _handleTokenResponse(response.data);
     } on DioException catch (e) {
-      throw Exception(_parseDioError(e));
+      throw AuthFailure(_parseDioError(e));
     }
   }
 
@@ -251,7 +265,12 @@ class AuthNotifier extends Notifier<AuthState> {
     await _storage.write(key: _accessTokenKey,  value: accessToken);
     await _storage.write(key: _refreshTokenKey, value: refreshToken);
     await _storage.write(key: _userIdKey,       value: userId);
-    if (displayName != null) await _storage.write(key: _displayNameKey, value: displayName);
+    // With no name, drop any stored one: it would be an earlier account's.
+    if (displayName != null) {
+      await _storage.write(key: _displayNameKey, value: displayName);
+    } else {
+      await _storage.delete(key: _displayNameKey);
+    }
     if (email != null)       await _storage.write(key: _emailKey,       value: email);
     await _storage.delete(key: _guestModeKey);
     await _storage.delete(key: _guestStartedAtKey);
@@ -334,9 +353,18 @@ class AuthNotifier extends Notifier<AuthState> {
       userId:       userId,
       accessToken:  accessToken,
       refreshToken: refreshToken,
-      displayName:  displayName,
+      // A name the device already has (Google's) is kept; the server's is
+      // used when the device has none.
+      displayName:  _nameOrNull(displayName) ?? _nameOrNull(data['name']),
       email:        email,
     );
+  }
+
+  /// [value] trimmed, or null when it is not a name.
+  static String? _nameOrNull(Object? value) {
+    if (value is! String) return null;
+    final name = value.trim();
+    return name.isEmpty ? null : name;
   }
 
   /// Extracts the `sub` claim from a JWT without any extra packages.
@@ -362,9 +390,10 @@ class AuthNotifier extends Notifier<AuthState> {
 
   String _parseDioError(DioException e) {
     final data = e.response?.data;
-    if (data is Map && data['detail'] != null) return data['detail'].toString();
+    // The server's own errors carry a sentence; validation errors carry a list.
+    if (data is Map && data['detail'] is String) return data['detail'] as String;
     return switch (e.response?.statusCode) {
-      400 => 'Please check your details and try again.',
+      400 || 422 => 'Please check your details and try again.',
       401 => 'Incorrect email or password.',
       409 => 'An account with this email already exists.',
       _   => 'Connection failed. Check your internet and try again.',

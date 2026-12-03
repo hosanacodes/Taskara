@@ -1,0 +1,263 @@
+import 'package:flutter/painting.dart';
+
+/// Redesign type styles (Figtree, tabular figures).
+///
+/// No colours here: apply them at the call site from `TaskaraTokens`.
+///
+/// Every style sets letter-spacing, line height and leading, so none of them
+/// picks up the Material theme's defaults.
+abstract class TaskaraText {
+  static const String fontFamily = 'Figtree';
+
+  static const List<FontFeature> _figures = [FontFeature.tabularFigures()];
+
+  /// CSS `line-height: normal` for Figtree.
+  static const double _normalHeight = 1.2;
+
+  /// Splits the leading equally above and below the text, as CSS does.
+  static const TextLeadingDistribution _leading = TextLeadingDistribution.even;
+
+  static const TextStyle greeting = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 22,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.22, // -0.01em
+    height: 1.2,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle greetingDate = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Title on the welcome (login) screen.
+  static const TextStyle authTitleWelcome = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 30,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.6, // -0.02em
+    height: 1.15,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Title on email sign-in and create account.
+  static const TextStyle authTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 28,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.56, // -0.02em
+    height: 1.15,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The line under the welcome title: body size with a taller line.
+  static const TextStyle authLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.45,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The "or" between the welcome buttons.
+  static const TextStyle authDivider = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A text link, such as Continue as guest.
+  static const TextStyle authLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The terms line; its two links are the same style at weight 700.
+  static const TextStyle authTerms = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.5,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The line that switches between sign-in and create account, and the link
+  /// at its end.
+  static const TextStyle authSwitch = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle authSwitchAction = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "Forgot password?".
+  static const TextStyle authSmallLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The message under a field that needs fixing.
+  static const TextStyle fieldError = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "Terms" and "Privacy Policy" in the terms line.
+  static const TextStyle authTermsLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: 1.5,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle splashWordmark = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 38,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -1.14, // -0.03em
+    height: 1,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle emptyStateTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 21,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.21, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle sectionTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 19,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.19, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle heroCardTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Row titles and buttons.
+  static const TextStyle rowTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Body text and inputs.
+  static const TextStyle body = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Hero subtitles and row meta lines.
+  static const TextStyle meta = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle fieldLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle navLabelActive = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle navLabelInactive = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+}

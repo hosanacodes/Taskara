@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/recurrence_rule.dart';
+import 'package:taskara/services/recurrence_service.dart';
 
 const _uuid = Uuid();
 
@@ -111,6 +112,28 @@ class RecurrenceRepository {
   /// A non-deleted task of the rule that is not done yet, if any.
   Future<TaskRow?> findOpenTask(String ruleId) =>
       _db.recurrenceRulesDao.findOpenTaskForRule(ruleId);
+
+  /// The occurrences of [rule] after [after] and before [before], in order,
+  /// within what is left of its number of times.
+  Future<List<DateTime>> occurrencesBetween(
+    RecurrenceRule rule, {
+    required DateTime after,
+    required DateTime before,
+  }) async {
+    final existing = await countLiveTasks(rule.id);
+    // A day apart at most, so this many always reach past [before].
+    final count = before.difference(after).inDays + 2;
+    if (count <= 0) return const [];
+    return const RecurrenceService()
+        .nextOccurrences(
+          rule,
+          after: after,
+          count: count,
+          existingCount: existing,
+        )
+        .where((date) => date.isBefore(before))
+        .toList();
+  }
 
   static String? _encodeDays(List<String>? days) =>
       days == null || days.isEmpty ? null : jsonEncode(days);

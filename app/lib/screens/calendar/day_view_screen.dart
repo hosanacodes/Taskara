@@ -10,6 +10,7 @@ import 'package:taskara/models/category.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
+import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/glass_theme.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/overdue_banner.dart';
@@ -438,7 +439,7 @@ class _Timeline extends StatelessWidget {
     return SingleChildScrollView(
       controller: scrollCtrl,
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 80),
+      padding: EdgeInsets.only(bottom: TaskaraMetrics.fabClearance(context)),
       child: SizedBox(
         height: totalH,
         child: Stack(

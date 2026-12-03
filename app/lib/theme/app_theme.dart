@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'taskara_tokens.dart';
 
 /// Root theme configuration for Taskara.
 /// Follows Android system light/dark setting — no in-app toggle.
@@ -48,6 +49,7 @@ abstract class AppTheme {
         seedColor: AppColors.accent,
         brightness: Brightness.light,
       ),
+      extensions: const [TaskaraTokens.light],
       scaffoldBackgroundColor: Colors.transparent,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -106,6 +108,7 @@ abstract class AppTheme {
         seedColor: AppColors.accent,
         brightness: Brightness.dark,
       ),
+      extensions: const [TaskaraTokens.dark],
       scaffoldBackgroundColor: Colors.transparent,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,

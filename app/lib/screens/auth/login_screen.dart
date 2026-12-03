@@ -1,14 +1,26 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_theme.dart';
+import '../../theme/taskara_metrics.dart';
+import '../../theme/taskara_text.dart';
+import '../../theme/taskara_tokens.dart';
 import '../../providers/auth_providers.dart';
 import '../../router/app_router.dart';
-import '../../widgets/auth_widgets.dart';
+import '../../widgets/taskara/taskara_auth_widgets.dart';
+import '../../widgets/taskara/taskara_background.dart';
 
+const String _title = 'Welcome to Taskara';
+const String _line =
+    'Sign in to keep your tasks backed up and in sync on every device.';
+
+/// The welcome screen: the first sign-in choice.
+///
+/// Reached from the splash for someone who is signed out, where it is the first
+/// screen. A guest can also open it, from Settings or from the sync button,
+/// and then it has a back arrow.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -16,42 +28,8 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen>
-    with SingleTickerProviderStateMixin {
-
-  final _emailController    = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _formKey            = GlobalKey<FormState>();
-
-  bool _obscurePassword = true;
-  bool _isLoading       = false;
-
-  late final AnimationController _entryController;
-  late final Animation<double>   _entryFade;
-  late final Animation<Offset>   _entrySlide;
-
-  @override
-  void initState() {
-    super.initState();
-    _entryController = AnimationController(
-      duration: const Duration(milliseconds: 550),
-      vsync: this,
-    );
-    _entryFade = CurvedAnimation(parent: _entryController, curve: Curves.easeOut);
-    _entrySlide = Tween<Offset>(
-      begin: const Offset(0, 0.06),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _entryController, curve: Curves.easeOutCubic));
-    _entryController.forward();
-  }
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _entryController.dispose();
-    super.dispose();
-  }
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  bool _isLoading = false;
 
   // ── Auth actions ──────────────────────────────────────────────────────────
 
@@ -59,7 +37,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     setState(() => _isLoading = true);
     try {
       await ref.read(authStateProvider.notifier).signInWithGoogle();
-      if (mounted) context.go(AppRoutes.dashboard);
+      // It returns without signing in when the person closes Google's account
+      // chooser; then there is nowhere to go.
+      if (mounted && ref.read(authStateProvider).isAuthenticated) {
+        context.go(AppRoutes.dashboard);
+      }
     } catch (e) {
       if (mounted) _showError('Google sign-in failed. Please try again.');
     } finally {
@@ -67,25 +49,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  Future<void> _signInWithEmail() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    setState(() => _isLoading = true);
-    try {
-      await ref.read(authStateProvider.notifier).signInWithEmail(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
-      if (mounted) context.go(AppRoutes.dashboard);
-    } catch (e) {
-      if (mounted) _showError('Invalid email or password.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+  Future<void> _continueAsGuest() async {
+    if (ref.read(authStateProvider).isGuest) {
+      // Already a guest, here from Settings or the sync button. Starting guest
+      // mode again would restart its clock, so just go back.
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(AppRoutes.dashboard);
+      }
+      return;
     }
-  }
-
-  void _continueAsGuest() {
-    ref.read(authStateProvider.notifier).continueAsGuest();
-    context.go(AppRoutes.dashboard);
+    await ref.read(authStateProvider.notifier).continueAsGuest();
+    if (mounted) context.go(AppRoutes.dashboard);
   }
 
   void _showError(String message) {
@@ -104,313 +80,214 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final size   = MediaQuery.of(context).size;
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: true,
-      body: Stack(
-        children: [
-          // Orbs
-          _buildOrbs(isDark, size),
-
-          SafeArea(
-            child: FadeTransition(
-              opacity: _entryFade,
-              child: SlideTransition(
-                position: _entrySlide,
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: ConstrainedBox(
-                    // Minimum height = full screen so content can be centred
-                    // even when keyboard is not shown
-                    constraints: BoxConstraints(
-                      minHeight: size.height -
-                          MediaQuery.of(context).padding.top -
-                          MediaQuery.of(context).padding.bottom,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.screenPadding,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const SizedBox(height: 48),
-                          _buildLogoSection(isDark),
-                          const SizedBox(height: 32),
-                          _buildCard(isDark),
-                          const SizedBox(height: 48),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    return MediaQuery.withClampedTextScaling(
+      minScaleFactor: TaskaraMetrics.minTextScale,
+      maxScaleFactor: TaskaraMetrics.maxTextScale,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: TaskaraBackground(
+          child: Material(
+            type: MaterialType.transparency,
+            child: LayoutBuilder(
+              builder: (context, constraints) =>
+                  _page(context, tokens, constraints.biggest),
             ),
           ),
-
-          if (_isLoading) const AuthLoadingOverlay(),
-        ],
+        ),
       ),
     );
   }
 
-  // ── Logo section ──────────────────────────────────────────────────────────
+  /// The page for a screen of [screen] size: the photo as tall as it can be,
+  /// the terms line at the bottom, and a scroll when they do not fit.
+  Widget _page(BuildContext context, TaskaraTokens tokens, Size screen) {
+    final top = TaskaraMetrics.authTopSpace(context);
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textWidth = screen.width - 2 * TaskaraMetrics.screenMarginAuth;
 
-  Widget _buildLogoSection(bool isDark) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Logomark
-        SizedBox(
-          width: 40, height: 40,
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0, top: 0,
-                child: Container(
-                  width: 21, height: 21,
-                  decoration: BoxDecoration(
-                    color: AppColors.accent.withOpacity(0.45),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-              Positioned(
-                right: 0, bottom: 0,
-                child: Container(
-                  width: 21, height: 21,
-                  decoration: const BoxDecoration(
-                    color: AppColors.accent,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Taskara',
-          style: AppTheme.titleLarge.copyWith(
-            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
+    // Flutter rounds each line of text up to a whole pixel, which a browser
+    // does not, so the title and the line sit in boxes as tall as the mockup
+    // makes them (34.5 and 2 x 21.75), and what follows stays in place.
+    int linesOf(InlineSpan text, double width, [TextAlign? align]) {
+      final painter = TextPainter(
+        text: text,
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+        textAlign: align ?? TextAlign.start,
+      )..layout(maxWidth: width);
+      final lines = painter.computeLineMetrics().length;
+      painter.dispose();
+      return lines;
+    }
+
+    final titleHeight = taskaraCssTextHeight(
+      textScaler,
+      TaskaraText.authTitleWelcome,
+      linesOf(
+        const TextSpan(text: _title, style: TaskaraText.authTitleWelcome),
+        textWidth,
+      ),
     );
-  }
+    final lineHeight = taskaraCssTextHeight(
+      textScaler,
+      TaskaraText.authLine,
+      linesOf(
+        const TextSpan(text: _line, style: TaskaraText.authLine),
+        textWidth,
+      ),
+    );
+    final termsHeight = taskaraCssTextHeight(
+      textScaler,
+      TaskaraText.authTerms,
+      linesOf(
+        TaskaraTermsLine.span(tokens),
+        screen.width - 2 * TaskaraMetrics.authTermsSideInset,
+        TextAlign.center,
+      ),
+    );
 
-  // ── Glass card ────────────────────────────────────────────────────────────
+    // What the photo has to leave room for: everything under it, and the
+    // terms line at the bottom.
+    final underPhoto = TaskaraMetrics.welcomeTitleTop +
+        titleHeight +
+        TaskaraMetrics.welcomeLineGap +
+        lineHeight +
+        TaskaraMetrics.welcomeButtonsTop +
+        TaskaraMetrics.primaryButtonHeight +
+        2 * TaskaraMetrics.authDividerMargin +
+        taskaraCssTextHeight(textScaler, TaskaraText.authDivider) +
+        TaskaraMetrics.emailSecondaryButtonHeight +
+        TaskaraMetrics.authLinkGap +
+        taskaraCssTextHeight(textScaler, TaskaraText.authLink) +
+        TaskaraMetrics.authLinkTapPadding;
+    final termsBlock = TaskaraMetrics.authTermsMinGap +
+        termsHeight +
+        TaskaraMetrics.authTermsBottom +
+        bottomInset;
+    final photoHeight = (screen.height - top - underPhoto - termsBlock).clamp(
+      TaskaraMetrics.welcomePhotoMinHeight,
+      TaskaraMetrics.welcomePhotoHeight,
+    );
 
-  Widget _buildCard(bool isDark) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppSpacing.radiusXL),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.glassFillDark : AppColors.glassFillLight,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusXL),
-            border: Border.all(
-              color: isDark ? AppColors.glassBorderDark : AppColors.glassBorderLight,
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isDark ? AppColors.glassShadowDark : AppColors.glassShadowLight,
-                blurRadius: 32,
-                offset: const Offset(0, 8),
+    final busy = _isLoading;
+
+    return SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: screen.height),
+        child: IntrinsicHeight(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: top),
+
+              // Photo card, with a back arrow when there is somewhere to go back to.
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TaskaraMetrics.screenMarginCard,
+                ),
+                child: TaskaraAuthPhotoCard(
+                  height: photoHeight,
+                  // Asked of this screen's own route. GoRouter's canPop would
+                  // also count a screen over this one, and a rebuild while
+                  // covered would leave an arrow here with nowhere to go.
+                  topLeft: (ModalRoute.canPopOf(context) ?? false)
+                      ? TaskaraPhotoBackButton(onTap: () => context.pop())
+                      : null,
+                ),
               ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 28,
-          ),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
 
-                GoogleButton(onTap: _isLoading ? null : _signInWithGoogle),
-
-                const SizedBox(height: 24),
-                const OrDivider(),
-                const SizedBox(height: 24),
-
-                GlassInput(
-                  controller: _emailController,
-                  hint: 'Email address',
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Email is required';
-                    if (!v.contains('@')) return 'Enter a valid email';
-                    return null;
-                  },
-                ),
-
-                const SizedBox(height: 14),
-
-                GlassInput(
-                  controller: _passwordController,
-                  hint: 'Password',
-                  obscure: _obscurePassword,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                      color: isDark
-                          ? AppColors.textSecondaryDark
-                          : AppColors.textSecondaryLight,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
+              // Heading and line.
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginAuth,
+                    TaskaraMetrics.welcomeTitleTop,
+                    TaskaraMetrics.screenMarginAuth,
+                    0,
                   ),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Password is required';
-                    return null;
-                  },
-                ),
-
-                // Forgot password
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => context.push(AppRoutes.forgotPassword),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      'Forgot password?',
-                      style: AppTheme.bodyMedium.copyWith(
-                        color: AppColors.accent,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                PrimaryButton(
-                  label: 'Sign in',
-                  onPressed: _isLoading ? null : _signInWithEmail,
-                ),
-
-                const SizedBox(height: 20),
-
-                // Guest
-                Center(
-                  child: TextButton(
-                    onPressed: _continueAsGuest,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      'Continue as Guest',
-                      style: AppTheme.bodyMedium.copyWith(
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                // Sign up
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      "Don't have an account? ",
-                      style: AppTheme.bodyMedium.copyWith(
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                        fontSize: 13,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () => context.push(AppRoutes.register),
-                      child: Text(
-                        'Sign up',
-                        style: AppTheme.bodyMedium.copyWith(
-                          color: AppColors.accent,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: titleHeight,
+                        child: Text(
+                          _title,
+                          style: TaskaraText.authTitleWelcome.copyWith(
+                            color: tokens.ink,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: TaskaraMetrics.welcomeLineGap),
+                      SizedBox(
+                        height: lineHeight,
+                        child: Text(
+                          _line,
+                          style: TaskaraText.authLine.copyWith(
+                            color: tokens.auth.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+
+              // The three ways in.
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginAuth,
+                    TaskaraMetrics.welcomeButtonsTop,
+                    TaskaraMetrics.screenMarginAuth,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TaskaraGoogleButton(
+                        onTap: busy ? null : _signInWithGoogle,
+                        loading: busy,
+                      ),
+                      const TaskaraOrDivider(),
+                      TaskaraFrostedButton.email(
+                        onTap: busy
+                            ? null
+                            : () => context.push(AppRoutes.loginEmail),
+                      ),
+                      // The link's tap area reaches past its text, so it
+                      // starts that much sooner.
+                      const SizedBox(
+                        height: TaskaraMetrics.authLinkGap -
+                            TaskaraMetrics.authLinkTapPadding,
+                      ),
+                      TaskaraTextLink(
+                        label: 'Continue as guest',
+                        onTap: busy ? null : _continueAsGuest,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const Spacer(),
+
+              // The terms line, a set distance above the bottom edge.
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: TaskaraMetrics.authTermsMinGap,
+                    bottom: TaskaraMetrics.authTermsBottom + bottomInset,
+                  ),
+                  child: const TaskaraTermsLine(),
+                ),
+              ),
+            ],
           ),
         ),
-      ),
-    );
-  }
-
-  // ── Orbs ──────────────────────────────────────────────────────────────────
-
-  Widget _buildOrbs(bool isDark, Size size) {
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          Positioned(
-            top: -size.height * 0.1,
-            right: -size.width * 0.2,
-            child: _BlurOrb(
-              size: size.width * 0.75,
-              color: AppColors.accent.withOpacity(isDark ? 0.2 : 0.11),
-            ),
-          ),
-          Positioned(
-            bottom: size.height * 0.1,
-            left: -size.width * 0.18,
-            child: _BlurOrb(
-              size: size.width * 0.65,
-              color: AppColors.statusOngoing.withOpacity(isDark ? 0.13 : 0.07),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Shared blur orb (used by both login + register) ───────────────────────────
-
-class _BlurOrb extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _BlurOrb({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
-      child: Container(
-        width: size, height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       ),
     );
   }

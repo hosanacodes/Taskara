@@ -13,6 +13,10 @@ import 'package:taskara/services/recurrence_instance.dart';
 
 const _uuid = Uuid();
 
+/// A week's recurring tasks, and the dates the open ones' rules produce later
+/// in that week.
+typedef RecurringWeekTasks = ({List<Task> tasks, List<DateTime> projected});
+
 /// Repository for all task-related data operations.
 ///
 /// Responsibilities:
@@ -132,6 +136,51 @@ class TaskRepository {
     return _db.tasksDao
         .watchRecurringDueSoon(from, to, userId)
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
+  }
+
+  /// Stream of the open tasks of [userId], plus those completed since
+  /// [startOfToday] — the input to the dashboard rules.
+  Stream<List<Task>> watchDashboardTasks(String userId, DateTime startOfToday) {
+    return _db.tasksDao
+        .watchDashboardTasks(userId, startOfToday.millisecondsSinceEpoch)
+        .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
+  }
+
+  /// Stream of the recurring tasks of [userId] due in the week that starts at
+  /// [weekStart] (local midnight), any status, each with its rule. Also gives
+  /// the dates the rules of the open ones produce later in that week.
+  Stream<RecurringWeekTasks> watchRecurringWeek(
+    String userId,
+    DateTime weekStart,
+  ) {
+    final weekEnd =
+        DateTime(weekStart.year, weekStart.month, weekStart.day + 7);
+    return _db.tasksDao
+        .watchRecurringTasksDueBetween(
+          userId,
+          weekStart.millisecondsSinceEpoch,
+          weekEnd.millisecondsSinceEpoch,
+        )
+        .asyncMap((rows) async {
+      final tasks = await Future.wait(rows.map(_hydrate));
+      final projected = <DateTime>[];
+      for (final task in tasks) {
+        final rule = task.recurrence;
+        final due = task.dueAt;
+        if (task.isDone || rule == null || due == null) continue;
+        projected.addAll(await _rules.occurrencesBetween(
+          rule,
+          after: due.toLocal(),
+          before: weekEnd,
+        ));
+      }
+      return (tasks: tasks, projected: projected);
+    });
+  }
+
+  /// Stream of whether [userId] has any task at all.
+  Stream<bool> watchHasAnyTask(String userId) {
+    return _db.tasksDao.watchHasAnyTask(userId);
   }
 
   /// Stream of a single task by ID — watched by Task Detail screen.
@@ -265,6 +314,7 @@ class TaskRepository {
         categoryId: Value(categoryId),
         isRecurring: Value(isRecurring),
         recurrenceId: Value(recurrenceId),
+        completedAt: Value(status == 'done' ? now : null),
         createdAt: Value(now),
         updatedAt: Value(now),
       );
@@ -277,6 +327,9 @@ class TaskRepository {
       final row = await _db.tasksDao.getTaskById(id);
       final task = await _hydrate(row!);
       await _enqueue(id, 'create', task.toJson());
+
+      // A repeating task created already done starts its series at once.
+      if (task.isDone) await _createNextInSeries(id, now);
       return task;
     });
   }
@@ -345,6 +398,10 @@ class TaskRepository {
 
   /// Writes [task] over its row and enqueues the update.
   Future<Task> _writeTask(Task task, int now) async {
+    // A done task keeps its completion time or gets one now; others have none.
+    final completedAt = task.isDone
+        ? task.completedAt ?? DateTime.fromMillisecondsSinceEpoch(now)
+        : null;
     final companion = TasksTableCompanion(
       id: Value(task.id),
       userId: Value(task.userId),
@@ -358,7 +415,7 @@ class TaskRepository {
       categoryId: Value(task.categoryId),
       isRecurring: Value(task.isRecurring),
       recurrenceId: Value(task.recurrenceId),
-      completedAt: Value(task.completedAt?.millisecondsSinceEpoch),
+      completedAt: Value(completedAt?.millisecondsSinceEpoch),
       createdAt: Value(task.createdAt.millisecondsSinceEpoch),
       updatedAt: Value(now),
     );
@@ -367,7 +424,28 @@ class TaskRepository {
     await _db.tasksDao.setTagsForTask(
         task.id, task.tags.map((t) => t.id).toList());
 
-    final updated = task.copyWith(updatedAt: DateTime.fromMillisecondsSinceEpoch(now));
+    // Built with the constructor because copyWith cannot clear completedAt.
+    final updated = Task(
+      id: task.id,
+      userId: task.userId,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      startAt: task.startAt,
+      dueAt: task.dueAt,
+      durationMins: task.durationMins,
+      categoryId: task.categoryId,
+      recurrenceId: task.recurrenceId,
+      isRecurring: task.isRecurring,
+      completedAt: completedAt,
+      createdAt: task.createdAt,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(now),
+      deletedAt: task.deletedAt,
+      tags: task.tags,
+      subtasks: task.subtasks,
+      recurrence: task.recurrence,
+    );
     await _enqueue(task.id, 'update', updated.toJson());
     return updated;
   }

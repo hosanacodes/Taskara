@@ -75,6 +75,42 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watch();
   }
 
+  /// Non-deleted tasks of [userId] that are not done, or were completed at or
+  /// after [startOfToday].
+  Stream<List<TaskRow>> watchDashboardTasks(String userId, int startOfToday) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              (t.status.isNotIn(['done']) |
+                  t.completedAt.isBiggerOrEqualValue(startOfToday))))
+        .watch();
+  }
+
+  /// Non-deleted recurring tasks of [userId] that follow a rule and are due
+  /// at or after [fromTs] and before [toTs], whatever their status.
+  Stream<List<TaskRow>> watchRecurringTasksDueBetween(
+      String userId, int fromTs, int toTs) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              t.isRecurring.equals(true) &
+              t.recurrenceId.isNotNull() &
+              t.dueAt.isBiggerOrEqualValue(fromTs) &
+              t.dueAt.isSmallerThanValue(toTs)))
+        .watch();
+  }
+
+  /// Whether [userId] has at least one non-deleted task of any status.
+  Stream<bool> watchHasAnyTask(String userId) {
+    return (select(tasksTable)
+          ..where((t) => t.deletedAt.isNull() & t.userId.equals(userId))
+          ..limit(1))
+        .watch()
+        .map((rows) => rows.isNotEmpty);
+  }
+
   Stream<TaskRow?> watchTaskById(String id) {
     return (select(tasksTable)..where((t) => t.id.equals(id)))
         .watchSingleOrNull();

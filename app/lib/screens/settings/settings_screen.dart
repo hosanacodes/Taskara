@@ -3,12 +3,14 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:taskara/models/category.dart';
 import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/providers/notification_providers.dart';
+import 'package:taskara/router/app_router.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/widgets/glass_container.dart';
 import 'package:taskara/widgets/guest_nudge_sheet.dart';
@@ -65,7 +67,8 @@ class SettingsScreen extends ConsumerWidget {
               primary: primary,
               secondary: secondary,
               onSignOut: () => _confirmSignOut(context, ref),
-              onSignUpTap: () => GuestNudgeSheet.show(context),
+              // A guest gets the welcome screen, with a back arrow, to sign in.
+              onSignUpTap: () => context.push(AppRoutes.login),
             ),
             const SizedBox(height: 20),
 

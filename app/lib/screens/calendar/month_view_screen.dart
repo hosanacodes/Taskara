@@ -10,6 +10,7 @@ import 'package:taskara/models/category.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
+import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/widgets/task_card.dart';
 import 'package:taskara/widgets/status_badge.dart';
@@ -64,13 +65,20 @@ class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
           _WeekdayRow(secondary: secondary),
           const SizedBox(height: 4),
           // ── Calendar grid ────────────────────────────────────────────────
+          // The grid does not scroll, so it ends above the nav and the add
+          // button, which sits over the last row's weekend cells otherwise.
           Expanded(
-            child: _MonthGrid(
-              month: _month,
-              catMap: catMap,
-              isDark: isDark,
-              secondary: secondary,
-              onDayTap: (day) => _showDaySheet(context, day, catMap),
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: TaskaraMetrics.fabClearance(context),
+              ),
+              child: _MonthGrid(
+                month: _month,
+                catMap: catMap,
+                isDark: isDark,
+                secondary: secondary,
+                onDayTap: (day) => _showDaySheet(context, day, catMap),
+              ),
             ),
           ),
         ],
@@ -87,6 +95,9 @@ class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
       context: ctx,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      // On the root navigator so the sheet sits above the shell's nav bar and
+      // add button instead of behind them.
+      useRootNavigator: true,
       builder: (_) => _DaySheet(day: day, catMap: catMap),
     );
   }

@@ -1,0 +1,571 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+/// Redesign shape and spacing, in logical pixels on a 390 x 844 frame.
+abstract class TaskaraMetrics {
+  // ── Margins and gaps ──────────────────────────────────────────────────────
+
+  /// Screen side margin for cards.
+  static const double screenMarginCard = 16;
+
+  /// Screen side margin for the header.
+  static const double screenMarginHeader = 20;
+
+  /// Screen side margin for auth text and buttons.
+  static const double screenMarginAuth = 24;
+
+  static const double cardGap = 12;
+  static const double heroTopGap = 14;
+
+  // ── Radii ─────────────────────────────────────────────────────────────────
+
+  static const double radiusHero = 28;
+  static const double radiusSectionCard = 26;
+  static const double radiusNavBar = 26;
+  static const double radiusLoginPhotoCard = 32;
+  static const double radiusAuthPhotoBand = 28;
+  static const double radiusPrimaryButton = 18;
+  static const double radiusFab = 18;
+  static const double radiusInput = 16;
+  static const double radiusRowTile = 16;
+  static const double radiusHeaderIconButton = 14;
+  static const double radiusNavPill = 14;
+
+  // Round buttons: half their size.
+  static const double radiusCompleteCircle = completeCircleSize / 2;
+  static const double radiusCardArrowButton = cardArrowButtonSize / 2;
+
+  // ── Sizes ─────────────────────────────────────────────────────────────────
+
+  static const double headerIconButtonSize = 42;
+  static const double rowTileSize = 52;
+  static const double completeCircleSize = 32;
+  static const double completeCircleBorderWidth = 2;
+
+  /// The border uses the circle's own colour at this opacity.
+  static const double completeCircleBorderOpacity = 0.5;
+
+  static const double completeCircleTickSize = 14;
+
+  static const double cardArrowButtonSize = 34;
+  static const double fabSize = 56;
+  static const double navBarHeight = 70;
+
+  /// Distance of the nav bar from the left, right and bottom edges.
+  static const double navBarInset = 14;
+
+  static const double navPillWidth = 46;
+  static const double navPillHeight = 28;
+  static const double inputHeight = 54;
+  static const double primaryButtonHeight = 56;
+  static const double emailSecondaryButtonHeight = 54;
+  static const double buttonBorderWidth = 1;
+
+  // ── Text scale ────────────────────────────────────────────────────────────
+
+  /// The redesigned screens follow the font size setting between these two.
+  /// Not mockup values.
+  static const double minTextScale = 0.9;
+  static const double maxTextScale = 1.2;
+
+  // ── Dashboard header ──────────────────────────────────────────────────────
+
+  /// Measured from the top of the screen, behind the status bar.
+  static const double headerTopPadding = 42;
+
+  /// Least space between the status bar and a header. Not a mockup value.
+  static const double statusBarHeaderGap = 12;
+
+  /// The strip behind the status bar fades out over this much. Not a mockup
+  /// value.
+  static const double statusBarStripFade = 8;
+
+  /// Back arrow, as on the email sign-in mockup.
+  static const double backIconSize = 20;
+
+  static const double headerButtonGap = 10;
+  static const double greetingDateGap = 2;
+  static const double headerIconSize = 21;
+
+  /// 22 top padding, 222 stage, 8 gap, 7 page dots and 14 bottom padding.
+  static const double heroHeight = 273;
+
+  // ── Hero carousel ─────────────────────────────────────────────────────────
+
+  static const double heroPaddingTop = 22;
+  static const double heroPaddingBottom = 14;
+  static const double heroStageHeight = 222;
+
+  static const double heroItemWidth = 320;
+  static const EdgeInsets heroItemPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 6,
+  );
+
+  /// From one item's left edge to the next (340 - 19 on a 358 wide hero).
+  static const double heroItemSpacing = 321;
+
+  /// A neighbour sits this much lower than the centre item.
+  static const double heroNeighbourDrop = 22;
+
+  /// A neighbour's tilt in degrees: positive on the right, negative on the left.
+  static const double heroNeighbourTilt = 7;
+
+  static const double heroNeighbourOpacity = 0.6;
+
+  static const double heroArtWidth = 300;
+  static const double heroArtHeight = 127;
+
+  /// Between the art and the title row.
+  static const double heroArtTitleGap = 14;
+
+  /// Extra side inset of the title row.
+  static const double heroTitleRowInset = 6;
+
+  static const double heroTitleSubtitleGap = 2;
+
+  /// Between the stage and the page dots.
+  static const double heroDotsGap = 8;
+
+  static const double heroDotSize = 7;
+  static const double heroDotSpacing = 6;
+
+  /// Inactive dots use the hero text colour at this opacity.
+  static const double heroDotInactiveOpacity = 0.45;
+
+  /// Arrow chip on the right of the title row; its fill is the hero text
+  /// colour at [heroArrowChipFillOpacity].
+  static const double heroArrowChipSize = 28;
+  static const double heroArrowChipFillOpacity = 0.2;
+  static const double heroArrowIconSize = 14;
+  static const double heroArrowIconStroke = 2.4;
+
+  /// Today's progress ring on the right of the title row; its track is the
+  /// hero text colour at [heroRingTrackOpacity].
+  static const double heroRingSize = 30;
+  static const double heroRingRadius = 11;
+  static const double heroRingStroke = 4;
+  static const double heroRingTrackOpacity = 0.3;
+
+  // ── Section card ──────────────────────────────────────────────────────────
+
+  static const EdgeInsets sectionCardPadding = EdgeInsets.fromLTRB(
+    16,
+    16,
+    16,
+    6,
+  );
+
+  /// Extra side inset of the title row inside a section card.
+  static const double sectionTitleInset = 2;
+
+  static const double cardArrowIconSize = 17;
+
+  /// Hairline between two rows.
+  static const double sectionDividerHeight = 1;
+
+  /// Measured from the left edge of the rows.
+  static const double sectionDividerInset = 58;
+
+  // ── Task row ──────────────────────────────────────────────────────────────
+
+  static const double taskRowVerticalPadding = 10;
+
+  /// Between the tile, the text and the trailing control.
+  static const double taskRowGap = 12;
+
+  /// Between the title and the meta lines.
+  static const double taskRowLineGap = 1;
+
+  /// The strike drawn through a completed title, as a multiple of the font's
+  /// own strike-through thickness.
+  static const double taskRowStrikeThickness = 1.6;
+
+  // ── Empty state ───────────────────────────────────────────────────────────
+
+  /// The indigo block that replaces the hero carousel.
+  static const EdgeInsets emptyHeroPadding = EdgeInsets.fromLTRB(24, 20, 24, 20);
+
+  static const double emptyArtWidth = 260;
+  static const double emptyArtHeight = 130;
+
+  /// Between the art and the title.
+  static const double emptyArtTitleGap = 12;
+
+  /// Between the title and the line under it.
+  static const double emptyTitleLineGap = 5;
+
+  /// The line under the title wraps at this width.
+  static const double emptyLineMaxWidth = 250;
+
+  /// Between the line and the button.
+  static const double emptyLineButtonGap = 14;
+
+  static const double emptyButtonHeight = 44;
+  static const double emptyButtonRadius = 23;
+  static const EdgeInsets emptyButtonPadding = EdgeInsets.fromLTRB(16, 0, 22, 0);
+
+  /// Between the plus and the label.
+  static const double emptyButtonIconGap = 8;
+  static const double emptyButtonIconSize = 18;
+
+  static const List<BoxShadow> emptyButtonShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(27, 29, 110, 0.28),
+      offset: Offset(0, 8),
+      blurRadius: 18,
+    ),
+  ];
+
+  /// The "What Taskara does for you" card.
+  static const EdgeInsets featureCardPadding = EdgeInsets.fromLTRB(
+    16,
+    16,
+    16,
+    8,
+  );
+
+  /// Between the card title and the first row.
+  static const double featureTitleBottom = 2;
+
+  static const double featureRowVerticalPadding = 9;
+
+  /// Between a row's title and its line.
+  static const double featureRowLineGap = 2;
+
+  /// Measured from the left edge of the rows.
+  static const double featureDividerInset = 64;
+
+  // ── Caught-up state ───────────────────────────────────────────────────────
+
+  static const EdgeInsets caughtUpCardPadding = EdgeInsets.fromLTRB(
+    10,
+    8,
+    16,
+    8,
+  );
+
+  static const double caughtUpArtWidth = 104;
+  static const double caughtUpArtHeight = 84;
+
+  /// Between the art and the text.
+  static const double caughtUpArtTextGap = 8;
+
+  /// Between the title and the line under it.
+  static const double caughtUpTitleLineGap = 3;
+
+  // ── Logo and app tile ─────────────────────────────────────────────────────
+  // The tile is drawn at this reference size and scaled to the size asked for.
+
+  static const double logoTileReferenceSize = 112;
+  static const double logoTileRadius = 32;
+  static const double logoTilePadding = 15;
+  static const double logoTileShadowOffsetY = 18;
+
+  /// The CSS blur value.
+  static const double logoTileShadowBlur = 37;
+
+  /// The soft highlight's centre, as a fraction of the tile, and where it has
+  /// faded out, as a fraction of its distance to the farthest corner.
+  static const FractionalOffset logoTileHighlightCenter =
+      FractionalOffset(0.28, 0.14);
+  static const double logoTileHighlightStop = 0.55;
+
+  /// The 1 px light edge along the top is not scaled.
+  static const double logoTileRimHeight = 1;
+
+  // ── Splash ────────────────────────────────────────────────────────────────
+
+  static const double splashTileSize = 112;
+  static const double splashWordmarkGap = 28;
+
+  /// Kept clear at the bottom, so the centred tile and wordmark sit this much
+  /// higher than the middle.
+  static const double splashBottomSpace = 40;
+
+  static const double splashGlowSize = 420;
+
+  /// The glow's centre sits this far above the middle of the screen.
+  static const double splashGlowRise = 30;
+
+  /// The glow has faded out at this fraction of its distance to the farthest
+  /// corner.
+  static const double splashGlowStop = 0.65;
+
+  // ── Welcome screen ────────────────────────────────────────────────────────
+
+  static const double welcomePhotoHeight = 392;
+
+  /// The photo shrinks to this on a short screen before the page scrolls. Not
+  /// a mockup value.
+  static const double welcomePhotoMinHeight = 300;
+
+  /// The photo's position in its card: 50% across, 45% down.
+  static const Alignment welcomePhotoAlignment = Alignment(0, -0.1);
+
+  static const double welcomeTitleTop = 30;
+  static const double welcomeLineGap = 8;
+  static const double welcomeButtonsTop = 26;
+
+  /// Between a button's icon and its label.
+  static const double authButtonIconGap = 12;
+  static const double authButtonIconSize = 20;
+
+  /// Above and below the "or" row.
+  static const double authDividerMargin = 18;
+
+  /// Between the hairlines and the "or".
+  static const double authDividerGap = 12;
+  static const double authDividerThickness = 1;
+
+  /// From the email button to the guest link's text.
+  static const double authLinkGap = 18;
+
+  /// Extra room round the guest link's text that takes a tap. Not a mockup
+  /// value; the text itself stays where the mockup puts it.
+  static const double authLinkTapPadding = 10;
+
+  static const double authTermsSideInset = 32;
+  static const double authTermsBottom = 28;
+
+  /// Least space between the last control and the terms line when the page is
+  /// short. Not a mockup value.
+  static const double authTermsMinGap = 12;
+
+  /// The spinner that replaces the Google mark while signing in. Not mockup
+  /// values.
+  static const double authSpinnerSize = 20;
+  static const double authSpinnerStroke = 2.4;
+
+  /// A button laid over a photo, such as the welcome screen's back arrow.
+  static const double photoButtonInset = 14;
+  static const double photoButtonBlurSigma = 16;
+  static const double photoButtonIconStroke = 2.2;
+
+  // ── Email sign-in and create account ──────────────────────────────────────
+
+  static const double photoBandHeight = 168;
+
+  /// The square photo in the band: this high, its top this far above the
+  /// band's, so the band shows the top of the phone and the skyline.
+  static const double photoBandImageHeight = 358;
+  static const double photoBandImageTop = -34;
+
+  /// The indigo fade along the band's bottom edge.
+  static const double photoBandFadeHeight = 70;
+
+  static const double formTitleTop = 22;
+  static const double formTitleLineGap = 6;
+
+  /// Above the form card.
+  static const double formCardTop = 16;
+  static const EdgeInsets formCardPadding = EdgeInsets.fromLTRB(18, 4, 18, 18);
+
+  /// Above each field's label, and between the label and its box.
+  static const double fieldTop = 14;
+  static const double fieldLabelGap = 8;
+
+  /// Inside a field's box: at its sides, and between its parts.
+  static const double fieldSidePadding = 16;
+  static const double fieldIconGap = 12;
+  static const double fieldIconSize = 20;
+
+  /// Tap area of the show and hide button, round its icon. Not a mockup value.
+  static const double fieldEyeTapSize = 40;
+
+  /// Between a field and the message under it. Not a mockup value.
+  static const double fieldErrorGap = 6;
+
+  /// Above "Forgot password?".
+  static const double forgotTop = 12;
+
+  /// Above the primary button: under "Forgot password?", or under a field.
+  static const double primaryAfterLinkTop = 18;
+  static const double primaryAfterFieldTop = 20;
+
+  /// Above the switch line under the form card.
+  static const double switchLinkTop = 20;
+
+  /// The "or" and Google button pinned to the bottom.
+  static const double footerBottom = 34;
+  static const double footerDividerGap = 16;
+
+  /// Least space between the switch line and the pinned block when the page is
+  /// short. Not a mockup value.
+  static const double footerMinGap = 16;
+
+  /// Space above the first thing on an auth screen: the mockup's, or more
+  /// under a tall status bar.
+  static double authTopSpace(BuildContext context) {
+    return math.max(
+      screenMarginCard,
+      MediaQuery.paddingOf(context).top + statusBarHeaderGap,
+    );
+  }
+
+  // ── Motion ────────────────────────────────────────────────────────────────
+  // The dashboard's timing table (ui-spec section 7), in milliseconds. Entrances
+  // use cubic-bezier(0.2, 0.8, 0.2, 1). The tap-to-complete times are not in the
+  // table; they are the agreed "about" values.
+
+  /// Draw, rise and grow: gauge segments, ticks, loop line, columns, bars.
+  static const int motionDrawMs = 770;
+  static const int motionPopMs = 630; // pop and drop
+  static const int motionFadeMs = 560;
+  static const int motionUpMs = 700; // cards, button and card fan
+  static const int motionRollMs = 910;
+  static const int motionSweepMs = 840; // ring, wedge and clock hands
+  static const int motionPulseMs = 2400;
+
+  static const List<int> motionGaugeDelays = [0, 220, 440];
+  static const int motionRollDelay = 140;
+  static const int motionRingDelay = 210;
+  static const List<int> motionBarDelays = [250, 430];
+  static const List<int> motionBarLabelDelays = [750, 930];
+  static const int motionColumnStep = 120;
+  static const int motionBadgeDelay = 600;
+  static const List<int> motionRayDelays = [750, 800, 850];
+  static const int motionBadgeDotDelay = 800;
+  static const int motionBadgeStemDelay = 900;
+  static const int motionDayPopStep = 70;
+  static const int motionTickDelay = 450;
+  static const int motionTickStep = 150;
+  static const int motionLoopDelay = 700;
+  static const int motionArrowheadDelay = 1350;
+  static const int motionTileStep = 140;
+  static const List<int> motionCardDelays = [290, 430];
+  static const int motionFanDelay = 140;
+  static const int motionButtonDelay = 450;
+  static const int motionEmptyBadgeDelay = 550;
+  static const int motionMintTickDelay = 750;
+  static const int motionCheckDelay = 500;
+  static const int motionCheckStep = 180;
+
+  /// A card tick starts this long after its circle.
+  static const int motionCheckTickLag = 150;
+
+  static const double motionCardRise = 18;
+  static const double motionTileDrop = 10;
+  static const double motionPopOvershoot = 1.12;
+  static const double motionPulseScale = 1.08;
+  static const double motionFanDegrees = 16;
+  static const double motionHandsStartDegrees = -150;
+
+  /// The empty-state dots: one loop each, alternating, started part-way in.
+  static const List<int> motionDotMs = [3100, 3800, 4500, 5200];
+  static const List<int> motionDotOffsetMs = [900, 1800, 2700, 3600];
+  static const double motionDotDriftFrom = 3;
+  static const double motionDotDriftTo = -5;
+  static const double motionDotScaleFrom = 0.7;
+  static const double motionDotScaleTo = 1.15;
+  static const double motionDotOpacityFrom = 0.25;
+
+  /// Tap to complete, in order: the circle fills with green, its tick draws and
+  /// it bounces; a line strikes the title while the text dims; the row holds so
+  /// the strike can be seen; then it fades and folds away.
+  static const int motionCompleteCircleMs = 350;
+  static const int motionCompleteStrikeMs = 250;
+  static const int motionCompleteHoldMs = 300;
+  static const int motionCompleteFoldMs = 300;
+  static const int motionCompleteTotalMs = motionCompleteCircleMs +
+      motionCompleteStrikeMs +
+      motionCompleteHoldMs +
+      motionCompleteFoldMs;
+
+  /// The circle grows to this size at the top of its bounce, then settles at 1.
+  static const double motionCompleteBounceScale = 1.18;
+
+  /// The title and meta lines dim to this opacity while the strike draws.
+  static const double motionCompleteDimOpacity = 0.55;
+
+  // ── Auth transitions ──────────────────────────────────────────────────────
+  // Between welcome, email sign-in and create account. Back plays each one in
+  // reverse. Not in the mockups.
+
+  /// Welcome's photo card becomes the band of a form screen.
+  static const Duration authMorphDuration = Duration(milliseconds: 420);
+
+  /// Email sign-in and create account change places under a still band.
+  static const Duration authSwitchDuration = Duration(milliseconds: 220);
+
+  /// Either of the two, as a plain cross-fade, when the system's remove
+  /// animations setting is on.
+  static const Duration authReducedDuration = Duration(milliseconds: 120);
+
+  /// The standard emphasised curve, the same one the dashboard enters with.
+  static const Cubic authCurve = Cubic(0.2, 0.8, 0.2, 1);
+
+  /// Shares of the morph: welcome's content leaves, the form's content arrives,
+  /// and the band's fade and back button arrive.
+  static const Interval authLeaveInterval = Interval(0, 0.4, curve: authCurve);
+  static const Interval authEnterInterval = Interval(0.4, 1, curve: authCurve);
+  static const Interval authBandChromeInterval = Interval(
+    2 / 3,
+    1,
+    curve: authCurve,
+  );
+
+  /// How far welcome's content rises as it leaves, the form's as it arrives,
+  /// and the new form's when the two forms change places.
+  static const double authLeaveRise = 12;
+  static const double authEnterRise = 16;
+  static const double authSwitchRise = 8;
+
+  /// The longest a transition waits for the keyboard to close.
+  static const Duration authKeyboardWait = Duration(milliseconds: 600);
+
+  // ── Bottom nav ────────────────────────────────────────────────────────────
+
+  /// Between the bar's border and the space shared out round the items.
+  static const double navBarSidePadding = 6;
+
+  /// The nav's backdrop blur, a sigma of its own. The card recipe's 20 costs the
+  /// GPU about 14 ms a frame on the test phone, which is nearly a whole frame;
+  /// from 8 down the cost stops falling.
+  static const double navBlurSigma = 8;
+
+  /// The page colour laid under the nav's glass at this opacity, so content
+  /// scrolled behind the bar shows through faintly.
+  static const double navUnderlayOpacity = 0.6;
+
+  static const double navItemWidth = 76;
+  static const double navIconSize = 22;
+
+  /// Between the icon pill and the label.
+  static const double navPillLabelGap = 3;
+
+  // ── Floating action button ────────────────────────────────────────────────
+
+  static const double fabRight = 22;
+  static const double fabBottom = 100;
+  static const double fabIconSize = 26;
+
+  /// Same in light and dark.
+  static const List<BoxShadow> fabShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(67, 56, 202, 0.38),
+      offset: Offset(0, 10),
+      blurRadius: 24,
+    ),
+  ];
+
+  // ── Clearance under the floating nav ──────────────────────────────────────
+
+  /// Bottom space a screen inside the main shell leaves clear so nothing sits
+  /// behind the floating nav bar: the bar, its inset, the system inset and a
+  /// card gap.
+  static double navClearance(BuildContext context) =>
+      navBarHeight +
+      navBarInset +
+      MediaQuery.viewPaddingOf(context).bottom +
+      cardGap;
+
+  /// Bottom space for screens that also show the add button: up to the top of
+  /// the button, plus a card gap.
+  static double fabClearance(BuildContext context) =>
+      fabBottom +
+      fabSize +
+      MediaQuery.viewPaddingOf(context).bottom +
+      cardGap;
+}

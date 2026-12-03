@@ -11,6 +11,7 @@ class User(Base):
     email      = Column(String, unique=True, nullable=True)
     google_id  = Column(String, unique=True, nullable=True)
     password   = Column(String, nullable=True)          # null for Google OAuth users
+    name       = Column(String, nullable=True)          # display name; null when unknown
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
 

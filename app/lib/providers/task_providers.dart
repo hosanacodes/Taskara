@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/database/app_database.dart';
+import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
@@ -59,6 +63,100 @@ final upcomingTasksProvider = StreamProvider<List<Task>>((ref) {
 /// Recurring tasks due soon — powers Dashboard Recurring Due Soon card.
 final recurringDueSoonProvider = StreamProvider<List<Task>>((ref) {
   return ref.watch(taskRepositoryProvider).watchRecurringDueSoon(_userId(ref));
+});
+
+// ── Dashboard data ────────────────────────────────────────────────────────────
+
+/// The current time: at start, at the top of every minute, and when the app
+/// returns to the foreground.
+class DashboardClockNotifier extends Notifier<DateTime> {
+  Timer? _timer;
+
+  @override
+  DateTime build() {
+    final lifecycle = AppLifecycleListener(onResume: _tick);
+    ref.onDispose(() {
+      _timer?.cancel();
+      lifecycle.dispose();
+    });
+    final now = DateTime.now();
+    _scheduleNextMinute(now);
+    return now;
+  }
+
+  void _tick() {
+    final now = DateTime.now();
+    state = now;
+    _scheduleNextMinute(now);
+  }
+
+  void _scheduleNextMinute(DateTime now) {
+    _timer?.cancel();
+    _timer = Timer(
+      const Duration(minutes: 1) -
+          Duration(seconds: now.second, milliseconds: now.millisecond),
+      _tick,
+    );
+  }
+}
+
+final dashboardClockProvider =
+    NotifierProvider<DashboardClockNotifier, DateTime>(
+        DashboardClockNotifier.new);
+
+// Keyed by user, so a user switch never shows the previous user's data. A new
+// day re-runs the task query and keeps the last list until the result arrives.
+final _dashboardTasksProvider =
+    StreamProvider.family<List<Task>, String>((ref, userId) {
+  final startOfToday = ref.watch(dashboardClockProvider
+      .select((now) => DateTime(now.year, now.month, now.day)));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchDashboardTasks(userId, startOfToday);
+});
+
+final _hasAnyTaskProvider = StreamProvider.family<bool, String>((ref, userId) {
+  return ref.watch(taskRepositoryProvider).watchHasAnyTask(userId);
+});
+
+// The recurring tasks due this week, Monday to Sunday. A new week re-runs the
+// query.
+final _recurringWeekProvider =
+    StreamProvider.family<RecurringWeekTasks, String>((ref, userId) {
+  final weekStart = ref.watch(dashboardClockProvider.select(
+      (now) => DateTime(now.year, now.month, now.day - (now.weekday - 1))));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchRecurringWeek(userId, weekStart);
+});
+
+/// Everything the redesigned dashboard shows. Recalculated when tasks change
+/// and when the clock moves.
+final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
+  final userId = _userId(ref);
+  final now = ref.watch(dashboardClockProvider);
+  final tasks = ref.watch(_dashboardTasksProvider(userId));
+  final hasAnyTask = ref.watch(_hasAnyTaskProvider(userId));
+  final recurringWeek = ref.watch(_recurringWeekProvider(userId));
+
+  for (final source in <AsyncValue<Object>>[tasks, hasAnyTask, recurringWeek]) {
+    if (source.hasError) {
+      return AsyncError(source.error!, source.stackTrace!);
+    }
+  }
+  final taskList = tasks.value;
+  final any = hasAnyTask.value;
+  final week = recurringWeek.value;
+  if (taskList == null || any == null || week == null) {
+    return const AsyncLoading();
+  }
+  return AsyncData(buildDashboardData(
+    taskList,
+    now,
+    any,
+    recurringWeekTasks: week.tasks,
+    projectedRecurringDates: week.projected,
+  ));
 });
 
 /// Single task by ID — watched by Task Detail screen.
