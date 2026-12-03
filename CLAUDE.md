@@ -30,7 +30,10 @@ Read only what a task needs. If a listed file does not exist yet, say so; do not
 ## Flutter
 - Riverpod 3 patterns only.
 - Layering is UI -> provider -> repository -> DAO. Do not skip layers.
-- Never hand-edit `*.g.dart`; run `dart run build_runner build` in `app/`.
+- Never hand-edit `*.g.dart`; run `D:\SDKs\flutter-3.41.3\bin\dart.bat run build_runner build`
+  in `app/`.
+- Run all flutter commands with `D:\SDKs\flutter-3.41.3\bin\flutter.bat`. Revert any file
+  another SDK rewrites.
 - Colours and spacing come from `app/lib/theme` only.
 
 ## Backend
