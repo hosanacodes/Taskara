@@ -259,6 +259,64 @@ abstract class TaskaraText {
     fontFeatures: _figures,
   );
 
+  // ── Calendar week ─────────────────────────────────────────────────────────
+
+  /// The week's dates, its total, and how much of it is done, in the hero.
+  static const TextStyle calendarWeekRange = authDivider;
+
+  static const TextStyle calendarWeekTotal = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 28,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.56, // -0.02em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarWeekProgress = meta;
+
+  /// A day letter under the hero's bars, a row's weekday, and the line under a
+  /// chip's title.
+  static const TextStyle calendarCaption = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Today's day letter.
+  static const TextStyle calendarChartLetterToday = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Today's weekday beside its row.
+  static const TextStyle calendarRowWeekdayToday = calendarDurationLabel;
+
+  /// The date beside a row.
+  static const TextStyle calendarRowNumber = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarChipTitle = fieldLabel;
+
+  static const TextStyle calendarNothingPlanned = meta;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

@@ -200,6 +200,8 @@ abstract class TaskaraAccents {
   static const Color heroTextSecondary = Color.fromRGBO(255, 255, 255, 0.8);
   static const Color heroLine = Color.fromRGBO(255, 255, 255, 0.38);
   static const Color heroSoftFill = Color.fromRGBO(255, 255, 255, 0.16);
+  /// The day letters under the Calendar Week hero's bars.
+  static const Color heroTextFaint = Color.fromRGBO(255, 255, 255, 0.7);
 
   // ── Logo (logo-mark.svg) ──────────────────────────────────────────────────
 

@@ -264,6 +264,149 @@ abstract class TaskaraMetrics {
   /// The circle of a repeat that has no task yet. Not a mockup value.
   static const double calendarProjectedOpacity = 0.4;
 
+  // ── Calendar week: hero ───────────────────────────────────────────────────
+
+  static const EdgeInsets calendarWeekHeroPadding = EdgeInsets.fromLTRB(
+    20,
+    16,
+    18,
+    14,
+  );
+
+  /// Above the week's total, and above the line under it.
+  static const double calendarWeekHeroLineGap = 2;
+
+  /// Least space between the hero's text and its chart. Not a mockup value.
+  static const double calendarWeekHeroGap = 12;
+
+  /// Under the hero, in light and dark alike. The blur is the CSS value.
+  static const List<BoxShadow> calendarWeekHeroShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 14),
+      blurRadius: 34,
+    ),
+  ];
+
+  static const double calendarChartWidth = 176;
+  static const double calendarChartHeight = 96;
+
+  /// Monday's left edge, and from one bar's left edge to the next.
+  static const double calendarChartFirstBar = 8;
+  static const double calendarChartBarSpacing = 24;
+  static const double calendarChartBarWidth = 14;
+  static const double calendarChartBarRadius = 5;
+
+  /// Where the bars stand.
+  static const double calendarChartBarBottom = 74;
+
+  /// A bar's height: the base and so much a task. A day without tasks has a
+  /// stub as high as the base.
+  static const double calendarChartBarBase = 6;
+  static const double calendarChartBarPerTask = 9;
+
+  /// With more tasks than this on a day, every bar is scaled so the tallest is
+  /// as high as a day with this many.
+  static const int calendarChartFullTasks = 7;
+
+  /// The dashed line under the bars.
+  static const double calendarChartBaseY = 76.5;
+  static const double calendarChartBaseInset = 2;
+  static const double calendarChartBaseStroke = 1.5;
+  static const double calendarChartBaseDash = 2;
+  static const double calendarChartBaseSpace = 5;
+
+  /// The baseline of the day letters.
+  static const double calendarChartLetterBaseline = 92;
+
+  // ── Calendar week: rows ───────────────────────────────────────────────────
+
+  /// Between the hero and the sheet.
+  static const double calendarWeekSheetTop = 12;
+
+  /// Inside the sheet's border. The space below the last row is
+  /// [fabClearance].
+  static const EdgeInsets calendarWeekSheetPadding = EdgeInsets.fromLTRB(
+    8,
+    8,
+    8,
+    0,
+  );
+
+  static const double calendarWeekRowSpacing = 2;
+
+  /// Inside a row's border.
+  static const EdgeInsets calendarWeekRowPadding = EdgeInsets.fromLTRB(
+    6,
+    8,
+    8,
+    8,
+  );
+
+  static const double calendarWeekRowRadius = 20;
+
+  /// Every row has it; only today's shows it.
+  static const double calendarWeekRowBorderWidth = 1;
+
+  /// Between the left column and the chips.
+  static const double calendarWeekColumnGap = 8;
+
+  /// The left column at rest, and once the rows have scrolled sideways.
+  static const double calendarWeekColumnWidth = 40;
+  static const double calendarWeekColumnNarrowWidth = 28;
+
+  /// Between the weekday and the date's circle.
+  static const double calendarWeekColumnLineGap = 1;
+
+  static const double calendarWeekCircleSize = 32;
+  static const double calendarWeekCircleSmallSize = 26;
+
+  /// The date's font size inside the small circle.
+  static const double calendarWeekSmallNumberSize = 13;
+
+  /// The sideways scroll over which the column narrows.
+  static const double calendarWeekCollapseExtent = 60;
+
+  /// How far the chips fade out under the column, once scrolled, and at the
+  /// right edge.
+  static const double calendarWeekFadeLeft = 18;
+  static const double calendarWeekFadeRight = 28;
+
+  /// The line under a row, from inside the row's border.
+  static const double calendarWeekDividerLeft = 56;
+  static const double calendarWeekDividerNarrowLeft = 44;
+  static const double calendarWeekDividerRight = 8;
+  static const double calendarWeekDividerHeight = 1;
+
+  static const double calendarChipHeight = 46;
+  static const double calendarChipMinWidth = 118;
+
+  /// A longer title is cut off, so a whole chip always fits on the screen. Not
+  /// a mockup value.
+  static const double calendarChipMaxWidth = 220;
+
+  static const double calendarChipRadius = 14;
+  static const EdgeInsets calendarChipPadding = EdgeInsets.fromLTRB(
+    10,
+    0,
+    14,
+    0,
+  );
+
+  /// Between a chip's art and its text, and between two chips.
+  static const double calendarChipArtGap = 8;
+  static const double calendarChipSpacing = 8;
+
+  /// The box the task art is shrunk into.
+  static const double calendarChipArtWidth = 24;
+  static const double calendarChipArtHeight = 21;
+
+  static const double calendarChipLineGap = 1;
+
+  /// The strike through a done chip's title, as a multiple of Figtree's own
+  /// thickness (0.05 em): 1.5 px at the title's 13 px.
+  static const double calendarChipStrikeThickness = 2.3077;
+
   // ── Hero carousel ─────────────────────────────────────────────────────────
 
   static const double heroPaddingTop = 22;

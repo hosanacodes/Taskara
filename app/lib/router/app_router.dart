@@ -22,7 +22,7 @@ import '../screens/auth/register_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/calendar_day_view.dart';
-import '../screens/calendar/week_view_screen.dart';
+import '../screens/calendar/calendar_week_view.dart';
 import '../screens/calendar/month_view_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
@@ -257,7 +257,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const WeekViewScreen(),
+                  const CalendarWeekView(),
                 ),
               ),
               GoRoute(
