@@ -91,6 +91,35 @@ abstract class TaskaraMetrics {
   /// 22 top padding, 222 stage, 8 gap, 7 page dots and 14 bottom padding.
   static const double heroHeight = 273;
 
+  // ── Calendar header ───────────────────────────────────────────────────────
+  // Its top space and side margin are the dashboard header's.
+
+  static const double calendarHeaderHeight = 42;
+
+  /// Between the header and the view under it.
+  static const double calendarHeaderBottomGap = 16;
+
+  /// Between the month title and its chevron.
+  static const double calendarTitleChevronGap = 4;
+
+  static const double calendarChevronSize = 18;
+  static const double calendarChevronStroke = 2.4;
+
+  /// Least space between the title and the view switch. Not a mockup value.
+  static const double calendarTitleSwitchGap = 8;
+
+  static const double calendarSwitchRadius = 14;
+
+  /// Inside the switch's border, round its segments.
+  static const double calendarSwitchPadding = 3;
+
+  /// The switch has no backdrop blur of its own in the mockup, unlike the nav.
+  static const double calendarSwitchBlurSigma = 0;
+
+  static const double calendarSegmentHeight = 30;
+  static const double calendarSegmentSidePadding = 10;
+  static const double calendarSegmentRadius = 11;
+
   // ── Hero carousel ─────────────────────────────────────────────────────────
 
   static const double heroPaddingTop = 22;

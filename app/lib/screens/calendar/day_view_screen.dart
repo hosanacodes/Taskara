@@ -44,7 +44,7 @@ class DayViewScreen extends ConsumerStatefulWidget {
 }
 
 class _DayViewScreenState extends ConsumerState<DayViewScreen> {
-  DateTime _selectedDay = DateTime.now();
+  final DateTime _selectedDay = DateTime.now();
   final _scrollCtrl = ScrollController();
   Timer? _ticker;
 
@@ -76,16 +76,10 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
     }
   }
 
-  void _goTo(DateTime day) => setState(() => _selectedDay = day);
-  void _prevDay() => _goTo(_selectedDay.subtract(const Duration(days: 1)));
-  void _nextDay() => _goTo(_selectedDay.add(const Duration(days: 1)));
-
   @override
   Widget build(BuildContext context) {
     final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
     final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final topPad    = MediaQuery.of(context).padding.top;
 
     final tasksAsync = ref.watch(tasksForDayProvider(_selectedDay));
     final catMap = <String, Category>{
@@ -103,16 +97,6 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          SizedBox(height: topPad),
-          _DayAppBar(
-            day: _selectedDay,
-            onPrev: _prevDay,
-            onNext: _nextDay,
-            onToday: () => _goTo(DateTime.now()),
-            onDateTap: () => _pickDate(context),
-            primary: primary,
-            secondary: secondary,
-          ),
           OverdueBanner(count: overdue.length),
           if (allDay.isNotEmpty || doneAllDay.isNotEmpty)
             _AllDayStrip(
@@ -136,95 +120,6 @@ class _DayViewScreenState extends ConsumerState<DayViewScreen> {
                 secondary: secondary,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _pickDate(BuildContext context) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDay,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: AppColors.accent,
-            brightness: Theme.of(ctx).brightness,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked != null) _goTo(picked);
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// App bar
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _DayAppBar extends StatelessWidget {
-  final DateTime day;
-  final VoidCallback onPrev;
-  final VoidCallback onNext;
-  final VoidCallback onToday;
-  final VoidCallback onDateTap;
-  final Color primary;
-  final Color secondary;
-
-  const _DayAppBar({
-    required this.day,
-    required this.onPrev,
-    required this.onNext,
-    required this.onToday,
-    required this.onDateTap,
-    required this.primary,
-    required this.secondary,
-  });
-
-  static String _fmt(DateTime dt) {
-    const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-    const months = ['Jan','Feb','Mar','Apr','May','Jun',
-                    'Jul','Aug','Sep','Oct','Nov','Dec'];
-    return '${days[dt.weekday - 1]}, ${dt.day} ${months[dt.month - 1]} ${dt.year}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            icon: Icon(Icons.chevron_left_rounded, color: primary, size: 26),
-            onPressed: onPrev,
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: onDateTap,
-              child: Text(
-                _fmt(day),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: primary,
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.chevron_right_rounded, color: primary, size: 26),
-            onPressed: onNext,
-          ),
-          IconButton(
-            icon: Icon(Icons.today_rounded, color: AppColors.accent, size: 22),
-            tooltip: 'Today',
-            onPressed: onToday,
           ),
         ],
       ),

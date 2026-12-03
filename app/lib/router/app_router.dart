@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_providers.dart';
+import '../providers/calendar_providers.dart';
 import '../theme/taskara_metrics.dart';
+import '../widgets/taskara/calendar/calendar_header.dart';
+import '../widgets/taskara/status_bar_strip.dart';
 import '../widgets/taskara/taskara_auth_widgets.dart';
+import '../widgets/taskara/taskara_background.dart';
 import '../widgets/taskara/taskara_bottom_nav.dart';
 import '../widgets/taskara/taskara_fab.dart';
 
@@ -65,6 +69,10 @@ abstract class AppRoutes {
   // Helpers to build concrete paths
   static String taskDetailPath(String id) => '/task/$id';
   static String taskEditPath(String id)   => '/task/$id/edit';
+
+  /// The new task form with [day] as its due date.
+  static String taskNewDuePath(DateTime day) =>
+      '$taskNew?due=${formatCalendarDate(day)}';
 
   // Routes that don't require authentication
   static const List<String> publicRoutes = [
@@ -133,6 +141,22 @@ class _RouterNotifier extends ChangeNotifier {
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final notifier = _RouterNotifier(ref);
+
+  // The calendar routes' optional `date=YYYY-MM-DD` sets the selected day. The
+  // query is then dropped, so that nothing applies it a second time. A value
+  // that is not a date leaves the day as it is.
+  String? takeDateQuery(BuildContext context, GoRouterState state) {
+    final query = state.uri.queryParameters;
+    if (!query.containsKey('date')) return null;
+    final day = parseCalendarDate(query['date']);
+    if (day != null) {
+      // A redirect can run while widgets build, when providers cannot change.
+      Future.microtask(
+        () => ref.read(calendarSelectedDayProvider.notifier).select(day),
+      );
+    }
+    return state.matchedLocation;
+  }
 
   return GoRouter(
     // Start on splash — it resolves auth and navigates from there
@@ -222,6 +246,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.calendarDay,
+                redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
                   const DayViewScreen(),
@@ -229,6 +254,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: AppRoutes.calendarWeek,
+                redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
                   const WeekViewScreen(),
@@ -236,6 +262,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: AppRoutes.calendarMonth,
+                redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
                   const MonthViewScreen(),
@@ -244,10 +271,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Redirect /calendar → /calendar/day
+          // Redirect /calendar → /calendar/day, keeping a date query
           GoRoute(
             path: AppRoutes.calendar,
-            redirect: (context, state) => AppRoutes.calendarDay,
+            redirect: (context, state) =>
+                state.uri.replace(path: AppRoutes.calendarDay).toString(),
           ),
 
           // Search
@@ -302,7 +330,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.taskNew,
         pageBuilder: (context, state) => _slideUpModal(
           state,
-          const TaskFormScreen(),
+          TaskFormScreen(
+            // Set by the Calendar's add button.
+            initialDueDate: parseCalendarDate(state.uri.queryParameters['due']),
+          ),
         ),
       ),
 
@@ -433,7 +464,16 @@ class MainShell extends ConsumerWidget {
       extendBody: true,
       body: child,
       floatingActionButton: _showFab(currentIndex)
-          ? TaskaraFab(onTap: () => context.push(AppRoutes.taskNew))
+          ? TaskaraFab(
+              // On the Calendar the new task is due on the selected day.
+              onTap: () => context.push(
+                currentIndex == 1
+                    ? AppRoutes.taskNewDuePath(
+                        ref.read(calendarSelectedDayProvider),
+                      )
+                    : AppRoutes.taskNew,
+              ),
+            )
           : null,
       floatingActionButtonLocation: const _FabLocation(),
       // In the Scaffold's nav slot, so the tab screens are told what it covers.
@@ -484,98 +524,67 @@ class _FabLocation extends FloatingActionButtonLocation {
 
 // ── Calendar shell ────────────────────────────────────────────────────────────
 
+/// The page every calendar view sits in: the background, the header with the
+/// month and the view switch, and the view under it.
 class CalendarShell extends StatelessWidget {
   final Widget child;
 
   const CalendarShell({super.key, required this.child});
 
-  int _pathToIndex(String location) {
-    if (location.startsWith('/calendar/week'))  return 1;
-    if (location.startsWith('/calendar/month')) return 2;
-    return 0;
+  CalendarView _viewAt(String location) {
+    if (location.startsWith(AppRoutes.calendarWeek))  return CalendarView.week;
+    if (location.startsWith(AppRoutes.calendarMonth)) return CalendarView.month;
+    return CalendarView.day;
   }
 
   @override
   Widget build(BuildContext context) {
-    final location     = GoRouterState.of(context).matchedLocation;
-    final currentIndex = _pathToIndex(location);
-    final isDark       = Theme.of(context).brightness == Brightness.dark;
+    final location = GoRouterState.of(context).matchedLocation;
 
-    return Column(
-      children: [
-        _CalendarTabStrip(
-          currentIndex: currentIndex,
-          isDark: isDark,
-          onTap: (index) {
-            switch (index) {
-              case 0: context.go(AppRoutes.calendarDay);
-              case 1: context.go(AppRoutes.calendarWeek);
-              case 2: context.go(AppRoutes.calendarMonth);
-            }
-          },
-        ),
-        Expanded(child: child),
-      ],
-    );
-  }
-}
-
-// ── Calendar top tab strip ────────────────────────────────────────────────────
-
-class _CalendarTabStrip extends StatelessWidget {
-  final int currentIndex;
-  final bool isDark;
-  final ValueChanged<int> onTap;
-
-  const _CalendarTabStrip({
-    required this.currentIndex,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  static const _labels = ['Day', 'Week', 'Month'];
-  static const _accent  = Color(0xFF7C4DFF);
-
-  @override
-  Widget build(BuildContext context) {
-    final topPad = MediaQuery.of(context).padding.top;
-
-    return Padding(
-      padding: EdgeInsets.only(top: topPad + 8, left: 20, right: 20, bottom: 4),
-      child: Row(
-        children: List.generate(_labels.length, (i) {
-          final isActive = i == currentIndex;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => onTap(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: isActive ? _accent.withOpacity(0.15) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: isActive ? _accent.withOpacity(0.6) : Colors.transparent,
-                    width: 1.5,
-                  ),
+    return TaskaraBackground(
+      child: Material(
+        type: MaterialType.transparency,
+        child: StatusBarStrip(
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.only(
+                  top: headerTopSpace(context),
+                  bottom: TaskaraMetrics.calendarHeaderBottomGap,
                 ),
-                child: Text(
-                  _labels[i],
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: isActive
-                        ? _accent
-                        : (isDark ? Colors.white60 : Colors.black54),
+                child: CalendarHeader(
+                  view: _viewAt(location),
+                  onViewSelected: (view) => context.go(switch (view) {
+                    CalendarView.day => AppRoutes.calendarDay,
+                    CalendarView.week => AppRoutes.calendarWeek,
+                    CalendarView.month => AppRoutes.calendarMonth,
+                  }),
+                ),
+              ),
+              Expanded(
+                // A node of its own: the barrier of a view's page would
+                // otherwise hide the header from screen readers.
+                child: Semantics(
+                  container: true,
+                  // The header has taken the top inset.
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    // A view scrolls under the header, never under the status
+                    // bar, so its scrolling must not bring in the strip.
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (_) => true,
+                      child: NotificationListener<ScrollMetricsNotification>(
+                        onNotification: (_) => true,
+                        child: child,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        }),
+            ],
+          ),
+        ),
       ),
     );
   }

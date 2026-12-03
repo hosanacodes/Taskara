@@ -27,7 +27,7 @@ class WeekViewScreen extends ConsumerStatefulWidget {
 
 class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
   // Monday of the currently displayed week
-  DateTime _weekStart = _mondayOf(DateTime.now());
+  final DateTime _weekStart = _mondayOf(DateTime.now());
 
   static DateTime _mondayOf(DateTime dt) =>
       dt.subtract(Duration(days: dt.weekday - 1));
@@ -35,19 +35,10 @@ class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
   List<DateTime> get _days =>
       List.generate(7, (i) => _weekStart.add(Duration(days: i)));
 
-  void _prevWeek() =>
-      setState(() => _weekStart = _weekStart.subtract(const Duration(days: 7)));
-  void _nextWeek() =>
-      setState(() => _weekStart = _weekStart.add(const Duration(days: 7)));
-  void _goToday() =>
-      setState(() => _weekStart = _mondayOf(DateTime.now()));
-
   @override
   Widget build(BuildContext context) {
     final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
     final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final topPad    = MediaQuery.of(context).padding.top;
 
     final catMap = <String, Category>{
       for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
@@ -57,16 +48,6 @@ class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          SizedBox(height: topPad),
-          // ── App bar ──────────────────────────────────────────────────────
-          _WeekAppBar(
-            weekStart: _weekStart,
-            onPrev: _prevWeek,
-            onNext: _nextWeek,
-            onToday: _goToday,
-            primary: primary,
-            secondary: secondary,
-          ),
           // ── Day headers ──────────────────────────────────────────────────
           _DayHeaders(days: _days, isDark: isDark, secondary: secondary),
           const SizedBox(height: 4),
@@ -83,74 +64,6 @@ class _WeekViewScreenState extends ConsumerState<WeekViewScreen> {
                 secondary: secondary,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// App bar
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _WeekAppBar extends StatelessWidget {
-  final DateTime weekStart;
-  final VoidCallback onPrev;
-  final VoidCallback onNext;
-  final VoidCallback onToday;
-  final Color primary;
-  final Color secondary;
-
-  const _WeekAppBar({
-    required this.weekStart,
-    required this.onPrev,
-    required this.onNext,
-    required this.onToday,
-    required this.primary,
-    required this.secondary,
-  });
-
-  static String _rangeLabel(DateTime start) {
-    final end     = start.add(const Duration(days: 6));
-    const months  = ['Jan','Feb','Mar','Apr','May','Jun',
-                     'Jul','Aug','Sep','Oct','Nov','Dec'];
-    if (start.month == end.month) {
-      return '${months[start.month - 1]} ${start.day} – ${end.day}, ${start.year}';
-    }
-    return '${months[start.month - 1]} ${start.day} – ${months[end.month - 1]} ${end.day}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            icon: Icon(Icons.chevron_left_rounded, color: primary, size: 26),
-            onPressed: onPrev,
-          ),
-          Expanded(
-            child: Text(
-              _rangeLabel(weekStart),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: primary,
-              ),
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.chevron_right_rounded, color: primary, size: 26),
-            onPressed: onNext,
-          ),
-          IconButton(
-            icon: const Icon(Icons.today_rounded, color: AppColors.accent, size: 22),
-            tooltip: 'Today',
-            onPressed: onToday,
           ),
         ],
       ),

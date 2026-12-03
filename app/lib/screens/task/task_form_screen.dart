@@ -63,7 +63,10 @@ class TaskFormScreen extends ConsumerStatefulWidget {
   /// null → Add mode. Non-null → Edit mode.
   final String? taskId;
 
-  const TaskFormScreen({super.key, this.taskId});
+  /// The day a new task is due, with no time. Ignored in Edit mode.
+  final DateTime? initialDueDate;
+
+  const TaskFormScreen({super.key, this.taskId, this.initialDueDate});
 
   bool get isEditing => taskId != null;
 
@@ -127,6 +130,8 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     if (widget.isEditing) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadTask());
     } else {
+      // Pre-filled, not typed: it does not count as a change to discard.
+      _dueDate = widget.initialDueDate;
       // Auto-focus title in add mode
       WidgetsBinding.instance.addPostFrameCallback((_) =>
           _titleFocus.requestFocus());

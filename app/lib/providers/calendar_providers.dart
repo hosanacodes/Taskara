@@ -6,6 +6,49 @@ import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/repositories/task_repository.dart';
 
+/// The first and last day the Calendar can hold: the range of its date picker,
+/// the same as the task form's.
+final DateTime calendarFirstDay = DateTime(2020);
+final DateTime calendarLastDay = DateTime(2100);
+
+/// The day the Calendar shows, date only. Day, Week and Month share it, and it
+/// is today until another day is chosen.
+final calendarSelectedDayProvider =
+    NotifierProvider<CalendarSelectedDayNotifier, DateTime>(
+  CalendarSelectedDayNotifier.new,
+);
+
+class CalendarSelectedDayNotifier extends Notifier<DateTime> {
+  @override
+  DateTime build() => _dateOnly(DateTime.now());
+
+  void select(DateTime day) => state = _dateOnly(day);
+
+  void selectToday() => select(DateTime.now());
+}
+
+DateTime _dateOnly(DateTime day) => DateTime(day.year, day.month, day.day);
+
+/// A day as the `YYYY-MM-DD` of a route query.
+String formatCalendarDate(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-'
+    '${day.month.toString().padLeft(2, '0')}-'
+    '${day.day.toString().padLeft(2, '0')}';
+
+/// Reads the `YYYY-MM-DD` of a route query. Null for anything else, including
+/// a day that does not exist and one outside the Calendar's range.
+DateTime? parseCalendarDate(String? value) {
+  if (value == null) return null;
+  final day = DateTime.tryParse(value);
+  // Parsing accepts other shapes and rolls 30 February over into March; only
+  // a value that reads back as itself is a real day in the expected shape.
+  if (day == null || formatCalendarDate(day) != value) return null;
+  if (day.isBefore(calendarFirstDay) || day.isAfter(calendarLastDay)) {
+    return null;
+  }
+  return _dateOnly(day);
+}
+
 /// Every day of a range with its tasks and projected repeats, keyed by the
 /// range's first and last day; [calendarDayRange], [calendarWeekRange] and
 /// [calendarMonthRange] make the keys.

@@ -178,6 +178,26 @@ abstract class TaskaraText {
     fontFeatures: _figures,
   );
 
+  /// The month in the Calendar header: the same values as the empty-state
+  /// title.
+  static const TextStyle calendarTitle = emptyStateTitle;
+
+  /// The year after it.
+  static const TextStyle calendarTitleYear = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 21,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.21, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A segment of the Calendar's Day / Week / Month switch.
+  static const TextStyle calendarSegmentActive = fieldLabel;
+
+  static const TextStyle calendarSegmentInactive = authDivider;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

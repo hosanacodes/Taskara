@@ -28,21 +28,12 @@ class MonthViewScreen extends ConsumerStatefulWidget {
 }
 
 class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-
-  void _prevMonth() => setState(() =>
-      _month = DateTime(_month.year, _month.month - 1));
-  void _nextMonth() => setState(() =>
-      _month = DateTime(_month.year, _month.month + 1));
-  void _goToday() => setState(() =>
-      _month = DateTime(DateTime.now().year, DateTime.now().month));
+  final DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   @override
   Widget build(BuildContext context) {
     final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
     final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final topPad    = MediaQuery.of(context).padding.top;
 
     final catMap = <String, Category>{
       for (final c in ref.watch(categoriesProvider).value ?? []) c.id: c,
@@ -52,15 +43,6 @@ class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          SizedBox(height: topPad),
-          // ── App bar ──────────────────────────────────────────────────────
-          _MonthAppBar(
-            month: _month,
-            onPrev: _prevMonth,
-            onNext: _nextMonth,
-            onToday: _goToday,
-            primary: primary,
-          ),
           // ── Weekday labels ───────────────────────────────────────────────
           _WeekdayRow(secondary: secondary),
           const SizedBox(height: 4),
@@ -99,67 +81,6 @@ class _MonthViewScreenState extends ConsumerState<MonthViewScreen> {
       // add button instead of behind them.
       useRootNavigator: true,
       builder: (_) => _DaySheet(day: day, catMap: catMap),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// App bar
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _MonthAppBar extends StatelessWidget {
-  final DateTime month;
-  final VoidCallback onPrev;
-  final VoidCallback onNext;
-  final VoidCallback onToday;
-  final Color primary;
-
-  const _MonthAppBar({
-    required this.month,
-    required this.onPrev,
-    required this.onNext,
-    required this.onToday,
-    required this.primary,
-  });
-
-  static const _months = [
-    'January','February','March','April','May','June',
-    'July','August','September','October','November','December',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            icon: Icon(Icons.chevron_left_rounded, color: primary, size: 26),
-            onPressed: onPrev,
-          ),
-          Expanded(
-            child: Text(
-              '${_months[month.month - 1]} ${month.year}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: primary,
-              ),
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.chevron_right_rounded, color: primary, size: 26),
-            onPressed: onNext,
-          ),
-          IconButton(
-            icon: const Icon(Icons.today_rounded, color: AppColors.accent, size: 22),
-            tooltip: 'Today',
-            onPressed: onToday,
-          ),
-        ],
-      ),
     );
   }
 }

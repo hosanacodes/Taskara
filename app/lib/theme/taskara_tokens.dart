@@ -269,6 +269,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.btn,
     required this.btnline,
     required this.thumb,
+    required this.thumbSolid,
     required this.chipind,
     required this.navoff,
     required this.heroTop,
@@ -322,6 +323,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
 
   /// Row tiles.
   final Color thumb;
+
+  /// The opaque form of [thumb]: the active segment of the Calendar's view
+  /// switch.
+  final Color thumbSolid;
 
   /// Active nav pill.
   final Color chipind;
@@ -377,6 +382,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     btn: Color(0xFFFFFFFF),
     btnline: Color.fromRGBO(20, 23, 43, 0.06),
     thumb: Color(0xFFFFFFFF),
+    thumbSolid: Color(0xFFFFFFFF),
     chipind: Color.fromRGBO(79, 82, 232, 0.13),
     navoff: Color(0xFF626883),
     heroTop: Color(0xFF5C5FF4),
@@ -499,6 +505,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     btn: Color.fromRGBO(255, 255, 255, 0.08),
     btnline: Color.fromRGBO(255, 255, 255, 0.10),
     thumb: Color.fromRGBO(255, 255, 255, 0.08),
+    thumbSolid: Color(0xFF262B4D),
     chipind: Color.fromRGBO(165, 180, 252, 0.18),
     navoff: Color(0xFF9BA2BF),
     heroTop: Color(0xFF3C3FB9),
@@ -614,6 +621,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? btn,
     Color? btnline,
     Color? thumb,
+    Color? thumbSolid,
     Color? chipind,
     Color? navoff,
     Color? heroTop,
@@ -641,6 +649,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       btn: btn ?? this.btn,
       btnline: btnline ?? this.btnline,
       thumb: thumb ?? this.thumb,
+      thumbSolid: thumbSolid ?? this.thumbSolid,
       chipind: chipind ?? this.chipind,
       navoff: navoff ?? this.navoff,
       heroTop: heroTop ?? this.heroTop,
@@ -673,6 +682,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       btn: Color.lerp(btn, other.btn, t)!,
       btnline: Color.lerp(btnline, other.btnline, t)!,
       thumb: Color.lerp(thumb, other.thumb, t)!,
+      thumbSolid: Color.lerp(thumbSolid, other.thumbSolid, t)!,
       chipind: Color.lerp(chipind, other.chipind, t)!,
       navoff: Color.lerp(navoff, other.navoff, t)!,
       heroTop: Color.lerp(heroTop, other.heroTop, t)!,
