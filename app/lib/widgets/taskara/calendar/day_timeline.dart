@@ -310,30 +310,35 @@ class _NowRow extends StatelessWidget {
 
 /// What a row builds from: [struck] runs from 0 to 1 as it is struck out,
 /// [circle] is its trailing control and [onTap] opens its task.
-typedef _EntryBuilder = Widget Function(
+typedef EntryRowBuilder = Widget Function(
   BuildContext context,
   Animation<double> struck,
   Widget circle,
   VoidCallback? onTap,
 );
 
-/// The circle and the state of one entry's row.
+/// The circle and the state of one entry's row, in the Day view and in the
+/// Month view's day card.
 ///
 /// Tapping the circle of an open task fills it with green and bounces it, then
 /// strikes the title while the text dims, and only then marks the task done.
 /// The row stays where it is. A done task's circle does nothing, and nor does
 /// a projected repeat's, which has no task of its own to complete.
-class _Completable extends ConsumerStatefulWidget {
-  const _Completable({required this.entry, required this.builder});
+class CompletableEntry extends ConsumerStatefulWidget {
+  const CompletableEntry({
+    super.key,
+    required this.entry,
+    required this.builder,
+  });
 
   final CalendarEntry entry;
-  final _EntryBuilder builder;
+  final EntryRowBuilder builder;
 
   @override
-  ConsumerState<_Completable> createState() => _CompletableState();
+  ConsumerState<CompletableEntry> createState() => _CompletableState();
 }
 
-class _CompletableState extends ConsumerState<_Completable>
+class _CompletableState extends ConsumerState<CompletableEntry>
     with SingleTickerProviderStateMixin {
   static const int _totalMs = TaskaraMetrics.motionCompleteCircleMs +
       TaskaraMetrics.motionCompleteStrikeMs;
@@ -361,7 +366,7 @@ class _CompletableState extends ConsumerState<_Completable>
   bool _completing = false;
 
   @override
-  void didUpdateWidget(_Completable old) {
+  void didUpdateWidget(CompletableEntry old) {
     super.didUpdateWidget(old);
     // Reopened from the task sheet: back to an open row.
     if (old.entry.isDone && !widget.entry.isDone) {
@@ -507,28 +512,43 @@ class _DoneCircle extends StatelessWidget {
 }
 
 /// The lines beside a tile, dimmed as [struck] goes from 0 to 1.
-class _Lines extends StatelessWidget {
-  const _Lines({
+class EntryLines extends StatelessWidget {
+  const EntryLines({
+    super.key,
     required this.struck,
-    required this.above,
     required this.title,
-    required this.category,
+    this.above,
+    this.category,
+    this.below,
+    this.titleStyle = TaskaraText.rowTitle,
+    this.strikeThickness = TaskaraMetrics.calendarStrikeThickness,
   });
 
   final Animation<double> struck;
 
-  /// The line above the title: a time, or "All day".
-  final Widget above;
+  /// The line above the title: a time, or "All day". Null leaves it out.
+  final Widget? above;
 
   final String title;
 
-  /// Null leaves the third line out.
+  /// Null leaves the line under the title out.
   final String? category;
+
+  /// A line of any kind under the title, where [category] is not enough.
+  final Widget? below;
+
+  /// Without a colour: the title is drawn, and struck, in ink.
+  final TextStyle titleStyle;
+
+  /// The strike, as a multiple of Figtree's own thickness (0.05 em).
+  final double strikeThickness;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final category = this.category;
+    final above = this.above;
+    final below = this.below;
 
     return AnimatedBuilder(
       animation: struck,
@@ -538,8 +558,10 @@ class _Lines extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            above,
-            const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+            if (above != null) ...[
+              above,
+              const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+            ],
             _title(tokens, struck.value),
             if (category != null) ...[
               const SizedBox(height: TaskaraMetrics.taskRowLineGap),
@@ -550,6 +572,10 @@ class _Lines extends StatelessWidget {
                 style: TaskaraText.meta.copyWith(color: tokens.mut2),
               ),
             ],
+            if (below != null) ...[
+              const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+              below,
+            ],
           ],
         ),
       ),
@@ -558,7 +584,7 @@ class _Lines extends StatelessWidget {
 
   /// The title, struck through from the left over [struck] of its width.
   Widget _title(TaskaraTokens tokens, double struck) {
-    final style = TaskaraText.rowTitle.copyWith(color: tokens.ink);
+    final style = titleStyle.copyWith(color: tokens.ink);
 
     Widget line(TextStyle style) => Text(
           title,
@@ -590,8 +616,7 @@ class _Lines extends StatelessWidget {
                       color: tokens.ink.withValues(alpha: 0),
                       decoration: TextDecoration.lineThrough,
                       decorationColor: tokens.ink,
-                      decorationThickness:
-                          TaskaraMetrics.calendarStrikeThickness,
+                      decorationThickness: strikeThickness,
                     ),
                   ),
                 ),
@@ -682,7 +707,7 @@ class _AllDayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
-    return _Completable(
+    return CompletableEntry(
       entry: entry,
       builder: (context, struck, circle, onTap) => Material(
         type: MaterialType.transparency,
@@ -696,9 +721,9 @@ class _AllDayRow extends StatelessWidget {
               AllDaySunTile(color: tokens.indt),
               const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
               Expanded(
-                child: _Lines(
+                child: EntryLines(
                   struck: struck,
-                  above: _AboveLine(
+                  above: RepeatingLine(
                     text: 'All day',
                     style: TaskaraText.calendarAllDayLabel
                         .copyWith(color: tokens.indt),
@@ -720,9 +745,10 @@ class _AllDayRow extends StatelessWidget {
 
 // ── Timed rows ──────────────────────────────────────────────────────────────
 
-/// The line above a title, with the repeat mark after it for a repeating task.
-class _AboveLine extends StatelessWidget {
-  const _AboveLine({
+/// A line beside a tile, with the repeat mark after it for a repeating task.
+class RepeatingLine extends StatelessWidget {
+  const RepeatingLine({
+    super.key,
     required this.text,
     required this.style,
     required this.repeats,
@@ -818,7 +844,7 @@ class _TimedRow extends StatelessWidget {
             : _time(start);
     final art = categoryArtFor(category, fallback: tokens.indt);
 
-    return _Completable(
+    return CompletableEntry(
       entry: entry,
       builder: (context, struck, circle, onTap) => Material(
         type: MaterialType.transparency,
@@ -844,9 +870,9 @@ class _TimedRow extends StatelessWidget {
                     TaskaraMetrics.calendarTextInset,
               ),
               Expanded(
-                child: _Lines(
+                child: EntryLines(
                   struck: struck,
-                  above: _AboveLine(
+                  above: RepeatingLine(
                     text: line,
                     style: TaskaraText.meta.copyWith(color: tokens.mut2),
                     repeats: entry.isRecurring,

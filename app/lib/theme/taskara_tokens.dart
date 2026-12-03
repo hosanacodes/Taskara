@@ -188,7 +188,8 @@ abstract class TaskaraAccents {
   /// The tick on the mint disc of the Today hero.
   static const Color mintTick = Color(0xFF14532D);
 
-  /// Label and plus of the white "Add a task" button, in light and dark.
+  /// Label and plus of the white "Add a task" button, and today's number in
+  /// the Calendar Month grid, in light and dark.
   static const Color heroButtonText = Color(0xFF4338CA);
 
   /// The line under the empty-state title.
@@ -200,8 +201,31 @@ abstract class TaskaraAccents {
   static const Color heroTextSecondary = Color.fromRGBO(255, 255, 255, 0.8);
   static const Color heroLine = Color.fromRGBO(255, 255, 255, 0.38);
   static const Color heroSoftFill = Color.fromRGBO(255, 255, 255, 0.16);
-  /// The day letters under the Calendar Week hero's bars.
+  /// The day letters under the Calendar Week hero's bars, and the weekdays
+  /// above the Month grid.
   static const Color heroTextFaint = Color.fromRGBO(255, 255, 255, 0.7);
+
+  // ── Calendar month grid ───────────────────────────────────────────────────
+  // Today's solid white parts are [heroText].
+
+  /// Behind the selected day's cell.
+  static const Color monthSelectedFill = Color.fromRGBO(255, 255, 255, 0.14);
+
+  /// A day number outside the month.
+  static const Color monthOutsideDay = Color.fromRGBO(255, 255, 255, 0.42);
+
+  /// A frosted task label and its text.
+  static const Color monthLabelFill = Color.fromRGBO(255, 255, 255, 0.13);
+  static const Color monthLabelText = Color.fromRGBO(255, 255, 255, 0.92);
+
+  /// The text of a white label on today's cell.
+  static const Color monthTodayLabelText = Color(0xFF3A3DC9);
+
+  /// The text of an overdue task's label.
+  static const Color monthOverdueLabelText = Color(0xFFFFB3AE);
+
+  /// "+2 more".
+  static const Color monthMoreText = Color.fromRGBO(255, 255, 255, 0.65);
 
   // ── Logo (logo-mark.svg) ──────────────────────────────────────────────────
 

@@ -317,6 +317,60 @@ abstract class TaskaraText {
 
   static const TextStyle calendarNothingPlanned = meta;
 
+  // ── Calendar month ────────────────────────────────────────────────────────
+
+  /// A weekday above the grid.
+  static const TextStyle calendarMonthWeekday = navLabelInactive;
+
+  /// A day number in the grid, and today's.
+  static const TextStyle calendarMonthNumber = authDivider;
+
+  static const TextStyle calendarMonthNumberToday = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A task's label in a day's cell.
+  static const TextStyle calendarMonthLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 9,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: 14 / 9, // a 14 px line
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "+2 more" under a cell's labels.
+  static const TextStyle calendarMonthMore = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 9,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: 10 / 9, // a 10 px line
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The selected day above its card's rows.
+  static const TextStyle calendarMonthCardTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.17, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A row's title in the card.
+  static const TextStyle calendarMonthRowTitle = authLink;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

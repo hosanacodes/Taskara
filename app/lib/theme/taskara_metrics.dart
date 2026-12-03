@@ -99,6 +99,12 @@ abstract class TaskaraMetrics {
   /// Between the header and the view under it.
   static const double calendarHeaderBottomGap = 16;
 
+  /// Where a calendar view's content starts, from the top of its page. The page
+  /// starts level with the header and lies under it, so that nothing cuts the
+  /// shadow a hero casts upwards.
+  static const double calendarViewTop =
+      calendarHeaderHeight + calendarHeaderBottomGap;
+
   /// Between the month title and its chevron.
   static const double calendarTitleChevronGap = 4;
 
@@ -406,6 +412,88 @@ abstract class TaskaraMetrics {
   /// The strike through a done chip's title, as a multiple of Figtree's own
   /// thickness (0.05 em): 1.5 px at the title's 13 px.
   static const double calendarChipStrikeThickness = 2.3077;
+
+  // ── Calendar month: grid ──────────────────────────────────────────────────
+  // Its hero has [radiusHero] and the Week hero's shadow.
+
+  /// Between the header and the grid, closer than in the other two views.
+  static const double calendarMonthHeaderGap = 14;
+
+  static const EdgeInsets calendarMonthHeroPadding = EdgeInsets.fromLTRB(
+    8,
+    14,
+    8,
+    8,
+  );
+
+  /// Under the weekdays.
+  static const double calendarMonthWeekdayGap = 6;
+
+  static const double calendarMonthCellHeight = 76;
+
+  /// Between two cells, across and down.
+  static const double calendarMonthCellSpacing = 2;
+
+  static const EdgeInsets calendarMonthCellPadding = EdgeInsets.fromLTRB(
+    1,
+    3,
+    1,
+    3,
+  );
+
+  static const double calendarMonthCellRadius = 11;
+
+  /// Between the number and the labels in a cell.
+  static const double calendarMonthCellGap = 2;
+
+  static const double calendarMonthNumberSize = 24;
+
+  static const int calendarMonthMaxLabels = 2;
+  static const double calendarMonthLabelHeight = 14;
+  static const double calendarMonthLabelRadius = 5;
+
+  /// Before a label's text, and before "+2 more".
+  static const double calendarMonthLabelInset = 3;
+
+  static const double calendarMonthMoreHeight = 10;
+
+  /// A done task's label.
+  static const double calendarMonthDoneOpacity = 0.55;
+
+  /// The cells after the month's last day.
+  static const double calendarMonthNextOpacity = 0.9;
+
+  // ── Calendar month: day card ──────────────────────────────────────────────
+  // It is [cardGap] under the grid.
+
+  /// Inside the card's border, with rows and without. The mockup's card runs
+  /// off the screen, so the space at its foot is not a mockup value.
+  static const EdgeInsets calendarMonthCardPadding = EdgeInsets.fromLTRB(
+    16,
+    12,
+    16,
+    6,
+  );
+  static const double calendarMonthCardEmptyBottom = 12;
+
+  /// Between the heading and the first row.
+  static const double calendarMonthListTop = 2;
+
+  static const double calendarMonthRowPadding = 8;
+  static const double calendarMonthTileSize = 40;
+  static const double calendarMonthTileRadius = 13;
+
+  /// The box in a tile that the task art is shrunk into, and by how much.
+  static const double calendarMonthArtBoxWidth = 26;
+  static const double calendarMonthArtBoxHeight = 23;
+  static const double calendarMonthArtScale = 0.76;
+
+  /// The hairline above a row, from the row's left edge.
+  static const double calendarMonthDividerInset = 52;
+
+  /// The strike through a done title, as a multiple of Figtree's own thickness
+  /// (0.05 em): 1.5 px at the title's 15 px.
+  static const double calendarMonthStrikeThickness = 2;
 
   // ── Hero carousel ─────────────────────────────────────────────────────────
 

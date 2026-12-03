@@ -22,8 +22,8 @@ import '../screens/auth/register_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/calendar_day_view.dart';
+import '../screens/calendar/calendar_month_view.dart';
 import '../screens/calendar/calendar_week_view.dart';
-import '../screens/calendar/month_view_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
 import '../screens/search/search_screen.dart';
@@ -249,7 +249,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const CalendarDayView(),
+                  _underHeader(const CalendarDayView()),
                 ),
               ),
               GoRoute(
@@ -257,15 +257,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 redirect: takeDateQuery,
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const CalendarWeekView(),
+                  _underHeader(const CalendarWeekView()),
                 ),
               ),
               GoRoute(
                 path: AppRoutes.calendarMonth,
                 redirect: takeDateQuery,
+                // It scrolls as a whole, so it leaves the room itself.
                 pageBuilder: (context, state) => _horizontalSlide(
                   state,
-                  const MonthViewScreen(),
+                  const CalendarMonthView(),
                 ),
               ),
             ],
@@ -524,8 +525,20 @@ class _FabLocation extends FloatingActionButtonLocation {
 
 // ── Calendar shell ────────────────────────────────────────────────────────────
 
+/// A calendar view that starts under the header: its page begins level with
+/// it, as every page in [CalendarShell] does.
+Widget _underHeader(Widget view) => Padding(
+      padding: const EdgeInsets.only(top: TaskaraMetrics.calendarViewTop),
+      child: view,
+    );
+
 /// The page every calendar view sits in: the background, the header with the
 /// month and the view switch, and the view under it.
+///
+/// A view's page starts level with the header and is painted over it, so that
+/// nothing cuts the shadow its hero casts upwards. The view itself starts
+/// [TaskaraMetrics.calendarViewTop] further down, or about there. The header's
+/// own shadow falls under the view, and the header still takes its touches.
 class CalendarShell extends StatelessWidget {
   final Widget child;
 
@@ -540,18 +553,18 @@ class CalendarShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
+    final top = headerTopSpace(context);
 
     return TaskaraBackground(
       child: Material(
         type: MaterialType.transparency,
         child: StatusBarStrip(
-          child: Column(
+          child: Stack(
             children: [
-              Padding(
-                padding: EdgeInsets.only(
-                  top: headerTopSpace(context),
-                  bottom: TaskaraMetrics.calendarHeaderBottomGap,
-                ),
+              Positioned(
+                left: 0,
+                top: top,
+                right: 0,
                 child: CalendarHeader(
                   view: _viewAt(location),
                   onViewSelected: (view) => context.go(switch (view) {
@@ -561,22 +574,30 @@ class CalendarShell extends StatelessWidget {
                   }),
                 ),
               ),
-              Expanded(
-                // A node of its own: the barrier of a view's page would
-                // otherwise hide the header from screen readers.
-                child: Semantics(
-                  container: true,
-                  // The header has taken the top inset.
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    // A view scrolls under the header, never under the status
-                    // bar, so its scrolling must not bring in the strip.
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: (_) => true,
-                      child: NotificationListener<ScrollMetricsNotification>(
+              Positioned.fill(
+                top: top,
+                // Nothing is cut off when painting. The clip is for touches:
+                // beside the header they pass through the view's page, which
+                // would otherwise take them all.
+                child: ClipRect(
+                  clipper: const _BelowCalendarHeader(),
+                  clipBehavior: Clip.none,
+                  // A node of its own: the barrier of a view's page would
+                  // otherwise hide the header from screen readers.
+                  child: Semantics(
+                    container: true,
+                    // The space above has taken the top inset.
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: true,
+                      // A view scrolls under the header, never under the status
+                      // bar, so its scrolling must not bring in the strip.
+                      child: NotificationListener<ScrollNotification>(
                         onNotification: (_) => true,
-                        child: child,
+                        child: NotificationListener<ScrollMetricsNotification>(
+                          onNotification: (_) => true,
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
@@ -588,6 +609,22 @@ class CalendarShell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where a view's page takes touches: everywhere below the header.
+class _BelowCalendarHeader extends CustomClipper<Rect> {
+  const _BelowCalendarHeader();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+        0,
+        TaskaraMetrics.calendarHeaderHeight,
+        size.width,
+        size.height,
+      );
+
+  @override
+  bool shouldReclip(_BelowCalendarHeader old) => false;
 }
 
 // ── Placeholder screen — only Forgot Password remains until Step 10 ───────────
