@@ -32,12 +32,17 @@ class CompleteCircle extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.fill,
+    this.doneColor,
   });
 
   /// Colours the border and the tick until the circle fills with green.
   final Color color;
 
   final VoidCallback onTap;
+
+  /// The green it fills with, where the theme's is not wanted: a row that
+  /// stays on screen once done has to end in its own done colour.
+  final Color? doneColor;
 
   /// Tap-to-complete progress, or null when the circle does not animate.
   final Animation<double>? fill;
@@ -72,9 +77,10 @@ class CompleteCircle extends StatelessWidget {
       TaskaraMetrics.radiusCompleteCircle,
     );
     final filled = _filled(t);
+    final green = doneColor ?? tokens.green;
     final border = Color.lerp(
       color.withValues(alpha: TaskaraMetrics.completeCircleBorderOpacity),
-      tokens.green,
+      green,
       filled,
     )!;
 
@@ -107,7 +113,7 @@ class CompleteCircle extends StatelessWidget {
                 if (t > 0)
                   IgnorePointer(
                     child: CustomPaint(
-                      painter: _FillPainter(tokens.green, t),
+                      painter: _FillPainter(green, t),
                     ),
                   ),
               ],

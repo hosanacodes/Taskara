@@ -1,0 +1,1031 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+// Only the formatter: intl has a TextDirection of its own.
+import 'package:intl/intl.dart' show DateFormat;
+
+import '../../../models/calendar_data.dart';
+import '../../../models/category.dart';
+import '../../../providers/task_providers.dart';
+import '../../../screens/task/task_detail_screen.dart';
+import '../../../theme/taskara_metrics.dart';
+import '../../../theme/taskara_text.dart';
+import '../../../theme/taskara_tokens.dart';
+import '../complete_circle.dart';
+import '../hero/hero_carousel.dart' show heroGradientLine;
+import '../task_tiles.dart' show taskaraTileShadows;
+import 'category_art.dart';
+
+/// A time as the dashboard's rows write it.
+String _time(DateTime time) => DateFormat('HH:mm').format(time.toLocal());
+
+/// "45m", "1h", "1h 30m": what a tall tile says.
+String _durationLabel(int minutes) {
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  if (hours == 0) return '${rest}m';
+  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
+}
+
+/// One day's entries: the all-day band, then the timed ones in order along a
+/// line, with the "now" row among them when the day is today.
+class DayTimeline extends StatelessWidget {
+  const DayTimeline({
+    super.key,
+    required this.day,
+    required this.categories,
+    required this.now,
+  });
+
+  final CalendarDay day;
+
+  /// The live categories, by id.
+  final Map<String, Category> categories;
+
+  /// The current time.
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final allDay = [
+      for (final entry in day.entries)
+        if (entry.isAllDay) entry,
+    ];
+    final timeline = _timeline();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (allDay.isNotEmpty)
+          _AllDayBand(
+            key: const ValueKey('all-day'),
+            entries: allDay,
+            categories: categories,
+          ),
+        if (allDay.isNotEmpty && timeline.isNotEmpty)
+          const SizedBox(
+            key: ValueKey('all-day-gap'),
+            height: TaskaraMetrics.calendarAllDayBottomGap,
+          ),
+        ...timeline,
+      ],
+    );
+  }
+
+  /// The timed rows, each carrying its own stretch of the connecting line.
+  List<Widget> _timeline() {
+    final timed = [
+      for (final entry in day.entries)
+        if (!entry.isAllDay) entry,
+    ];
+    final today = DateUtils.dateOnly(now);
+    // The now row goes after every entry that has started.
+    final nowAt = day.date == today
+        ? timed.where((entry) => !entry.start!.isAfter(now)).length
+        : null;
+
+    final rows = <(Key, Widget)>[
+      for (final entry in timed)
+        (
+          ValueKey((entry.task.id, entry.date, entry.isProjected)),
+          _TimedRow(
+            entry: entry,
+            category: categories[entry.task.categoryId],
+          ),
+        ),
+    ];
+    if (nowAt != null) {
+      rows.insert(nowAt, (const ValueKey('now'), _NowRow(now: now)));
+    }
+
+    // Solid up to now: the whole of a past day, none of a later one.
+    bool solid(int index) =>
+        nowAt != null ? index <= nowAt : day.date.isBefore(today);
+
+    return [
+      for (final (index, (key, row)) in rows.indexed)
+        _Linked(
+          key: key,
+          first: index == 0,
+          last: index == rows.length - 1,
+          // The space above the first row after now is still solid.
+          solidAbove: index > 0 && solid(index - 1),
+          solid: solid(index),
+          child: row,
+        ),
+    ];
+  }
+}
+
+// ── Connecting line ─────────────────────────────────────────────────────────
+
+/// A row with the space above it, and the part of the connecting line that
+/// runs behind both.
+class _Linked extends StatelessWidget {
+  const _Linked({
+    super.key,
+    required this.first,
+    required this.last,
+    required this.solidAbove,
+    required this.solid,
+    required this.child,
+  });
+
+  final bool first;
+  final bool last;
+
+  /// Whether the line is solid in the space above the row, and behind it.
+  final bool solidAbove;
+  final bool solid;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final space = first ? 0.0 : TaskaraMetrics.calendarRowSpacing;
+
+    return CustomPaint(
+      painter: _LinePainter(
+        solidColor: tokens.indt.withValues(
+          alpha: TaskaraMetrics.calendarLineOpacity,
+        ),
+        dashColor: tokens.tline,
+        space: space,
+        first: first,
+        last: last,
+        solidAbove: solidAbove,
+        solid: solid,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(top: space),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  const _LinePainter({
+    required this.solidColor,
+    required this.dashColor,
+    required this.space,
+    required this.first,
+    required this.last,
+    required this.solidAbove,
+    required this.solid,
+  });
+
+  /// Under the middle of the tiles.
+  static const double _centre = TaskaraMetrics.calendarTimeColumnWidth +
+      TaskaraMetrics.calendarRowGap +
+      TaskaraMetrics.rowTileSize / 2;
+
+  final Color solidColor;
+  final Color dashColor;
+  final double space;
+  final bool first;
+  final bool last;
+  final bool solidAbove;
+  final bool solid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = first ? TaskaraMetrics.calendarLineEndInset : 0.0;
+    final bottom =
+        size.height - (last ? TaskaraMetrics.calendarLineEndInset : 0);
+
+    // Not anti-aliased: one row's stretch has to meet the next without a seam.
+    void stretch(double from, double to, bool isSolid) {
+      if (to <= from) return;
+      final paint = Paint()
+        ..isAntiAlias = false
+        ..color = isSolid ? solidColor : dashColor;
+      const half = TaskaraMetrics.calendarLineWidth / 2;
+      final dash = isSolid ? to - from : TaskaraMetrics.calendarDashLength;
+      for (var y = from;
+          y < to;
+          y += dash + TaskaraMetrics.calendarDashGap) {
+        canvas.drawRect(
+          Rect.fromLTRB(
+            _centre - half,
+            y,
+            _centre + half,
+            math.min(y + dash, to),
+          ),
+          paint,
+        );
+      }
+    }
+
+    stretch(top, math.min(space, bottom), solidAbove);
+    stretch(math.max(space, top), bottom, solid);
+  }
+
+  @override
+  bool shouldRepaint(_LinePainter old) =>
+      old.solidColor != solidColor ||
+      old.dashColor != dashColor ||
+      old.space != space ||
+      old.first != first ||
+      old.last != last ||
+      old.solidAbove != solidAbove ||
+      old.solid != solid;
+}
+
+/// The current time, a dot on the line and a fading rule.
+class _NowRow extends StatelessWidget {
+  const _NowRow({required this.now});
+
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      label: 'Now, ${_time(now)}',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          SizedBox(
+            width: TaskaraMetrics.calendarTimeColumnWidth,
+            child: Text(
+              _time(now),
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.visible,
+              style:
+                  TaskaraText.calendarNowLabel.copyWith(color: tokens.indt),
+            ),
+          ),
+          const SizedBox(width: TaskaraMetrics.calendarRowGap),
+          SizedBox(
+            width: TaskaraMetrics.rowTileSize,
+            child: Center(
+              child: Container(
+                width: TaskaraMetrics.calendarNowDotSize,
+                height: TaskaraMetrics.calendarNowDotSize,
+                decoration: BoxDecoration(
+                  color: tokens.indt,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: tokens.chipind,
+                      spreadRadius: TaskaraMetrics.calendarNowRingWidth,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(
+            width: TaskaraMetrics.calendarRowGap +
+                TaskaraMetrics.calendarTextInset,
+          ),
+          Expanded(
+            child: Container(
+              height: TaskaraMetrics.calendarNowLineHeight,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(
+                  TaskaraMetrics.calendarNowLineHeight / 2,
+                ),
+                gradient: LinearGradient(
+                  colors: [tokens.indt, tokens.indt.withValues(alpha: 0)],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Completing ──────────────────────────────────────────────────────────────
+
+/// What a row builds from: [struck] runs from 0 to 1 as it is struck out,
+/// [circle] is its trailing control and [onTap] opens its task.
+typedef _EntryBuilder = Widget Function(
+  BuildContext context,
+  Animation<double> struck,
+  Widget circle,
+  VoidCallback? onTap,
+);
+
+/// The circle and the state of one entry's row.
+///
+/// Tapping the circle of an open task fills it with green and bounces it, then
+/// strikes the title while the text dims, and only then marks the task done.
+/// The row stays where it is. A done task's circle does nothing, and nor does
+/// a projected repeat's, which has no task of its own to complete.
+class _Completable extends ConsumerStatefulWidget {
+  const _Completable({required this.entry, required this.builder});
+
+  final CalendarEntry entry;
+  final _EntryBuilder builder;
+
+  @override
+  ConsumerState<_Completable> createState() => _CompletableState();
+}
+
+class _CompletableState extends ConsumerState<_Completable>
+    with SingleTickerProviderStateMixin {
+  static const int _totalMs = TaskaraMetrics.motionCompleteCircleMs +
+      TaskaraMetrics.motionCompleteStrikeMs;
+
+  late final AnimationController _sequence = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: _totalMs),
+  );
+
+  late final CurvedAnimation _circle = CurvedAnimation(
+    parent: _sequence,
+    curve: const Interval(0, TaskaraMetrics.motionCompleteCircleMs / _totalMs),
+  );
+
+  late final CurvedAnimation _strike = CurvedAnimation(
+    parent: _sequence,
+    curve: const Interval(
+      TaskaraMetrics.motionCompleteCircleMs / _totalMs,
+      1,
+      curve: Curves.easeOut,
+    ),
+  );
+
+  /// Set from the first tap, until the row is back after a failure.
+  bool _completing = false;
+
+  @override
+  void didUpdateWidget(_Completable old) {
+    super.didUpdateWidget(old);
+    // Reopened from the task sheet: back to an open row.
+    if (old.entry.isDone && !widget.entry.isDone) {
+      _sequence.value = 0;
+      _completing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _circle.dispose();
+    _strike.dispose();
+    _sequence.dispose();
+    super.dispose();
+  }
+
+  Future<void> _complete() async {
+    if (_completing) return;
+    setState(() => _completing = true);
+
+    // Taken now: the row may be gone by the time the task is saved.
+    final notifier = ref.read(taskNotifierProvider.notifier);
+    // Only the id leaves this entry: its task has no tags or subtasks, so it
+    // must never be saved back.
+    final id = widget.entry.task.id;
+
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      try {
+        await _sequence.forward().orCancel;
+      } on TickerCanceled {
+        // The row left the screen part-way. The task is still done.
+      }
+    }
+
+    try {
+      await notifier.updateStatus(id, 'done');
+    } catch (_) {
+      if (!mounted) return;
+      // Quickly back to how it was.
+      await _sequence.animateBack(
+        0,
+        duration: const Duration(
+          milliseconds: TaskaraMetrics.motionCompleteFoldMs,
+        ),
+      );
+      if (mounted) setState(() => _completing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final entry = widget.entry;
+    final animate = !MediaQuery.disableAnimationsOf(context);
+
+    final Widget circle;
+    final Animation<double> struck;
+    if (entry.isDone) {
+      circle = const _Inert(label: 'Done', child: _DoneCircle());
+      struck = kAlwaysCompleteAnimation;
+    } else if (entry.isProjected) {
+      circle = _Inert(
+        label: 'Not open yet',
+        child: Opacity(
+          opacity: TaskaraMetrics.calendarProjectedOpacity,
+          child: CompleteCircle(color: tokens.amb, onTap: () {}),
+        ),
+      );
+      struck = kAlwaysDismissedAnimation;
+    } else {
+      circle = CompleteCircle(
+        color: tokens.amb,
+        doneColor: TaskaraAccents.green,
+        fill: animate ? _circle : null,
+        onTap: _complete,
+      );
+      struck = animate ? _strike : kAlwaysDismissedAnimation;
+    }
+
+    return widget.builder(
+      context,
+      struck,
+      circle,
+      // Closed to taps only while the sequence runs.
+      _completing && !entry.isDone
+          ? null
+          : () => TaskDetailScreen.show(context, entry.task.id),
+    );
+  }
+}
+
+/// A circle that does nothing: it takes its own taps, so they do not open the
+/// task either.
+class _Inert extends StatelessWidget {
+  const _Inert({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: false,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: IgnorePointer(child: child),
+      ),
+    );
+  }
+}
+
+/// A done task's circle: solid green with a white tick.
+class _DoneCircle extends StatelessWidget {
+  const _DoneCircle();
+
+  static const String _tick = '<svg viewBox="0 0 24 24" fill="none" '
+      'stroke="currentColor" stroke-width="3.2" stroke-linecap="round" '
+      'stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: TaskaraMetrics.completeCircleSize,
+      height: TaskaraMetrics.completeCircleSize,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: TaskaraAccents.green,
+        shape: BoxShape.circle,
+      ),
+      child: SvgPicture.string(
+        _tick,
+        width: TaskaraMetrics.completeCircleTickSize,
+        height: TaskaraMetrics.completeCircleTickSize,
+        theme: const SvgTheme(currentColor: TaskaraAccents.heroText),
+      ),
+    );
+  }
+}
+
+/// The lines beside a tile, dimmed as [struck] goes from 0 to 1.
+class _Lines extends StatelessWidget {
+  const _Lines({
+    required this.struck,
+    required this.above,
+    required this.title,
+    required this.category,
+  });
+
+  final Animation<double> struck;
+
+  /// The line above the title: a time, or "All day".
+  final Widget above;
+
+  final String title;
+
+  /// Null leaves the third line out.
+  final String? category;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final category = this.category;
+
+    return AnimatedBuilder(
+      animation: struck,
+      builder: (context, _) => Opacity(
+        opacity: 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck.value,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            above,
+            const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+            _title(tokens, struck.value),
+            if (category != null) ...[
+              const SizedBox(height: TaskaraMetrics.taskRowLineGap),
+              Text(
+                category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TaskaraText.meta.copyWith(color: tokens.mut2),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The title, struck through from the left over [struck] of its width.
+  Widget _title(TaskaraTokens tokens, double struck) {
+    final style = TaskaraText.rowTitle.copyWith(color: tokens.ink);
+
+    Widget line(TextStyle style) => Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+
+    if (struck <= 0) return line(style);
+
+    return Stack(
+      children: [
+        line(style),
+        Positioned(
+          left: 0,
+          top: 0,
+          right: 0,
+          child: ExcludeSemantics(
+            // Loose again, so the copy is cut off where the title is.
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: struck,
+                  // Clear text: only its strike-through shows.
+                  child: line(
+                    style.copyWith(
+                      color: tokens.ink.withValues(alpha: 0),
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: tokens.ink,
+                      decorationThickness:
+                          TaskaraMetrics.calendarStrikeThickness,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── All-day band ────────────────────────────────────────────────────────────
+
+/// A CSS gradient: its line depends on the shape of what it fills.
+class _CssGradient extends LinearGradient {
+  const _CssGradient({required this.degrees, required super.colors});
+
+  final double degrees;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    final (begin, end) = heroGradientLine(degrees, rect.size);
+    return LinearGradient(begin: begin, end: end, colors: colors)
+        .createShader(rect, textDirection: textDirection);
+  }
+}
+
+/// The tinted band of the day's all-day tasks, one row each.
+class _AllDayBand extends StatelessWidget {
+  const _AllDayBand({
+    super.key,
+    required this.entries,
+    required this.categories,
+  });
+
+  final List<CalendarEntry> entries;
+  final Map<String, Category> categories;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Container(
+      margin: const EdgeInsets.only(left: TaskaraMetrics.calendarAllDayInset),
+      padding: TaskaraMetrics.calendarAllDayPadding,
+      decoration: BoxDecoration(
+        gradient: _CssGradient(
+          degrees: TaskaraTokens.allDayGradientAngle,
+          colors: [tokens.allDayTop, tokens.allDayBottom],
+        ),
+        borderRadius: BorderRadius.circular(
+          TaskaraMetrics.calendarAllDayRadius,
+        ),
+        border: Border.all(
+          color: tokens.chipind,
+          width: TaskaraMetrics.calendarAllDayBorderWidth,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, entry) in entries.indexed)
+            Padding(
+              key: ValueKey((entry.task.id, entry.date, entry.isProjected)),
+              padding: EdgeInsets.only(
+                top: index == 0 ? 0 : TaskaraMetrics.calendarAllDayRowGap,
+              ),
+              child: _AllDayRow(
+                entry: entry,
+                category: categories[entry.task.categoryId],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AllDayRow extends StatelessWidget {
+  const _AllDayRow({required this.entry, required this.category});
+
+  final CalendarEntry entry;
+  final Category? category;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return _Completable(
+      entry: entry,
+      builder: (context, struck, circle, onTap) => Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(
+            TaskaraMetrics.calendarSunTileRadius,
+          ),
+          child: Row(
+            children: [
+              AllDaySunTile(color: tokens.indt),
+              const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
+              Expanded(
+                child: _Lines(
+                  struck: struck,
+                  above: _AboveLine(
+                    text: 'All day',
+                    style: TaskaraText.calendarAllDayLabel
+                        .copyWith(color: tokens.indt),
+                    repeats: entry.isRecurring,
+                  ),
+                  title: entry.task.title,
+                  category: category?.name,
+                ),
+              ),
+              const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
+              circle,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Timed rows ──────────────────────────────────────────────────────────────
+
+/// The line above a title, with the repeat mark after it for a repeating task.
+class _AboveLine extends StatelessWidget {
+  const _AboveLine({
+    required this.text,
+    required this.style,
+    required this.repeats,
+  });
+
+  static const String _loop = '<svg viewBox="0 0 24 24" fill="none" '
+      'stroke="currentColor" '
+      'stroke-width="${TaskaraMetrics.calendarRepeatStroke}" '
+      'stroke-linecap="round" stroke-linejoin="round">'
+      '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 014-4h12"/>'
+      '<path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 01-4 4H4"/></svg>';
+
+  final String text;
+  final TextStyle style;
+  final bool repeats;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      TextSpan(
+        text: text,
+        children: [
+          if (repeats)
+            WidgetSpan(
+              // Its box ends on the baseline; the art hangs a little below.
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: Padding(
+                padding: const EdgeInsets.only(
+                  left: TaskaraMetrics.calendarRepeatGap,
+                ),
+                child: SizedBox(
+                  width: TaskaraMetrics.calendarRepeatSize,
+                  height: TaskaraMetrics.calendarRepeatSize -
+                      TaskaraMetrics.calendarRepeatDrop,
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    minHeight: TaskaraMetrics.calendarRepeatSize,
+                    maxHeight: TaskaraMetrics.calendarRepeatSize,
+                    child: SvgPicture.string(
+                      _loop,
+                      width: TaskaraMetrics.calendarRepeatSize,
+                      height: TaskaraMetrics.calendarRepeatSize,
+                      theme: SvgTheme(currentColor: style.color!),
+                      semanticsLabel: 'Repeats',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+}
+
+/// One timed task: its time, its tile on the line, its text and its circle.
+///
+/// A task of [TaskaraMetrics.calendarTallMinutes] or longer gets a taller
+/// tile with the duration in it, and its end time under its start.
+class _TimedRow extends StatelessWidget {
+  const _TimedRow({required this.entry, required this.category});
+
+  final CalendarEntry entry;
+  final Category? category;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final start = entry.start!;
+    // No duration, or none to speak of.
+    final minutes = switch (entry.task.durationMins) {
+      final m? when m > 0 => m,
+      _ => null,
+    };
+    final tall =
+        minutes != null && minutes >= TaskaraMetrics.calendarTallMinutes;
+    final height = tall
+        ? (TaskaraMetrics.calendarTallBase +
+                TaskaraMetrics.calendarTallPerMinute * minutes)
+            .clamp(
+            TaskaraMetrics.calendarTallMin,
+            TaskaraMetrics.calendarTallMax,
+          )
+        : TaskaraMetrics.rowTileSize;
+    final line = tall
+        ? '${_time(start)} – ${_time(entry.end!)}'
+        : minutes != null
+            ? '${_time(start)} · $minutes min'
+            : _time(start);
+    final art = categoryArtFor(category, fallback: tokens.indt);
+
+    return _Completable(
+      entry: entry,
+      builder: (context, struck, circle, onTap) => Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+          child: Row(
+            children: [
+              _TimeColumn(
+                height: height,
+                start: _time(start),
+                end: tall ? _time(entry.end!) : null,
+              ),
+              const SizedBox(width: TaskaraMetrics.calendarRowGap),
+              _Tile(
+                height: height,
+                color: art.color,
+                art: CategoryArt(kind: art.kind, color: art.color),
+                duration: tall ? _durationLabel(minutes) : null,
+              ),
+              const SizedBox(
+                width: TaskaraMetrics.calendarRowGap +
+                    TaskaraMetrics.calendarTextInset,
+              ),
+              Expanded(
+                child: _Lines(
+                  struck: struck,
+                  above: _AboveLine(
+                    text: line,
+                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                    repeats: entry.isRecurring,
+                  ),
+                  title: entry.task.title,
+                  category: category?.name,
+                ),
+              ),
+              const SizedBox(width: TaskaraMetrics.calendarRowGap),
+              circle,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The start time level with the top of the tile, and the end time with its
+/// bottom.
+class _TimeColumn extends StatelessWidget {
+  const _TimeColumn({
+    required this.height,
+    required this.start,
+    required this.end,
+  });
+
+  final double height;
+  final String start;
+  final String? end;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final end = this.end;
+
+    Widget label(String time) => Text(
+          time,
+          softWrap: false,
+          style: TaskaraText.calendarTimeLabel.copyWith(color: tokens.mut2),
+        );
+
+    return SizedBox(
+      width: TaskaraMetrics.calendarTimeColumnWidth,
+      height: height,
+      child: Stack(
+        // At a large font size a label reaches left of its column.
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: TaskaraMetrics.calendarTimeLabelInset,
+            right: 0,
+            child: label(start),
+          ),
+          if (end != null)
+            Positioned(
+              bottom: TaskaraMetrics.calendarTimeLabelInset,
+              right: 0,
+              child: label(end),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A task's tile: the category colour along the top edge, its art under that,
+/// and in a tall tile the duration below.
+class _Tile extends StatelessWidget {
+  const _Tile({
+    required this.height,
+    required this.color,
+    required this.art,
+    required this.duration,
+  });
+
+  final double height;
+  final Color color;
+  final Widget art;
+  final String? duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final duration = this.duration;
+
+    return Container(
+      width: TaskaraMetrics.rowTileSize,
+      height: height,
+      decoration: BoxDecoration(
+        // Opaque, so the connecting line stays behind it.
+        color: tokens.thumbSolid,
+        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+        boxShadow: taskaraTileShadows(tokens),
+      ),
+      child: CustomPaint(
+        painter: _TileEdgePainter(color),
+        child: Stack(
+          children: [
+            Positioned(
+              top: TaskaraMetrics.calendarTileEdge,
+              left: 0,
+              right: 0,
+              height: TaskaraMetrics.calendarArtBoxHeight,
+              child: Center(child: art),
+            ),
+            if (duration != null)
+              Positioned(
+                top: TaskaraMetrics.calendarTileEdge +
+                    TaskaraMetrics.calendarDurationTop,
+                bottom: TaskaraMetrics.calendarDurationBottomInset,
+                left: TaskaraMetrics.calendarDurationSideInset,
+                right: TaskaraMetrics.calendarDurationSideInset,
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: color.withValues(
+                      alpha: TaskaraMetrics.calendarDurationFillOpacity,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      TaskaraMetrics.calendarDurationRadius,
+                    ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      duration,
+                      style: TaskaraText.calendarDurationLabel.copyWith(
+                        color: Color.lerp(
+                          TaskaraAccents.heroText,
+                          color,
+                          tokens.durationColorShare,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The coloured top edge, as CSS draws a top border on a rounded box: thickest
+/// in the middle and thinning to nothing down the corners.
+class _TileEdgePainter extends CustomPainter {
+  const _TileEdgePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const radius = TaskaraMetrics.radiusRowTile;
+    const edge = TaskaraMetrics.calendarTileEdge;
+    const corner = Radius.circular(radius);
+
+    final outer = RRect.fromRectAndRadius(Offset.zero & size, corner);
+    final inner = RRect.fromLTRBAndCorners(
+      0,
+      edge,
+      size.width,
+      size.height,
+      topLeft: const Radius.elliptical(radius, radius - edge),
+      topRight: const Radius.elliptical(radius, radius - edge),
+      bottomLeft: corner,
+      bottomRight: corner,
+    );
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRRect(outer),
+        Path()..addRRect(inner),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TileEdgePainter old) => old.color != color;
+}

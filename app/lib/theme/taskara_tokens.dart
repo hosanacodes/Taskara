@@ -283,11 +283,18 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.frostCard,
     required this.frostAuth,
     required this.tileShadow,
+    required this.tline,
+    required this.allDayTop,
+    required this.allDayBottom,
+    required this.durationColorShare,
     required this.auth,
   });
 
   /// CSS angle of the hero gradient, in degrees.
   static const double heroGradientAngle = 160;
+
+  /// CSS angle of the Calendar's all-day band gradient, in degrees.
+  static const double allDayGradientAngle = 120;
 
   // ── Colour table ──────────────────────────────────────────────────────────
 
@@ -363,6 +370,19 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   final TaskaraFrost frostAuth;
 
   final List<BoxShadow> tileShadow;
+
+  // ── Calendar ──────────────────────────────────────────────────────────────
+
+  /// The dashed part of the day timeline's connecting line.
+  final Color tline;
+
+  /// The all-day band's gradient, start and end.
+  final Color allDayTop;
+  final Color allDayBottom;
+
+  /// How much of the category colour a tall tile's duration label takes; the
+  /// rest is white.
+  final double durationColorShare;
 
   // ── Auth screens ──────────────────────────────────────────────────────────
 
@@ -455,6 +475,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         blurRadius: 8,
       ),
     ],
+    tline: Color.fromRGBO(20, 23, 43, 0.12),
+    allDayTop: Color.fromRGBO(79, 82, 232, 0.13),
+    allDayBottom: Color.fromRGBO(79, 82, 232, 0.04),
+    durationColorShare: 1,
     auth: TaskaraAuth(
       muted: Color(0xFF626883),
       caption: Color(0xFF8D93AA),
@@ -572,6 +596,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       blur: 20,
     ),
     tileShadow: [],
+    tline: Color.fromRGBO(255, 255, 255, 0.14),
+    allDayTop: Color.fromRGBO(165, 180, 252, 0.20),
+    allDayBottom: Color.fromRGBO(165, 180, 252, 0.06),
+    durationColorShare: 0.55,
     auth: TaskaraAuth(
       muted: Color(0xFFAEB4D0),
       caption: Color(0xFF8188A8),
@@ -635,6 +663,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     TaskaraFrost? frostCard,
     TaskaraFrost? frostAuth,
     List<BoxShadow>? tileShadow,
+    Color? tline,
+    Color? allDayTop,
+    Color? allDayBottom,
+    double? durationColorShare,
     TaskaraAuth? auth,
   }) {
     return TaskaraTokens(
@@ -663,6 +695,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: frostCard ?? this.frostCard,
       frostAuth: frostAuth ?? this.frostAuth,
       tileShadow: tileShadow ?? this.tileShadow,
+      tline: tline ?? this.tline,
+      allDayTop: allDayTop ?? this.allDayTop,
+      allDayBottom: allDayBottom ?? this.allDayBottom,
+      durationColorShare: durationColorShare ?? this.durationColorShare,
       auth: auth ?? this.auth,
     );
   }
@@ -699,6 +735,11 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: TaskaraFrost.lerp(frostCard, other.frostCard, t),
       frostAuth: TaskaraFrost.lerp(frostAuth, other.frostAuth, t),
       tileShadow: BoxShadow.lerpList(tileShadow, other.tileShadow, t)!,
+      tline: Color.lerp(tline, other.tline, t)!,
+      allDayTop: Color.lerp(allDayTop, other.allDayTop, t)!,
+      allDayBottom: Color.lerp(allDayBottom, other.allDayBottom, t)!,
+      durationColorShare:
+          lerpDouble(durationColorShare, other.durationColorShare, t)!,
       auth: TaskaraAuth.lerp(auth, other.auth, t),
     );
   }

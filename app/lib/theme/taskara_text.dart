@@ -198,6 +198,67 @@ abstract class TaskaraText {
 
   static const TextStyle calendarSegmentInactive = authDivider;
 
+  /// The weekday above a day of the week strip.
+  static const TextStyle calendarWeekday = navLabelInactive;
+  static const TextStyle calendarWeekdaySelected = navLabelActive;
+
+  /// A day number in the week strip.
+  static const TextStyle calendarDayNumber = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarDayNumberSelected = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The start and end times beside the day timeline, and the time of its
+  /// "now" row.
+  static const TextStyle calendarTimeLabel = navLabelInactive;
+
+  static const TextStyle calendarNowLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "All day" above an all-day task's title.
+  static const TextStyle calendarAllDayLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.24, // .02em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The duration inside a tall tile of the day timeline.
+  static const TextStyle calendarDurationLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,
