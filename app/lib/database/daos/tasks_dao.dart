@@ -4,6 +4,10 @@ import '../tables/tasks_table.dart';
 
 part 'tasks_dao.g.dart';
 
+/// A task for the calendar with its repeat rule, which is null unless the task
+/// is repeating.
+typedef CalendarTaskRow = ({TaskRow task, RecurrenceRuleRow? rule});
+
 @DriftAccessor(tables: [TasksTable, TaskTagsTable])
 class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
   TasksDao(super.db);
@@ -150,6 +154,38 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
               ))
           ..orderBy([(t) => OrderingTerm.asc(t.startAt)]))
         .watch();
+  }
+
+  /// Non-deleted tasks of [userId] due at or after [fromTs] and before [toTs],
+  /// whatever their status, and the open repeating ones due earlier, whose
+  /// later occurrences can fall in that span. A repeating task comes with its
+  /// rule, and a change to either table re-runs the query.
+  Stream<List<CalendarTaskRow>> watchCalendarTasks(
+      String userId, int fromTs, int toTs) {
+    final rules = attachedDatabase.recurrenceRulesTable;
+    final dueInSpan = tasksTable.dueAt.isBiggerOrEqualValue(fromTs) &
+        tasksTable.dueAt.isSmallerThanValue(toTs);
+    final earlierOpenRepeating =
+        tasksTable.dueAt.isSmallerThanValue(fromTs) &
+            tasksTable.isRecurring.equals(true) &
+            tasksTable.recurrenceId.isNotNull() &
+            tasksTable.status.isNotIn(['done']);
+
+    final query = select(tasksTable).join([
+      leftOuterJoin(
+        rules,
+        rules.id.equalsExp(tasksTable.recurrenceId) &
+            tasksTable.isRecurring.equals(true),
+      ),
+    ])
+      ..where(tasksTable.deletedAt.isNull() &
+          tasksTable.userId.equals(userId) &
+          (dueInSpan | earlierOpenRepeating));
+
+    return query.watch().map((rows) => [
+          for (final row in rows)
+            (task: row.readTable(tasksTable), rule: row.readTableOrNull(rules)),
+        ]);
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────

@@ -17,6 +17,14 @@ const _uuid = Uuid();
 /// in that week.
 typedef RecurringWeekTasks = ({List<Task> tasks, List<DateTime> projected});
 
+/// What a span of calendar days is built from: see
+/// [TaskRepository.watchCalendarTasks].
+typedef CalendarTasks = ({
+  List<Task> tasks,
+  Map<String, RecurrenceRule> rules,
+  Map<String, int> seriesCounts,
+});
+
 /// Repository for all task-related data operations.
 ///
 /// Responsibilities:
@@ -237,6 +245,47 @@ class TaskRepository {
             return startDay == normalised;
           }).toList();
         });
+  }
+
+  /// Stream of what the calendar needs for the days [first] to [last], both
+  /// included: the tasks of [userId] due on them, any status, plus the open
+  /// repeating ones due earlier; the rules of the repeating ones; and, for
+  /// each rule with a number of times, how many tasks it already has.
+  ///
+  /// The tasks carry no tags or subtasks, so they must not be saved back with
+  /// [updateTask], which would clear their tags.
+  Stream<CalendarTasks> watchCalendarTasks(
+    String userId,
+    DateTime first,
+    DateTime last,
+  ) {
+    final from = DateTime(first.year, first.month, first.day);
+    final to = DateTime(last.year, last.month, last.day + 1);
+
+    return _db.tasksDao
+        .watchCalendarTasks(
+          userId,
+          from.millisecondsSinceEpoch,
+          to.millisecondsSinceEpoch,
+        )
+        .asyncMap((rows) async {
+      final tasks = <Task>[];
+      final rules = <String, RecurrenceRule>{};
+      for (final row in rows) {
+        final ruleRow = row.rule;
+        final rule =
+            ruleRow == null ? null : RecurrenceRule.fromRow(ruleRow);
+        if (rule != null) rules[rule.id] = rule;
+        tasks.add(Task.fromRow(row.task, recurrence: rule));
+      }
+
+      final seriesCounts = <String, int>{};
+      for (final rule in rules.values) {
+        if (rule.maxCount == null) continue;
+        seriesCounts[rule.id] = await _rules.countLiveTasks(rule.id);
+      }
+      return (tasks: tasks, rules: rules, seriesCounts: seriesCounts);
+    });
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────
