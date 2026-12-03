@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_providers.dart';
 import '../theme/taskara_metrics.dart';
+import '../widgets/taskara/taskara_auth_widgets.dart';
 import '../widgets/taskara/taskara_bottom_nav.dart';
 import '../widgets/taskara/taskara_fab.dart';
 
@@ -168,9 +169,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       GoRoute(
         path: AppRoutes.login,
-        pageBuilder: (context, state) => _fadeTransition(
-          state,
-          const LoginScreen(),
+        pageBuilder: (context, state) => _authPage(
+          TaskaraAuthScreen.welcome,
+          _fadeTransition(state, const LoginScreen()),
         ),
       ),
 
@@ -178,17 +179,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // the redirect matches routes by prefix.
       GoRoute(
         path: AppRoutes.loginEmail,
-        pageBuilder: (context, state) => _horizontalSlide(
-          state,
-          const EmailLoginScreen(),
+        pageBuilder: (context, state) => _authPage(
+          TaskaraAuthScreen.signIn,
+          _horizontalSlide(state, const EmailLoginScreen()),
         ),
       ),
 
       GoRoute(
         path: AppRoutes.register,
-        pageBuilder: (context, state) => _slideUpModal(
-          state,
-          const RegisterScreen(),
+        pageBuilder: (context, state) => _authPage(
+          TaskaraAuthScreen.createAccount,
+          _slideUpModal(state, const RegisterScreen()),
         ),
       ),
 
@@ -334,6 +335,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 });
 
 // ── Page transition helpers ───────────────────────────────────────────────────
+
+/// The page of an auth route. Between two auth screens it runs their own
+/// transitions; over any other screen, and back to one, it moves as
+/// [otherwise] does.
+TaskaraAuthPage _authPage(
+  TaskaraAuthScreen screen,
+  CustomTransitionPage<void> otherwise,
+) {
+  return TaskaraAuthPage(
+    key: otherwise.key,
+    screen: screen,
+    transitionDuration: otherwise.transitionDuration,
+    reverseTransitionDuration: otherwise.reverseTransitionDuration,
+    transitionsBuilder: otherwise.transitionsBuilder,
+    fullscreenDialog: otherwise.fullscreenDialog,
+    child: otherwise.child,
+  );
+}
 
 /// Fade — used for bottom nav tab switching and auth screen transitions.
 CustomTransitionPage<void> _fadeTransition(GoRouterState state, Widget child) {

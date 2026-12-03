@@ -68,6 +68,7 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen>
           TaskaraAuthField(
             label: 'Password',
             icon: TaskaraFieldIcons.lock,
+            hint: 'Enter your password',
             password: true,
             controller: _password,
             focusNode: _passwordFocus,
@@ -107,7 +108,9 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen>
           // In place of this screen, so back still leads to where it came from.
           onTap: busy
               ? null
-              : () => context.pushReplacement(AppRoutes.register),
+              : () => leaveScreen(
+                    () => context.pushReplacement(AppRoutes.register),
+                  ),
         ),
         footer: TaskaraAuthFooter(
           loading: pending == AuthTask.google,

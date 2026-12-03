@@ -6,6 +6,7 @@ import '../../router/app_router.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_theme.dart';
+import '../../widgets/taskara/taskara_auth_widgets.dart';
 
 /// What a form screen is waiting for.
 enum AuthTask { form, google }
@@ -40,11 +41,26 @@ mixin AuthFormActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   /// Back to where this screen was opened from, or to the welcome screen.
   void goBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(AppRoutes.login);
-    }
+    leaveScreen(() {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(AppRoutes.login);
+      }
+    });
+  }
+
+  bool _leaving = false;
+
+  /// Closes the keyboard, then runs [go], so that the transition does not start
+  /// with the keyboard still up. It does nothing if this screen has been left
+  /// meanwhile, or is already waiting to be.
+  Future<void> leaveScreen(VoidCallback go) async {
+    if (_leaving) return;
+    _leaving = true;
+    await taskaraCloseKeyboard(context);
+    _leaving = false;
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) go();
   }
 
   Future<void> _run(

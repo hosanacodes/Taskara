@@ -191,90 +191,99 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 child: TaskaraAuthPhotoCard(
                   height: photoHeight,
-                  topLeft: context.canPop()
+                  // Asked of this screen's own route. GoRouter's canPop would
+                  // also count a screen over this one, and a rebuild while
+                  // covered would leave an arrow here with nowhere to go.
+                  topLeft: (ModalRoute.canPopOf(context) ?? false)
                       ? TaskaraPhotoBackButton(onTap: () => context.pop())
                       : null,
                 ),
               ),
 
               // Heading and line.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  TaskaraMetrics.screenMarginAuth,
-                  TaskaraMetrics.welcomeTitleTop,
-                  TaskaraMetrics.screenMarginAuth,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      height: titleHeight,
-                      child: Text(
-                        _title,
-                        style: TaskaraText.authTitleWelcome.copyWith(
-                          color: tokens.ink,
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginAuth,
+                    TaskaraMetrics.welcomeTitleTop,
+                    TaskaraMetrics.screenMarginAuth,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: titleHeight,
+                        child: Text(
+                          _title,
+                          style: TaskaraText.authTitleWelcome.copyWith(
+                            color: tokens.ink,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: TaskaraMetrics.welcomeLineGap),
-                    SizedBox(
-                      height: lineHeight,
-                      child: Text(
-                        _line,
-                        style: TaskaraText.authLine.copyWith(
-                          color: tokens.auth.muted,
+                      const SizedBox(height: TaskaraMetrics.welcomeLineGap),
+                      SizedBox(
+                        height: lineHeight,
+                        child: Text(
+                          _line,
+                          style: TaskaraText.authLine.copyWith(
+                            color: tokens.auth.muted,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
 
               // The three ways in.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  TaskaraMetrics.screenMarginAuth,
-                  TaskaraMetrics.welcomeButtonsTop,
-                  TaskaraMetrics.screenMarginAuth,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TaskaraGoogleButton(
-                      onTap: busy ? null : _signInWithGoogle,
-                      loading: busy,
-                    ),
-                    const TaskaraOrDivider(),
-                    TaskaraFrostedButton.email(
-                      onTap: busy
-                          ? null
-                          : () => context.push(AppRoutes.loginEmail),
-                    ),
-                    // The link's tap area reaches past its text, so it starts
-                    // that much sooner.
-                    const SizedBox(
-                      height: TaskaraMetrics.authLinkGap -
-                          TaskaraMetrics.authLinkTapPadding,
-                    ),
-                    TaskaraTextLink(
-                      label: 'Continue as guest',
-                      onTap: busy ? null : _continueAsGuest,
-                    ),
-                  ],
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginAuth,
+                    TaskaraMetrics.welcomeButtonsTop,
+                    TaskaraMetrics.screenMarginAuth,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TaskaraGoogleButton(
+                        onTap: busy ? null : _signInWithGoogle,
+                        loading: busy,
+                      ),
+                      const TaskaraOrDivider(),
+                      TaskaraFrostedButton.email(
+                        onTap: busy
+                            ? null
+                            : () => context.push(AppRoutes.loginEmail),
+                      ),
+                      // The link's tap area reaches past its text, so it
+                      // starts that much sooner.
+                      const SizedBox(
+                        height: TaskaraMetrics.authLinkGap -
+                            TaskaraMetrics.authLinkTapPadding,
+                      ),
+                      TaskaraTextLink(
+                        label: 'Continue as guest',
+                        onTap: busy ? null : _continueAsGuest,
+                      ),
+                    ],
+                  ),
                 ),
               ),
 
               const Spacer(),
 
               // The terms line, a set distance above the bottom edge.
-              Padding(
-                padding: EdgeInsets.only(
-                  top: TaskaraMetrics.authTermsMinGap,
-                  bottom: TaskaraMetrics.authTermsBottom + bottomInset,
+              TaskaraAuthContent(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: TaskaraMetrics.authTermsMinGap,
+                    bottom: TaskaraMetrics.authTermsBottom + bottomInset,
+                  ),
+                  child: const TaskaraTermsLine(),
                 ),
-                child: const TaskaraTermsLine(),
               ),
             ],
           ),

@@ -106,7 +106,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           // In place of this screen, so back still leads to where it came from.
           onTap: busy
               ? null
-              : () => context.pushReplacement(AppRoutes.loginEmail),
+              : () => leaveScreen(
+                    () => context.pushReplacement(AppRoutes.loginEmail),
+                  ),
         ),
         footer: TaskaraAuthFooter(
           loading: pending == AuthTask.google,

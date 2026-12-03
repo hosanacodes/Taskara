@@ -479,6 +479,42 @@ abstract class TaskaraMetrics {
   /// The title and meta lines dim to this opacity while the strike draws.
   static const double motionCompleteDimOpacity = 0.55;
 
+  // ── Auth transitions ──────────────────────────────────────────────────────
+  // Between welcome, email sign-in and create account. Back plays each one in
+  // reverse. Not in the mockups.
+
+  /// Welcome's photo card becomes the band of a form screen.
+  static const Duration authMorphDuration = Duration(milliseconds: 420);
+
+  /// Email sign-in and create account change places under a still band.
+  static const Duration authSwitchDuration = Duration(milliseconds: 220);
+
+  /// Either of the two, as a plain cross-fade, when the system's remove
+  /// animations setting is on.
+  static const Duration authReducedDuration = Duration(milliseconds: 120);
+
+  /// The standard emphasised curve, the same one the dashboard enters with.
+  static const Cubic authCurve = Cubic(0.2, 0.8, 0.2, 1);
+
+  /// Shares of the morph: welcome's content leaves, the form's content arrives,
+  /// and the band's fade and back button arrive.
+  static const Interval authLeaveInterval = Interval(0, 0.4, curve: authCurve);
+  static const Interval authEnterInterval = Interval(0.4, 1, curve: authCurve);
+  static const Interval authBandChromeInterval = Interval(
+    2 / 3,
+    1,
+    curve: authCurve,
+  );
+
+  /// How far welcome's content rises as it leaves, the form's as it arrives,
+  /// and the new form's when the two forms change places.
+  static const double authLeaveRise = 12;
+  static const double authEnterRise = 16;
+  static const double authSwitchRise = 8;
+
+  /// The longest a transition waits for the keyboard to close.
+  static const Duration authKeyboardWait = Duration(milliseconds: 600);
+
   // ── Bottom nav ────────────────────────────────────────────────────────────
 
   /// Between the bar's border and the space shared out round the items.
