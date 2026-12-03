@@ -88,12 +88,17 @@ class TaskaraAuth {
     required this.photoBottom,
     required this.photoShadow,
     required this.splashGlow,
+    required this.photoFade,
+    required this.fieldFill,
+    required this.fieldBorder,
+    required this.primaryFill,
+    required this.primaryShadow,
   });
 
-  /// The line under an auth title.
+  /// The line under an auth title, and the icons in a field.
   final Color muted;
 
-  /// The "or" between the buttons and the terms line.
+  /// The "or" between the buttons, the terms line and a field's hint.
   final Color caption;
 
   /// The hairlines either side of "or".
@@ -113,6 +118,18 @@ class TaskaraAuth {
   /// The indigo glow behind the splash's tile.
   final Color splashGlow;
 
+  /// The colour the photo band fades into at its bottom edge.
+  final Color photoFade;
+
+  /// A text field's fill and border.
+  final Color fieldFill;
+  final Color fieldBorder;
+
+  /// The indigo primary button (Sign in, Create account) and its shadow. The
+  /// shadow's blur is the CSS value.
+  final Color primaryFill;
+  final List<BoxShadow> primaryShadow;
+
   static TaskaraAuth lerp(TaskaraAuth a, TaskaraAuth b, double t) {
     return TaskaraAuth(
       muted: Color.lerp(a.muted, b.muted, t)!,
@@ -124,6 +141,11 @@ class TaskaraAuth {
       photoBottom: Color.lerp(a.photoBottom, b.photoBottom, t)!,
       photoShadow: BoxShadow.lerpList(a.photoShadow, b.photoShadow, t)!,
       splashGlow: Color.lerp(a.splashGlow, b.splashGlow, t)!,
+      photoFade: Color.lerp(a.photoFade, b.photoFade, t)!,
+      fieldFill: Color.lerp(a.fieldFill, b.fieldFill, t)!,
+      fieldBorder: Color.lerp(a.fieldBorder, b.fieldBorder, t)!,
+      primaryFill: Color.lerp(a.primaryFill, b.primaryFill, t)!,
+      primaryShadow: BoxShadow.lerpList(a.primaryShadow, b.primaryShadow, t)!,
     );
   }
 }
@@ -225,6 +247,9 @@ abstract class TaskaraAccents {
   /// The button is white with dark text in light and dark alike.
   static const Color googleButtonFill = Color(0xFFFFFFFF);
   static const Color googleButtonText = Color(0xFF14172B);
+
+  /// Text and spinner on the indigo primary button, in light and dark.
+  static const Color primaryButtonText = Color(0xFFFFFFFF);
 }
 
 /// Redesign colours, gradients and surface recipes that change with the theme.
@@ -446,6 +471,17 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         ),
       ],
       splashGlow: Color.fromRGBO(99, 102, 246, 0.28),
+      photoFade: Color.fromRGBO(74, 77, 226, 0.95),
+      fieldFill: Color.fromRGBO(255, 255, 255, 0.8),
+      fieldBorder: Color.fromRGBO(20, 23, 43, 0.08),
+      primaryFill: Color(0xFF4F52E8),
+      primaryShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(74, 77, 226, 0.35),
+          offset: Offset(0, 10),
+          blurRadius: 24,
+        ),
+      ],
     ),
   );
 
@@ -551,6 +587,17 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         ),
       ],
       splashGlow: Color.fromRGBO(99, 102, 246, 0.34),
+      photoFade: Color.fromRGBO(46, 49, 153, 0.95),
+      fieldFill: Color.fromRGBO(255, 255, 255, 0.07),
+      fieldBorder: Color.fromRGBO(255, 255, 255, 0.14),
+      primaryFill: Color(0xFF5C5FF4),
+      primaryShadow: [
+        BoxShadow(
+          color: Color.fromRGBO(74, 77, 226, 0.35),
+          offset: Offset(0, 10),
+          blurRadius: 24,
+        ),
+      ],
     ),
   );
 

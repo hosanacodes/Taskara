@@ -343,6 +343,58 @@ abstract class TaskaraMetrics {
   static const double photoButtonBlurSigma = 16;
   static const double photoButtonIconStroke = 2.2;
 
+  // ── Email sign-in and create account ──────────────────────────────────────
+
+  static const double photoBandHeight = 168;
+
+  /// The square photo in the band: this high, its top this far above the
+  /// band's, so the band shows the top of the phone and the skyline.
+  static const double photoBandImageHeight = 358;
+  static const double photoBandImageTop = -34;
+
+  /// The indigo fade along the band's bottom edge.
+  static const double photoBandFadeHeight = 70;
+
+  static const double formTitleTop = 22;
+  static const double formTitleLineGap = 6;
+
+  /// Above the form card.
+  static const double formCardTop = 16;
+  static const EdgeInsets formCardPadding = EdgeInsets.fromLTRB(18, 4, 18, 18);
+
+  /// Above each field's label, and between the label and its box.
+  static const double fieldTop = 14;
+  static const double fieldLabelGap = 8;
+
+  /// Inside a field's box: at its sides, and between its parts.
+  static const double fieldSidePadding = 16;
+  static const double fieldIconGap = 12;
+  static const double fieldIconSize = 20;
+
+  /// Tap area of the show and hide button, round its icon. Not a mockup value.
+  static const double fieldEyeTapSize = 40;
+
+  /// Between a field and the message under it. Not a mockup value.
+  static const double fieldErrorGap = 6;
+
+  /// Above "Forgot password?".
+  static const double forgotTop = 12;
+
+  /// Above the primary button: under "Forgot password?", or under a field.
+  static const double primaryAfterLinkTop = 18;
+  static const double primaryAfterFieldTop = 20;
+
+  /// Above the switch line under the form card.
+  static const double switchLinkTop = 20;
+
+  /// The "or" and Google button pinned to the bottom.
+  static const double footerBottom = 34;
+  static const double footerDividerGap = 16;
+
+  /// Least space between the switch line and the pinned block when the page is
+  /// short. Not a mockup value.
+  static const double footerMinGap = 16;
+
   /// Space above the first thing on an auth screen: the mockup's, or more
   /// under a tall status bar.
   static double authTopSpace(BuildContext context) {

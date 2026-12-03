@@ -103,6 +103,50 @@ abstract class TaskaraText {
     fontFeatures: _figures,
   );
 
+  /// The line that switches between sign-in and create account, and the link
+  /// at its end.
+  static const TextStyle authSwitch = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle authSwitchAction = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "Forgot password?".
+  static const TextStyle authSmallLink = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The message under a field that needs fixing.
+  static const TextStyle fieldError = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
   /// "Terms" and "Privacy Policy" in the terms line.
   static const TextStyle authTermsLink = TextStyle(
     fontFamily: fontFamily,

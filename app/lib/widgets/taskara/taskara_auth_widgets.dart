@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
 import 'frosted_card.dart';
 import 'hero/hero_carousel.dart' show heroGradientLine;
+import 'status_bar_strip.dart';
+import 'taskara_background.dart';
 import 'taskara_shadow.dart';
 
 // ── Artwork ─────────────────────────────────────────────────────────────────
@@ -38,10 +41,26 @@ String _lineIcon(String shapes, double strokeWidth) =>
     'stroke-width="$strokeWidth" stroke-linecap="round" '
     'stroke-linejoin="round">$shapes</svg>';
 
-// The envelope and the back arrow, from the mockups.
+// The envelope, the back arrow and the eye, from the mockups.
 const String _mailShapes =
     '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 8l8 5.5L20 8"/>';
 const String _backShapes = '<path d="M19 12H5M11 6l-6 6 6 6"/>';
+const String _eyeShapes =
+    '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/>'
+    '<circle cx="12" cy="12" r="3"/>';
+
+/// The slash drawn over the eye while a password shows. Not in the mockups.
+const String _eyeSlash = '<path d="M4 4l16 16"/>';
+
+/// The icons at the start of a field, from the mockups (24 x 24 view box).
+abstract class TaskaraFieldIcons {
+  static const String mail = _mailShapes;
+  static const String lock =
+      '<rect x="5" y="10.5" width="14" height="10" rx="3"/>'
+      '<path d="M8 10.5V8a4 4 0 018 0v2.5"/>';
+  static const String person = '<circle cx="12" cy="8" r="4"/>'
+      '<path d="M4.5 20a7.5 7.5 0 0115 0"/>';
+}
 
 // ── Photo card ──────────────────────────────────────────────────────────────
 
@@ -100,6 +119,88 @@ class TaskaraAuthPhotoCard extends StatelessWidget {
                   top: TaskaraMetrics.photoButtonInset,
                   child: topLeft!,
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The photo band at the top of email sign-in and create account: the same
+/// photo as the welcome card, showing the top of the phone and the skyline,
+/// with an indigo fade along its bottom edge and a back button.
+class TaskaraAuthPhotoBand extends StatelessWidget {
+  const TaskaraAuthPhotoBand({super.key, required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final auth = theme.extension<TaskaraTokens>()!.auth;
+    final corners = BorderRadius.circular(TaskaraMetrics.radiusAuthPhotoBand);
+
+    return DecoratedBox(
+      // What shows until the photo is drawn, and the shadow round the band.
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        gradient: _CssAngleGradient(
+          degrees: TaskaraTokens.heroGradientAngle,
+          colors: [auth.photoTop, auth.photoBottom],
+        ),
+        boxShadow: [
+          for (final shadow in auth.photoShadow)
+            taskaraShadow(
+              x: shadow.offset.dx,
+              y: shadow.offset.dy,
+              blur: shadow.blurRadius, // tokens hold the CSS blur value
+              color: shadow.color,
+            ),
+        ],
+      ),
+      child: SizedBox(
+        height: TaskaraMetrics.photoBandHeight,
+        child: ClipRRect(
+          borderRadius: corners,
+          child: Stack(
+            children: [
+              Positioned(
+                top: TaskaraMetrics.photoBandImageTop,
+                left: 0,
+                right: 0,
+                height: TaskaraMetrics.photoBandImageHeight,
+                child: Image.asset(
+                  theme.brightness == Brightness.dark
+                      ? _photoDark
+                      : _photoLight,
+                  fit: BoxFit.cover,
+                  semanticLabel: _photoDescription,
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: TaskaraMetrics.photoBandFadeHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        auth.photoFade,
+                        auth.photoFade.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: TaskaraMetrics.photoButtonInset,
+                top: TaskaraMetrics.photoButtonInset,
+                child: TaskaraPhotoBackButton(onTap: onBack),
+              ),
             ],
           ),
         ),
@@ -353,9 +454,29 @@ double taskaraCssTextHeight(TextScaler scaler, TextStyle style, [int lines = 1])
   return lines * scaler.scale(style.fontSize!) * style.height!;
 }
 
+/// How many lines [text] takes in [width], at the text size in force.
+int taskaraLineCount(BuildContext context, InlineSpan text, double width) {
+  final painter = TextPainter(
+    text: text,
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: width);
+  final lines = painter.computeLineMetrics().length;
+  painter.dispose();
+  return lines;
+}
+
 /// "or" between two hairlines.
 class TaskaraOrDivider extends StatelessWidget {
-  const TaskaraOrDivider({super.key});
+  const TaskaraOrDivider({
+    super.key,
+    this.margin = const EdgeInsets.symmetric(
+      vertical: TaskaraMetrics.authDividerMargin,
+    ),
+  });
+
+  /// The space round the row: the welcome screen's, unless given.
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
@@ -372,9 +493,7 @@ class TaskaraOrDivider extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: TaskaraMetrics.authDividerMargin,
-      ),
+      padding: margin,
       child: Row(
         children: [
           line,
@@ -394,15 +513,77 @@ class TaskaraOrDivider extends StatelessWidget {
   }
 }
 
-/// A centred text link, such as Continue as guest.
+/// A text link, such as Continue as guest or Forgot password.
 ///
-/// Its text sits [TaskaraMetrics.authLinkGap] below what is above it. The tap
-/// area reaches past the text by [TaskaraMetrics.authLinkTapPadding], so the
-/// caller leaves that much less space above it.
+/// The tap area reaches past the text by [padding], so the caller leaves that
+/// much less space round it. By default it is centred, in
+/// [TaskaraText.authLink].
 class TaskaraTextLink extends StatelessWidget {
-  const TaskaraTextLink({super.key, required this.label, required this.onTap});
+  const TaskaraTextLink({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.style = TaskaraText.authLink,
+    this.alignment = Alignment.center,
+    this.padding = const EdgeInsets.all(TaskaraMetrics.authLinkTapPadding),
+  });
 
   final String label;
+  final VoidCallback? onTap;
+  final TextStyle style;
+  final Alignment alignment;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Align(
+      alignment: alignment,
+      heightFactor: 1,
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(
+              TaskaraMetrics.authLinkTapPadding + 2,
+            ),
+            child: Padding(
+              padding: padding,
+              child: SizedBox(
+                height: taskaraCssTextHeight(
+                  MediaQuery.textScalerOf(context),
+                  style,
+                ),
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: style.copyWith(color: tokens.indt),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line under a form that switches between sign-in and create account,
+/// such as "New to Taskara? Create an account". The whole line takes the tap.
+class TaskaraSwitchLink extends StatelessWidget {
+  const TaskaraSwitchLink({
+    super.key,
+    required this.prompt,
+    required this.action,
+    required this.onTap,
+  });
+
+  final String prompt;
+  final String action;
   final VoidCallback? onTap;
 
   @override
@@ -411,9 +592,13 @@ class TaskaraTextLink extends StatelessWidget {
     const reach = TaskaraMetrics.authLinkTapPadding;
 
     return Center(
+      heightFactor: 1,
       child: Semantics(
         button: true,
         enabled: onTap != null,
+        label: '$prompt $action',
+        onTap: onTap,
+        excludeSemantics: true,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -421,10 +606,31 @@ class TaskaraTextLink extends StatelessWidget {
             borderRadius: BorderRadius.circular(reach + 2),
             child: Padding(
               padding: const EdgeInsets.all(reach),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TaskaraText.authLink.copyWith(color: tokens.indt),
+              child: SizedBox(
+                height: taskaraCssTextHeight(
+                  MediaQuery.textScalerOf(context),
+                  TaskaraText.authSwitch,
+                ),
+                // Kept to one line: it shrinks if the screen is too narrow.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
+                    TextSpan(
+                      text: '$prompt ',
+                      style: TaskaraText.authSwitch.copyWith(
+                        color: tokens.auth.muted,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: action,
+                          style: TaskaraText.authSwitchAction.copyWith(
+                            color: tokens.indt,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -462,6 +668,490 @@ class TaskaraTermsLine extends StatelessWidget {
         horizontal: TaskaraMetrics.authTermsSideInset,
       ),
       child: Text.rich(span(tokens), textAlign: TextAlign.center),
+    );
+  }
+}
+
+// ── Forms ───────────────────────────────────────────────────────────────────
+
+/// The width a browser draws a [width] px border at: a whole number of device
+/// pixels, rounded down.
+///
+/// A mockup box whose height does not include its border, such as a field, is
+/// as tall as its height plus this twice.
+double taskaraCssBorderWidth(
+  BuildContext context, [
+  double width = TaskaraMetrics.buttonBorderWidth,
+]) {
+  final ratio = MediaQuery.devicePixelRatioOf(context);
+  return math.max(1, (width * ratio).floorToDouble()) / ratio;
+}
+
+/// A labelled field on a form card: the label, a box with an icon at its start,
+/// and under it the message when what was typed needs fixing.
+///
+/// With [password] the text is hidden, and an eye at the end shows or hides
+/// it. Put it inside a [Form]: [validator] runs when the form is validated.
+class TaskaraAuthField extends StatefulWidget {
+  const TaskaraAuthField({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.controller,
+    required this.focusNode,
+    required this.validator,
+    this.hint,
+    this.password = false,
+    this.keyboardType,
+    this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
+    this.onEditingComplete,
+    this.onSubmitted,
+  });
+
+  final String label;
+
+  /// One of [TaskaraFieldIcons].
+  final String icon;
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+
+  /// The message to show for this text, or null when it is fine.
+  final String? Function(String value) validator;
+
+  final String? hint;
+  final bool password;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final TextCapitalization textCapitalization;
+  final VoidCallback? onEditingComplete;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  State<TaskaraAuthField> createState() => _TaskaraAuthFieldState();
+}
+
+class _TaskaraAuthFieldState extends State<TaskaraAuthField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final scaler = MediaQuery.textScalerOf(context);
+
+    // The mockup's height is inside the border, and the text sits in the
+    // middle of it, as in the mockup's flex row.
+    final border = taskaraCssBorderWidth(context);
+    final verticalPadding = (TaskaraMetrics.inputHeight -
+            taskaraCssTextHeight(scaler, TaskaraText.body)) /
+        2;
+    // The eye's tap area reaches past its icon on every side.
+    const eyeReach =
+        (TaskaraMetrics.fieldEyeTapSize - TaskaraMetrics.fieldIconSize) / 2;
+
+    return FormField<String>(
+      validator: (_) => widget.validator(widget.controller.text),
+      builder: (field) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Read out as the field's own label, below.
+          ExcludeSemantics(
+            child: SizedBox(
+              height: taskaraCssTextHeight(scaler, TaskaraText.fieldLabel),
+              child: Text(
+                widget.label,
+                style: TaskaraText.fieldLabel.copyWith(color: tokens.ink),
+              ),
+            ),
+          ),
+          const SizedBox(height: TaskaraMetrics.fieldLabelGap),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.focusNode.requestFocus,
+            child: Container(
+              height: TaskaraMetrics.inputHeight + 2 * border,
+              padding: EdgeInsets.only(
+                left: TaskaraMetrics.fieldSidePadding,
+                right: widget.password
+                    ? TaskaraMetrics.fieldSidePadding - eyeReach
+                    : TaskaraMetrics.fieldSidePadding,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.auth.fieldFill,
+                borderRadius:
+                    BorderRadius.circular(TaskaraMetrics.radiusInput),
+                border: Border.all(
+                  color: tokens.auth.fieldBorder,
+                  width: border,
+                ),
+              ),
+              child: Row(
+                children: [
+                  SvgPicture.string(
+                    _lineIcon(widget.icon, 2),
+                    width: TaskaraMetrics.fieldIconSize,
+                    height: TaskaraMetrics.fieldIconSize,
+                    theme: SvgTheme(currentColor: tokens.auth.muted),
+                  ),
+                  const SizedBox(width: TaskaraMetrics.fieldIconGap),
+                  Expanded(child: _input(tokens, verticalPadding)),
+                  if (widget.password) ...[
+                    const SizedBox(
+                      width: TaskaraMetrics.fieldIconGap - eyeReach,
+                    ),
+                    _eye(tokens),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (field.hasError) ...[
+            const SizedBox(height: TaskaraMetrics.fieldErrorGap),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                field.errorText!,
+                style: TaskaraText.fieldError.copyWith(color: tokens.red),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _input(TaskaraTokens tokens, double verticalPadding) {
+    return Semantics(
+      label: widget.label,
+      child: TextField(
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        obscureText: widget.password && _hidden,
+        keyboardType: widget.keyboardType ??
+            (widget.password ? TextInputType.visiblePassword : null),
+        textInputAction: widget.textInputAction,
+        textCapitalization: widget.textCapitalization,
+        autocorrect: false,
+        enableSuggestions: !widget.password,
+        onEditingComplete: widget.onEditingComplete,
+        onSubmitted: widget.onSubmitted,
+        style: TaskaraText.body.copyWith(color: tokens.ink),
+        cursorColor: tokens.indt,
+        decoration: InputDecoration(
+          isCollapsed: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(vertical: verticalPadding),
+          hintText: widget.hint,
+          hintStyle: TaskaraText.body.copyWith(color: tokens.auth.caption),
+        ),
+      ),
+    );
+  }
+
+  Widget _eye(TaskaraTokens tokens) {
+    void toggle() => setState(() => _hidden = !_hidden);
+
+    return Semantics(
+      button: true,
+      label: _hidden ? 'Show password' : 'Hide password',
+      onTap: toggle,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkResponse(
+          onTap: toggle,
+          // Next on the keyboard moves between fields, not onto the eye.
+          canRequestFocus: false,
+          radius: TaskaraMetrics.fieldEyeTapSize / 2,
+          child: SizedBox.square(
+            dimension: TaskaraMetrics.fieldEyeTapSize,
+            child: Center(
+              child: SvgPicture.string(
+                _lineIcon(_hidden ? _eyeShapes : '$_eyeShapes$_eyeSlash', 2),
+                width: TaskaraMetrics.fieldIconSize,
+                height: TaskaraMetrics.fieldIconSize,
+                theme: SvgTheme(currentColor: tokens.auth.muted),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The indigo primary button of a form, such as Sign in.
+///
+/// While [loading] it is disabled and a small spinner takes the label's place.
+class TaskaraPrimaryButton extends StatelessWidget {
+  const TaskaraPrimaryButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.loading = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final corners = BorderRadius.circular(TaskaraMetrics.radiusPrimaryButton);
+    final enabled = onTap != null && !loading;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      onTap: enabled ? onTap : null,
+      excludeSemantics: true,
+      child: Container(
+        height: TaskaraMetrics.primaryButtonHeight,
+        decoration: BoxDecoration(
+          color: tokens.auth.primaryFill,
+          borderRadius: corners,
+          boxShadow: [
+            for (final shadow in tokens.auth.primaryShadow)
+              taskaraShadow(
+                x: shadow.offset.dx,
+                y: shadow.offset.dy,
+                blur: shadow.blurRadius, // tokens hold the CSS blur value
+                color: shadow.color,
+              ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: corners,
+            child: Center(
+              child: loading
+                  ? const SizedBox.square(
+                      dimension: TaskaraMetrics.authSpinnerSize,
+                      child: CircularProgressIndicator(
+                        strokeWidth: TaskaraMetrics.authSpinnerStroke,
+                        color: TaskaraAccents.primaryButtonText,
+                      ),
+                    )
+                  : Text(
+                      label,
+                      style: TaskaraText.rowTitle.copyWith(
+                        color: TaskaraAccents.primaryButtonText,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The "or" and Continue with Google pinned to the bottom of a form screen.
+class TaskaraAuthFooter extends StatelessWidget {
+  const TaskaraAuthFooter({
+    super.key,
+    required this.onGoogle,
+    this.loading = false,
+  });
+
+  final VoidCallback? onGoogle;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const TaskaraOrDivider(
+          margin: EdgeInsets.only(bottom: TaskaraMetrics.footerDividerGap),
+        ),
+        TaskaraGoogleButton(onTap: onGoogle, loading: loading),
+      ],
+    );
+  }
+}
+
+/// The page email sign-in and create account share: the photo band, the title
+/// and line, the frosted form card, the switch line, and the footer pinned to
+/// the bottom.
+///
+/// It scrolls when it does not fit. While the keyboard is open the footer is
+/// left out, and the focused field scrolls into view.
+class TaskaraAuthFormPage extends StatelessWidget {
+  const TaskaraAuthFormPage({
+    super.key,
+    required this.title,
+    required this.line,
+    required this.onBack,
+    required this.form,
+    required this.switchLink,
+    required this.footer,
+  });
+
+  final String title;
+  final String line;
+  final VoidCallback onBack;
+
+  /// What goes in the form card, top to bottom.
+  final List<Widget> form;
+
+  final Widget switchLink;
+  final Widget footer;
+
+  @override
+  Widget build(BuildContext context) {
+    // Read here, above the Scaffold, which takes the keyboard's inset out of
+    // what is below it.
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    return MediaQuery.withClampedTextScaling(
+      minScaleFactor: TaskaraMetrics.minTextScale,
+      maxScaleFactor: TaskaraMetrics.maxTextScale,
+      // The background is outside the Scaffold, so it does not move or
+      // repaint as the keyboard comes and goes.
+      child: TaskaraBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: LayoutBuilder(
+            builder: (context, constraints) =>
+                _page(context, constraints.biggest, keyboardOpen),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, Size room, bool keyboardOpen) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final scaler = MediaQuery.textScalerOf(context);
+    final textWidth = room.width - 2 * TaskaraMetrics.screenMarginAuth;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+
+    // The card's border takes its 1 px here, but the browser's is thinner:
+    // the difference comes out of the padding, so the card is as tall as the
+    // mockup's.
+    final cardPadding = TaskaraMetrics.formCardPadding -
+        EdgeInsets.all(
+          TaskaraFrost.borderWidth - taskaraCssBorderWidth(context),
+        );
+
+    // The boxes are as tall as the mockup makes them: see
+    // [taskaraCssTextHeight].
+    double heightOf(String text, TextStyle style) => taskaraCssTextHeight(
+          scaler,
+          style,
+          taskaraLineCount(
+            context,
+            TextSpan(text: text, style: style),
+            textWidth,
+          ),
+        );
+
+    return StatusBarStrip(
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: room.height),
+          child: IntrinsicHeight(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: TaskaraMetrics.authTopSpace(context)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TaskaraMetrics.screenMarginCard,
+                  ),
+                  child: TaskaraAuthPhotoBand(onBack: onBack),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginAuth,
+                    TaskaraMetrics.formTitleTop,
+                    TaskaraMetrics.screenMarginAuth,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: heightOf(title, TaskaraText.authTitle),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            style: TaskaraText.authTitle.copyWith(
+                              color: tokens.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: TaskaraMetrics.formTitleLineGap),
+                      SizedBox(
+                        height: heightOf(line, TaskaraText.body),
+                        child: Text(
+                          line,
+                          style: TaskaraText.body.copyWith(
+                            color: tokens.auth.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TaskaraMetrics.screenMarginCard,
+                    TaskaraMetrics.formCardTop,
+                    TaskaraMetrics.screenMarginCard,
+                    0,
+                  ),
+                  child: FrostedCard.auth(
+                    padding: cardPadding,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: form,
+                      ),
+                    ),
+                  ),
+                ),
+                // The switch line's tap area reaches above its text.
+                const SizedBox(
+                  height: TaskaraMetrics.switchLinkTop -
+                      TaskaraMetrics.authLinkTapPadding,
+                ),
+                switchLink,
+                const Spacer(),
+                if (keyboardOpen)
+                  const SizedBox(height: TaskaraMetrics.footerMinGap)
+                else
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      TaskaraMetrics.screenMarginAuth,
+                      TaskaraMetrics.footerMinGap,
+                      TaskaraMetrics.screenMarginAuth,
+                      TaskaraMetrics.footerBottom + bottomInset,
+                    ),
+                    child: footer,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
