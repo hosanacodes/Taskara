@@ -1034,6 +1034,11 @@ class $CategoriesTableTable extends CategoriesTable
   late final GeneratedColumn<String> colour = GeneratedColumn<String>(
       'colour', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _iconMeta = const VerificationMeta('icon');
+  @override
+  late final GeneratedColumn<String> icon = GeneratedColumn<String>(
+      'icon', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -1054,7 +1059,7 @@ class $CategoriesTableTable extends CategoriesTable
       type: DriftSqlType.int, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns =>
-      [id, userId, name, colour, createdAt, updatedAt, deletedAt];
+      [id, userId, name, colour, icon, createdAt, updatedAt, deletedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1087,6 +1092,10 @@ class $CategoriesTableTable extends CategoriesTable
           colour.isAcceptableOrUnknown(data['colour']!, _colourMeta));
     } else if (isInserting) {
       context.missing(_colourMeta);
+    }
+    if (data.containsKey('icon')) {
+      context.handle(
+          _iconMeta, icon.isAcceptableOrUnknown(data['icon']!, _iconMeta));
     }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
@@ -1121,6 +1130,8 @@ class $CategoriesTableTable extends CategoriesTable
           .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
       colour: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}colour'])!,
+      icon: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}icon']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -1141,6 +1152,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
   final String userId;
   final String name;
   final String colour;
+  final String? icon;
   final int createdAt;
   final int updatedAt;
   final int? deletedAt;
@@ -1149,6 +1161,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       required this.userId,
       required this.name,
       required this.colour,
+      this.icon,
       required this.createdAt,
       required this.updatedAt,
       this.deletedAt});
@@ -1159,6 +1172,9 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
     map['user_id'] = Variable<String>(userId);
     map['name'] = Variable<String>(name);
     map['colour'] = Variable<String>(colour);
+    if (!nullToAbsent || icon != null) {
+      map['icon'] = Variable<String>(icon);
+    }
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -1173,6 +1189,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       userId: Value(userId),
       name: Value(name),
       colour: Value(colour),
+      icon: icon == null && nullToAbsent ? const Value.absent() : Value(icon),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -1189,6 +1206,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       userId: serializer.fromJson<String>(json['userId']),
       name: serializer.fromJson<String>(json['name']),
       colour: serializer.fromJson<String>(json['colour']),
+      icon: serializer.fromJson<String?>(json['icon']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
@@ -1202,6 +1220,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       'userId': serializer.toJson<String>(userId),
       'name': serializer.toJson<String>(name),
       'colour': serializer.toJson<String>(colour),
+      'icon': serializer.toJson<String?>(icon),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
@@ -1213,6 +1232,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
           String? userId,
           String? name,
           String? colour,
+          Value<String?> icon = const Value.absent(),
           int? createdAt,
           int? updatedAt,
           Value<int?> deletedAt = const Value.absent()}) =>
@@ -1221,6 +1241,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
         userId: userId ?? this.userId,
         name: name ?? this.name,
         colour: colour ?? this.colour,
+        icon: icon.present ? icon.value : this.icon,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -1231,6 +1252,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       userId: data.userId.present ? data.userId.value : this.userId,
       name: data.name.present ? data.name.value : this.name,
       colour: data.colour.present ? data.colour.value : this.colour,
+      icon: data.icon.present ? data.icon.value : this.icon,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -1244,6 +1266,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
           ..write('userId: $userId, ')
           ..write('name: $name, ')
           ..write('colour: $colour, ')
+          ..write('icon: $icon, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -1252,8 +1275,8 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, userId, name, colour, createdAt, updatedAt, deletedAt);
+  int get hashCode => Object.hash(
+      id, userId, name, colour, icon, createdAt, updatedAt, deletedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1262,6 +1285,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
           other.userId == this.userId &&
           other.name == this.name &&
           other.colour == this.colour &&
+          other.icon == this.icon &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -1272,6 +1296,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
   final Value<String> userId;
   final Value<String> name;
   final Value<String> colour;
+  final Value<String?> icon;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
@@ -1281,6 +1306,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
     this.userId = const Value.absent(),
     this.name = const Value.absent(),
     this.colour = const Value.absent(),
+    this.icon = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -1291,6 +1317,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
     required String userId,
     required String name,
     required String colour,
+    this.icon = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -1306,6 +1333,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
     Expression<String>? userId,
     Expression<String>? name,
     Expression<String>? colour,
+    Expression<String>? icon,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
@@ -1316,6 +1344,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
       if (userId != null) 'user_id': userId,
       if (name != null) 'name': name,
       if (colour != null) 'colour': colour,
+      if (icon != null) 'icon': icon,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -1328,6 +1357,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
       Value<String>? userId,
       Value<String>? name,
       Value<String>? colour,
+      Value<String?>? icon,
       Value<int>? createdAt,
       Value<int>? updatedAt,
       Value<int?>? deletedAt,
@@ -1337,6 +1367,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
       userId: userId ?? this.userId,
       name: name ?? this.name,
       colour: colour ?? this.colour,
+      icon: icon ?? this.icon,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -1358,6 +1389,9 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
     }
     if (colour.present) {
       map['colour'] = Variable<String>(colour.value);
+    }
+    if (icon.present) {
+      map['icon'] = Variable<String>(icon.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
@@ -1381,6 +1415,7 @@ class CategoriesTableCompanion extends UpdateCompanion<CategoryRow> {
           ..write('userId: $userId, ')
           ..write('name: $name, ')
           ..write('colour: $colour, ')
+          ..write('icon: $icon, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -3728,6 +3763,7 @@ typedef $$CategoriesTableTableCreateCompanionBuilder = CategoriesTableCompanion
   required String userId,
   required String name,
   required String colour,
+  Value<String?> icon,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -3739,6 +3775,7 @@ typedef $$CategoriesTableTableUpdateCompanionBuilder = CategoriesTableCompanion
   Value<String> userId,
   Value<String> name,
   Value<String> colour,
+  Value<String?> icon,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<int?> deletedAt,
@@ -3765,6 +3802,9 @@ class $$CategoriesTableTableFilterComposer
 
   ColumnFilters<String> get colour => $composableBuilder(
       column: $table.colour, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get icon => $composableBuilder(
+      column: $table.icon, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -3797,6 +3837,9 @@ class $$CategoriesTableTableOrderingComposer
   ColumnOrderings<String> get colour => $composableBuilder(
       column: $table.colour, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get icon => $composableBuilder(
+      column: $table.icon, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -3827,6 +3870,9 @@ class $$CategoriesTableTableAnnotationComposer
 
   GeneratedColumn<String> get colour =>
       $composableBuilder(column: $table.colour, builder: (column) => column);
+
+  GeneratedColumn<String> get icon =>
+      $composableBuilder(column: $table.icon, builder: (column) => column);
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -3869,6 +3915,7 @@ class $$CategoriesTableTableTableManager extends RootTableManager<
             Value<String> userId = const Value.absent(),
             Value<String> name = const Value.absent(),
             Value<String> colour = const Value.absent(),
+            Value<String?> icon = const Value.absent(),
             Value<int> createdAt = const Value.absent(),
             Value<int> updatedAt = const Value.absent(),
             Value<int?> deletedAt = const Value.absent(),
@@ -3879,6 +3926,7 @@ class $$CategoriesTableTableTableManager extends RootTableManager<
             userId: userId,
             name: name,
             colour: colour,
+            icon: icon,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -3889,6 +3937,7 @@ class $$CategoriesTableTableTableManager extends RootTableManager<
             required String userId,
             required String name,
             required String colour,
+            Value<String?> icon = const Value.absent(),
             required int createdAt,
             required int updatedAt,
             Value<int?> deletedAt = const Value.absent(),
@@ -3899,6 +3948,7 @@ class $$CategoriesTableTableTableManager extends RootTableManager<
             userId: userId,
             name: name,
             colour: colour,
+            icon: icon,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,

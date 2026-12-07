@@ -20,6 +20,7 @@ import 'package:taskara/widgets/glass_container.dart';
 import 'package:taskara/widgets/status_badge.dart';
 import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/category_chip.dart';
+import 'package:taskara/widgets/taskara/calendar/category_art.dart';
 
 const _uuid = Uuid();
 
@@ -1221,12 +1222,12 @@ class _CategoryTagsCard extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => _NewCategorySheet(
-        onCreated: (name, colour) async {
+        onCreated: (name, colour, icon) async {
           final userId = ref.read(currentUserIdProvider) ?? 'guest';
           final cat = await ref
               .read(categoryNotifierProvider.notifier)
               .createCategory(
-                userId: userId, name: name, colour: colour);
+                userId: userId, name: name, colour: colour, icon: icon);
           onCategorySelected(cat.id);
         },
       ),
@@ -2024,7 +2025,7 @@ class _ReminderSheet extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _NewCategorySheet extends StatefulWidget {
-  final void Function(String name, String colour) onCreated;
+  final void Function(String name, String colour, String icon) onCreated;
   const _NewCategorySheet({required this.onCreated});
 
   @override
@@ -2034,6 +2035,7 @@ class _NewCategorySheet extends StatefulWidget {
 class _NewCategorySheetState extends State<_NewCategorySheet> {
   final _ctrl = TextEditingController();
   String _colour = '#7C4DFF';
+  CategoryArtKind _icon = CategoryArtKind.checklist;
 
   static const _colours = [
     '#7C4DFF','#EF5350','#FF7043','#FFA726',
@@ -2093,13 +2095,60 @@ class _NewCategorySheetState extends State<_NewCategorySheet> {
               );
             }).toList(),
           ),
+          const SizedBox(height: 14),
+          const Text(
+            'Icon',
+            style: TextStyle(
+              fontFamily: 'Nunito',
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Colors.white60,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: CategoryArtKind.values.map((kind) {
+              final hex = _colour.replaceAll('#', '');
+              final color = Color(int.parse('FF$hex', radix: 16));
+              return Semantics(
+                button: true,
+                selected: _icon == kind,
+                label: '${kind.name} icon',
+                child: GestureDetector(
+                  onTap: () => setState(() => _icon = kind),
+                  child: Container(
+                    width: 48, height: 46,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _icon == kind
+                            ? AppColors.accent
+                            : Colors.transparent,
+                        width: 2.5,
+                      ),
+                    ),
+                    // The sheet is dark in both themes.
+                    child: CategoryArt(
+                      kind: kind,
+                      color: color,
+                      ink: Colors.white,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
           const SizedBox(height: 16),
           ElevatedButton(
             onPressed: () {
               final name = _ctrl.text.trim();
               if (name.isEmpty) return;
               Navigator.pop(context);
-              widget.onCreated(name, _colour);
+              widget.onCreated(name, _colour, _icon.name);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.accent,

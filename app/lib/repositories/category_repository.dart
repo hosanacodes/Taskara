@@ -8,6 +8,16 @@ import 'package:taskara/models/category.dart';
 
 const _uuid = Uuid();
 
+/// The categories a guest starts with. The server gives a new account the
+/// same five, so a guest's merge into them by name when the guest signs up.
+const List<({String name, String colour, String icon})> defaultCategories = [
+  (name: 'Work', colour: '#4F52E8', icon: 'checklist'),
+  (name: 'Health', colour: '#34C27A', icon: 'ring'),
+  (name: 'Personal', colour: '#F59E0B', icon: 'cards'),
+  (name: 'Finance', colour: '#14B8A6', icon: 'columns'),
+  (name: 'Home', colour: '#A855F7', icon: 'grid'),
+];
+
 /// Repository for all category-related data operations.
 ///
 /// Categories are user-defined named + coloured groups.
@@ -68,6 +78,7 @@ class CategoryRepository {
     required String userId,
     required String name,
     required String colour,
+    String? icon,
   }) async {
     final id = _uuid.v4();
     final now = _now;
@@ -77,6 +88,7 @@ class CategoryRepository {
       userId: Value(userId),
       name: Value(name),
       colour: Value(colour),
+      icon: Value(icon),
       createdAt: Value(now),
       updatedAt: Value(now),
     );
@@ -88,6 +100,7 @@ class CategoryRepository {
       userId: userId,
       name: name,
       colour: colour,
+      icon: icon,
       createdAt: DateTime.fromMillisecondsSinceEpoch(now),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(now),
     );
@@ -96,7 +109,21 @@ class CategoryRepository {
     return category;
   }
 
-  /// Update a category's name or colour and enqueue for sync.
+  /// Create the categories a guest starts with, all or none of them.
+  Future<void> createDefaultCategories(String userId) {
+    return _db.transaction(() async {
+      for (final (:name, :colour, :icon) in defaultCategories) {
+        await createCategory(
+          userId: userId,
+          name: name,
+          colour: colour,
+          icon: icon,
+        );
+      }
+    });
+  }
+
+  /// Update a category's name, colour or icon and enqueue for sync.
   Future<Category> updateCategory(Category category) async {
     final now = _now;
 
@@ -105,6 +132,7 @@ class CategoryRepository {
       userId: Value(category.userId),
       name: Value(category.name),
       colour: Value(category.colour),
+      icon: Value(category.icon),
       createdAt: Value(category.createdAt.millisecondsSinceEpoch),
       updatedAt: Value(now),
     );

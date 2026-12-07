@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/api_client.dart';
+import 'category_providers.dart';
 
 // ── Secure storage provider ───────────────────────────────────────────────────
 
@@ -146,6 +147,8 @@ class AuthNotifier extends Notifier<AuthState> {
   static const _guestModeKey      = 'guest_mode';
   static const _guestStartedAtKey = 'guest_started_at';
   static const _nudgeDismissedKey = 'nudge_dismissed_at';
+  // Kept through sign-out: a device gets the guest's categories once.
+  static const _guestDefaultsKey  = 'guest_defaults_created';
 
   FlutterSecureStorage get _storage => ref.read(secureStorageProvider);
   Dio                  get _dio     => ref.read(dioProvider);
@@ -300,11 +303,25 @@ class AuthNotifier extends Notifier<AuthState> {
     final now = DateTime.now();
     await _storage.write(key: _guestModeKey,      value: 'true');
     await _storage.write(key: _guestStartedAtKey, value: now.toIso8601String());
+    await _createGuestDefaults();
     state = AuthState(
       status:         AuthStatus.guest,
       userId:         'guest',
       guestStartedAt: now,
     );
+  }
+
+  /// Gives the guest the default categories the first time guest mode starts
+  /// on this device, and never again: a guest who deletes them does not get
+  /// them back. An account's own come from the server.
+  Future<void> _createGuestDefaults() async {
+    try {
+      if (await _storage.read(key: _guestDefaultsKey) != null) return;
+      await ref.read(categoryRepositoryProvider).createDefaultCategories('guest');
+      await _storage.write(key: _guestDefaultsKey, value: 'true');
+    } catch (_) {
+      // Guest mode starts without them; the next start tries again.
+    }
   }
 
   Future<void> dismissNudge() async {

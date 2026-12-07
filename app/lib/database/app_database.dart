@@ -23,7 +23,7 @@ part 'app_database.g.dart';
 
 /// Current schema version. Increment this whenever tables change
 /// and add a migration step in [migration] below.
-const int _kSchemaVersion = 1;
+const int _kSchemaVersion = 2;
 
 /// The single Drift database instance for the app.
 ///
@@ -68,11 +68,12 @@ class AppDatabase extends _$AppDatabase {
         await m.createAll();
       },
       onUpgrade: (m, from, to) async {
-        // Add migration steps here as schema evolves
-        // Example:
-        // if (from < 2) {
-        //   await m.addColumn(tasksTable, tasksTable.someNewColumn);
-        // }
+        // One step for each version, so an install of any age catches up.
+        if (from < 2) {
+          // Categories gain an icon. Existing rows keep everything and have
+          // none.
+          await m.addColumn(categoriesTable, categoriesTable.icon);
+        }
       },
       beforeOpen: (details) async {
         // Enable foreign key enforcement — SQLite disables this by default

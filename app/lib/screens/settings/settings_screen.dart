@@ -13,6 +13,7 @@ import 'package:taskara/providers/notification_providers.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/widgets/glass_container.dart';
+import 'package:taskara/widgets/taskara/calendar/category_art.dart';
 import 'package:taskara/widgets/guest_nudge_sheet.dart';
 
 // ignore_for_file: use_build_context_synchronously
@@ -259,10 +260,10 @@ class SettingsScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => _CategoryFormSheet(
-        onSave: (name, colour) async {
+        onSave: (name, colour, icon) async {
           final userId = ref.read(currentUserIdProvider) ?? 'guest';
           await ref.read(categoryNotifierProvider.notifier).createCategory(
-                userId: userId, name: name, colour: colour);
+                userId: userId, name: name, colour: colour, icon: icon);
         },
       ),
     );
@@ -279,9 +280,9 @@ class SettingsScreen extends ConsumerWidget {
       isScrollControlled: true,
       builder: (_) => _CategoryFormSheet(
         initial: cat,
-        onSave: (name, colour) async {
+        onSave: (name, colour, icon) async {
           await ref.read(categoryNotifierProvider.notifier).updateCategory(
-                cat.copyWith(name: name, colour: colour));
+                cat.copyWith(name: name, colour: colour, icon: icon));
         },
       ),
     );
@@ -1302,7 +1303,7 @@ class _AboutCard extends StatelessWidget {
 
 class _CategoryFormSheet extends StatefulWidget {
   final Category? initial;
-  final Future<void> Function(String name, String colour) onSave;
+  final Future<void> Function(String name, String colour, String icon) onSave;
 
   const _CategoryFormSheet({this.initial, required this.onSave});
 
@@ -1313,6 +1314,7 @@ class _CategoryFormSheet extends StatefulWidget {
 class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   late final TextEditingController _ctrl;
   late String _colour;
+  late CategoryArtKind _icon;
   bool _saving = false;
 
   static const _colours = [
@@ -1326,6 +1328,9 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
     super.initState();
     _ctrl   = TextEditingController(text: widget.initial?.name ?? '');
     _colour = widget.initial?.colour ?? _colours.first;
+    // The saved icon, or for a category without one the art it draws with
+    // today; a new category starts on the checklist.
+    _icon = categoryArtFor(widget.initial, fallback: Colors.transparent).kind;
   }
 
   @override
@@ -1438,6 +1443,47 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                   );
                 }).toList(),
               ),
+              const SizedBox(height: 14),
+              Text(
+                'Icon',
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: primary.withValues(alpha: 0.6),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10, runSpacing: 10,
+                children: CategoryArtKind.values.map((kind) {
+                  final hex   = _colour.replaceAll('#', '');
+                  final color = Color(int.parse('FF$hex', radix: 16));
+                  return Semantics(
+                    button: true,
+                    selected: _icon == kind,
+                    label: '${kind.name} icon',
+                    child: GestureDetector(
+                      onTap: () => setState(() => _icon = kind),
+                      child: Container(
+                        width: 48, height: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _icon == kind
+                                ? AppColors.accent
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                        child: CategoryArt(kind: kind, color: color),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _saving
@@ -1446,7 +1492,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                         final name = _ctrl.text.trim();
                         if (name.isEmpty) return;
                         setState(() => _saving = true);
-                        await widget.onSave(name, _colour);
+                        await widget.onSave(name, _colour, _icon.name);
                         if (context.mounted) Navigator.pop(context);
                       },
                 style: ElevatedButton.styleFrom(
