@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../models/calendar_data.dart';
 import '../../models/category.dart';
 import '../../providers/calendar_providers.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/task_providers.dart';
+import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_tokens.dart';
+import '../../widgets/taskara/calendar/calendar_empty.dart';
 import '../../widgets/taskara/calendar/day_timeline.dart';
 import '../../widgets/taskara/calendar/week_strip.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 
 /// The Calendar's Day view: the selected day's week as a strip, and under it a
-/// frosted sheet with that day's tasks along a timeline.
+/// frosted sheet with that day's tasks along a timeline, or an indigo block
+/// when the day has none.
 ///
 /// Both come from one result, the week holding the selected day. The view
 /// sits in [CalendarShell], which gives it the background and the header.
@@ -64,18 +68,27 @@ class CalendarDayView extends ConsumerWidget {
                       child: TasksErrorCard(),
                     ),
                   )
-                // A day without entries has the strip and nothing under it.
-                : day == null || day.entries.isEmpty
+                // Nothing under the strip while the week loads.
+                : day == null
                     ? const SizedBox.shrink()
-                    : _Sheet(
-                        // Each day starts at the top of its own list.
-                        key: ValueKey(day.date),
-                        child: DayTimeline(
-                          day: day,
-                          categories: categories,
-                          now: now,
-                        ),
-                      ),
+                    : day.entries.isEmpty
+                        ? _Empty(
+                            isToday: day.date == DateUtils.dateOnly(now),
+                            onAdd: () => context.push(
+                              AppRoutes.taskNewDuePath(
+                                ref.read(calendarSelectedDayProvider),
+                              ),
+                            ),
+                          )
+                        : _Sheet(
+                            // Each day starts at the top of its own list.
+                            key: ValueKey(day.date),
+                            child: DayTimeline(
+                              day: day,
+                              categories: categories,
+                              now: now,
+                            ),
+                          ),
           ),
         ],
       ),
@@ -90,6 +103,36 @@ class CalendarDayView extends ConsumerWidget {
             ? calendarLastDay
             : date;
     ref.read(calendarSelectedDayProvider.notifier).select(day);
+  }
+}
+
+/// The block for a day without entries. It scrolls where the screen is too
+/// short for it.
+class _Empty extends StatelessWidget {
+  const _Empty({required this.isToday, required this.onAdd});
+
+  final bool isToday;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        TaskaraMetrics.screenMarginCard,
+        TaskaraMetrics.calendarEmptyDayTop,
+        TaskaraMetrics.screenMarginCard,
+        TaskaraMetrics.fabClearance(context),
+      ),
+      child: CalendarEmptyBlock(
+        padding: TaskaraMetrics.calendarEmptyDayPadding,
+        child: CalendarEmptyMessage(
+          art: const EmptyDayArt(),
+          title: isToday ? 'Nothing planned today' : 'Nothing planned',
+          line: 'A clear day. Add a task and it lands on your timeline.',
+          onAdd: onAdd,
+        ),
+      ),
+    );
   }
 }
 

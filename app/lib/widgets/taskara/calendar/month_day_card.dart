@@ -17,7 +17,8 @@ import 'day_timeline.dart' show CompletableEntry, EntryLines, RepeatingLine;
 /// The frosted card under the Month grid: the selected day, an arrow to its Day
 /// view, and a row for each of its tasks in the Day view's order.
 ///
-/// The card is as high as its rows. A day without tasks has the heading only.
+/// The card is as high as its rows. A day without tasks says "Nothing planned"
+/// where they would be.
 class MonthDayCard extends StatelessWidget {
   const MonthDayCard({
     super.key,
@@ -30,8 +31,9 @@ class MonthDayCard extends StatelessWidget {
   /// The selected day.
   final DateTime date;
 
-  /// Its tasks, all-day ones first and then by time.
-  final List<CalendarEntry> entries;
+  /// Its tasks, all-day ones first and then by time, or null while they load:
+  /// the card then has the heading only.
+  final List<CalendarEntry>? entries;
 
   /// The live categories, by id.
   final Map<String, Category> categories;
@@ -46,6 +48,7 @@ class MonthDayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final entries = this.entries ?? const <CalendarEntry>[];
 
     return FrostedCard(
       padding: entries.isEmpty
@@ -93,6 +96,23 @@ class MonthDayCard extends StatelessWidget {
           ),
           if (entries.isNotEmpty)
             const SizedBox(height: TaskaraMetrics.calendarMonthListTop),
+          // Loaded, and nothing on the day.
+          if (this.entries?.isEmpty ?? false)
+            Padding(
+              // Where a first row's text would start, in line with the
+              // heading.
+              padding: const EdgeInsets.only(
+                left: TaskaraMetrics.sectionTitleInset,
+                top: TaskaraMetrics.calendarMonthListTop +
+                    TaskaraMetrics.calendarMonthRowPadding,
+              ),
+              child: Text(
+                'Nothing planned',
+                style: TaskaraText.calendarNothingPlanned.copyWith(
+                  color: tokens.mut2,
+                ),
+              ),
+            ),
           for (final (index, entry) in entries.indexed)
             _MonthRow(
               key: ValueKey((entry.task.id, entry.date, entry.isProjected)),

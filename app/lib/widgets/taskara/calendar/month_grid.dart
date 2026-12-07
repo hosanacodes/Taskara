@@ -21,6 +21,7 @@ class MonthGrid extends StatefulWidget {
     required this.today,
     required this.onSelect,
     required this.onSwipe,
+    this.emptyState,
   });
 
   /// The whole Monday to Sunday weeks that cover the selected day's month. Its
@@ -38,6 +39,10 @@ class MonthGrid extends StatefulWidget {
 
   /// The grid was swiped: move by this many months, one either way.
   final ValueChanged<int> onSwipe;
+
+  /// For a month without entries: shown under the days, in the same block. The
+  /// cells are then shorter and have no labels, other months' days included.
+  final Widget? emptyState;
 
   @override
   State<MonthGrid> createState() => _MonthGridState();
@@ -123,6 +128,7 @@ class _MonthGridState extends State<MonthGrid> {
                 ],
               ),
             ],
+            if (widget.emptyState != null) widget.emptyState!,
           ],
         ),
       ),
@@ -167,6 +173,7 @@ class _MonthGridState extends State<MonthGrid> {
       today: date == widget.today,
       inMonth: inMonth,
       afterMonth: !inMonth && date.isAfter(selected),
+      bare: widget.emptyState != null,
       onTap: () => widget.onSelect(date),
     );
   }
@@ -188,7 +195,7 @@ class _HeroGradient extends LinearGradient {
 }
 
 /// One day: its number over labels for its first tasks, the open ones before
-/// the done, and a count of the rest.
+/// the done, and a count of the rest. A [bare] one is the number alone.
 class _MonthCell extends StatelessWidget {
   const _MonthCell({
     required this.date,
@@ -197,6 +204,7 @@ class _MonthCell extends StatelessWidget {
     required this.today,
     required this.inMonth,
     required this.afterMonth,
+    required this.bare,
     required this.onTap,
   });
 
@@ -206,6 +214,7 @@ class _MonthCell extends StatelessWidget {
   final bool today;
   final bool inMonth;
   final bool afterMonth;
+  final bool bare;
   final VoidCallback onTap;
 
   @override
@@ -215,8 +224,9 @@ class _MonthCell extends StatelessWidget {
       ...entries.where((entry) => !entry.isDone),
       ...entries.where((entry) => entry.isDone),
     ];
-    final shown = ordered.take(TaskaraMetrics.calendarMonthMaxLabels);
-    final more = ordered.length - shown.length;
+    final shown =
+        ordered.take(bare ? 0 : TaskaraMetrics.calendarMonthMaxLabels);
+    final more = bare ? 0 : ordered.length - shown.length;
     final tasks = switch (entries.length) {
       0 => 'no tasks',
       1 => '1 task',
@@ -224,7 +234,9 @@ class _MonthCell extends StatelessWidget {
     };
 
     Widget cell = Container(
-      height: TaskaraMetrics.calendarMonthCellHeight,
+      height: bare
+          ? TaskaraMetrics.calendarEmptyMonthCellHeight
+          : TaskaraMetrics.calendarMonthCellHeight,
       padding: TaskaraMetrics.calendarMonthCellPadding,
       decoration: selected
           ? BoxDecoration(

@@ -371,6 +371,12 @@ abstract class TaskaraText {
   /// A row's title in the card.
   static const TextStyle calendarMonthRowTitle = authLink;
 
+  // ── Calendar empty states ─────────────────────────────────────────────────
+
+  /// A day letter under the empty week's bars, and the one it picks out.
+  static const TextStyle calendarEmptyLetter = navLabelInactive;
+  static const TextStyle calendarEmptyLetterMarked = calendarNowLabel;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

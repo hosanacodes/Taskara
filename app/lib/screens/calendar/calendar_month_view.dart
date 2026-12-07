@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+// Only the formatter: intl has a TextDirection of its own.
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../../models/calendar_data.dart';
 import '../../models/category.dart';
@@ -12,13 +14,15 @@ import '../../providers/category_providers.dart';
 import '../../providers/task_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
+import '../../widgets/taskara/calendar/calendar_empty.dart';
 import '../../widgets/taskara/calendar/month_day_card.dart';
 import '../../widgets/taskara/calendar/month_grid.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 
 /// The Calendar's Month view: an indigo grid of the selected day's month and,
 /// under it, a frosted card with that day's tasks. The two scroll as one page,
-/// under the nav bar.
+/// under the nav bar. A month without entries has no card: its message is inside
+/// the grid's block.
 ///
 /// Both come from one result, the whole weeks that cover the month. The view
 /// sits in [CalendarShell], which gives it the background and the header. Its
@@ -31,9 +35,21 @@ class CalendarMonthView extends ConsumerStatefulWidget {
   ConsumerState<CalendarMonthView> createState() => _CalendarMonthViewState();
 }
 
+/// A month as the page draws it.
+typedef _Month = ({
+  CalendarRange range,
+  List<CalendarDay> days,
+  DateTime selected,
+});
+
 class _CalendarMonthViewState extends ConsumerState<CalendarMonthView> {
   /// How far the page has scrolled.
   final ValueNotifier<double> _scrolled = ValueNotifier(0);
+
+  /// The empty month on screen, or null. It stays there while the next one
+  /// loads, so the full grid and the card do not show for a moment between two
+  /// empty months.
+  _Month? _emptyShown;
 
   @override
   void dispose() {
@@ -57,8 +73,23 @@ class _CalendarMonthViewState extends ConsumerState<CalendarMonthView> {
           in ref.watch(categoriesProvider).value ?? const <Category>[])
         category.id: category,
     };
-    final days = month.value;
-    final day = days?.where((day) => day.date == selected).firstOrNull;
+    // What the page draws: this month, or the empty one still on screen.
+    final held = !month.hasError && month.value == null ? _emptyShown : null;
+    final shown = held?.selected ?? selected;
+    final days = held?.days ?? month.value;
+    final day = days?.where((day) => day.date == shown).firstOrNull;
+    // The leading and trailing days of the months beside it do not count.
+    final empty = !month.hasError &&
+        days != null &&
+        days.every(
+          (day) =>
+              day.date.year != shown.year ||
+              day.date.month != shown.month ||
+              day.entries.isEmpty,
+        );
+    _emptyShown = empty
+        ? (range: held?.range ?? range, days: days, selected: shown)
+        : null;
 
     return MediaQuery.withClampedTextScaling(
       minScaleFactor: TaskaraMetrics.minTextScale,
@@ -83,23 +114,38 @@ class _CalendarMonthViewState extends ConsumerState<CalendarMonthView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MonthGrid(
-                    range: range,
+                    range: held?.range ?? range,
                     days: days,
-                    selected: selected,
+                    selected: shown,
                     today: today,
                     onSelect: _select,
                     onSwipe: (months) => _shiftMonth(selected, months),
+                    emptyState: empty
+                        ? CalendarEmptyMonthFooter(
+                            title: 'A clear month',
+                            line: 'Nothing planned in '
+                                '${DateFormat('MMMM').format(shown)}. Add '
+                                'a task and it shows up on its day.',
+                            onAdd: () => context.push(
+                              AppRoutes.taskNewDuePath(
+                                ref.read(calendarSelectedDayProvider),
+                              ),
+                            ),
+                          )
+                        : null,
                   ),
-                  const SizedBox(height: TaskaraMetrics.cardGap),
-                  if (month.hasError)
-                    const TasksErrorCard()
-                  else
-                    MonthDayCard(
-                      date: selected,
-                      entries: day?.entries ?? const [],
-                      categories: categories,
-                      onOpenDay: () => context.go(AppRoutes.calendarDay),
-                    ),
+                  if (!empty) ...[
+                    const SizedBox(height: TaskaraMetrics.cardGap),
+                    if (month.hasError)
+                      const TasksErrorCard()
+                    else
+                      MonthDayCard(
+                        date: selected,
+                        entries: day?.entries,
+                        categories: categories,
+                        onOpenDay: () => context.go(AppRoutes.calendarDay),
+                      ),
+                  ],
                 ],
               ),
             ),

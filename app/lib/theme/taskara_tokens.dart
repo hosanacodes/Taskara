@@ -227,6 +227,34 @@ abstract class TaskaraAccents {
   /// "+2 more".
   static const Color monthMoreText = Color.fromRGBO(255, 255, 255, 0.65);
 
+  // ── Calendar empty states ─────────────────────────────────────────────────
+  // The line under their title is [emptyHeroLine] and the art's plus is
+  // [emptyPlus], on an [amber] badge.
+
+  /// The ring round that badge. Unlike the dashboard's, the same in light and
+  /// dark, as the calendar mockups have it.
+  static const Color calendarEmptyBadgeRing = Color(0xFF5357EC);
+
+  /// The soft disc round the empty day's sun.
+  static const Color calendarEmptySunGlow = Color.fromRGBO(255, 194, 71, 0.22);
+
+  /// Dashed outlines in the art.
+  static const Color calendarEmptyDash = Color.fromRGBO(255, 255, 255, 0.55);
+
+  /// The empty month's own outline.
+  static const Color calendarEmptyOutline = Color.fromRGBO(255, 255, 255, 0.45);
+
+  /// Inside the empty bars and the empty month.
+  static const Color calendarEmptyFill = Color.fromRGBO(255, 255, 255, 0.10);
+
+  /// The art's small dots, the brighter and the fainter.
+  static const Color calendarEmptyDot = Color.fromRGBO(255, 255, 255, 0.5);
+  static const Color calendarEmptyDotFaint = Color.fromRGBO(255, 255, 255, 0.4);
+
+  /// Between an empty month's days and its art.
+  static const Color calendarEmptyHairline =
+      Color.fromRGBO(255, 255, 255, 0.22);
+
   // ── Logo (logo-mark.svg) ──────────────────────────────────────────────────
 
   /// The two cards behind the front one, back-most first.

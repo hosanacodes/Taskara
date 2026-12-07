@@ -495,6 +495,64 @@ abstract class TaskaraMetrics {
   /// (0.05 em): 1.5 px at the title's 15 px.
   static const double calendarMonthStrikeThickness = 2;
 
+  // ── Calendar empty states ─────────────────────────────────────────────────
+  // The indigo block has [radiusHero] and the Week hero's shadow. Its title and
+  // line are [emptyTitleLineGap] apart, and its button is the empty state's.
+
+  /// Between the week strip and an empty day's block.
+  static const double calendarEmptyDayTop = 20;
+
+  static const EdgeInsets calendarEmptyDayPadding = EdgeInsets.fromLTRB(
+    24,
+    34,
+    24,
+    34,
+  );
+
+  static const EdgeInsets calendarEmptyWeekPadding = EdgeInsets.fromLTRB(
+    24,
+    40,
+    24,
+    40,
+  );
+
+  /// The art of an empty day and of an empty week.
+  static const double calendarEmptyArtWidth = 250;
+  static const double calendarEmptyArtHeight = 140;
+
+  /// Between that art and the title.
+  static const double calendarEmptyArtTitleGap = 16;
+
+  /// The line under the title wraps at this width.
+  static const double calendarEmptyLineMaxWidth = 260;
+
+  /// Between the line and the button.
+  static const double calendarEmptyButtonGap = 16;
+
+  /// A day's cell in an empty month, which has no labels to hold.
+  static const double calendarEmptyMonthCellHeight = 44;
+
+  /// Round the hairline between an empty month's days and its art.
+  static const EdgeInsets calendarEmptyHairlineMargin = EdgeInsets.fromLTRB(
+    12,
+    10,
+    12,
+    0,
+  );
+  static const double calendarEmptyHairlineHeight = 1;
+
+  /// Under the hairline, inside its margins.
+  static const EdgeInsets calendarEmptyMonthPadding = EdgeInsets.fromLTRB(
+    8,
+    22,
+    8,
+    22,
+  );
+
+  static const double calendarEmptyMonthArtWidth = 170;
+  static const double calendarEmptyMonthArtHeight = 112;
+  static const double calendarEmptyMonthArtTitleGap = 14;
+
   // ── Hero carousel ─────────────────────────────────────────────────────────
 
   static const double heroPaddingTop = 22;

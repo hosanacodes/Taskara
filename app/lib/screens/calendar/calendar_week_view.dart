@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+// Only the formatter: intl has a TextDirection of its own.
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../../models/calendar_data.dart';
 import '../../models/category.dart';
@@ -10,22 +12,33 @@ import '../../providers/task_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_tokens.dart';
+import '../../widgets/taskara/calendar/calendar_empty.dart';
 import '../../widgets/taskara/calendar/week_hero.dart';
 import '../../widgets/taskara/calendar/week_rows.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 
 /// The Calendar's Week view: a hero with the week's totals and a bar for each
-/// day, and under it a frosted sheet with a row of tasks for each day.
+/// day, and under it a frosted sheet with a row of tasks for each day. A week
+/// without entries has one indigo block in place of both.
 ///
 /// Both come from one result, the Monday to Sunday week holding the selected
 /// day. The view sits in [CalendarShell], which gives it the background and the
 /// header.
-class CalendarWeekView extends ConsumerWidget {
+class CalendarWeekView extends ConsumerStatefulWidget {
   const CalendarWeekView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CalendarWeekView> createState() => _CalendarWeekViewState();
+}
+
+class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
+  /// The empty week on screen, or null. It stays there while the next one
+  /// loads, so the hero does not show for a moment between two empty weeks.
+  CalendarRange? _emptyShown;
+
+  @override
+  Widget build(BuildContext context) {
     final selected = ref.watch(calendarSelectedDayProvider);
     final range = calendarWeekRange(selected);
     final week = ref.watch(calendarDaysProvider(range));
@@ -36,6 +49,35 @@ class CalendarWeekView extends ConsumerWidget {
         category.id: category,
     };
     final days = week.value;
+
+    final empty = week.hasError
+        ? null
+        : days == null
+            ? _emptyShown
+            : days.every((day) => day.entries.isEmpty)
+                ? range
+                : null;
+    _emptyShown = empty;
+
+    if (empty != null) {
+      return MediaQuery.withClampedTextScaling(
+        minScaleFactor: TaskaraMetrics.minTextScale,
+        maxScaleFactor: TaskaraMetrics.maxTextScale,
+        child: _Empty(
+          range: empty,
+          onSwipe: (weeks) => _select(
+            DateTime(
+              selected.year,
+              selected.month,
+              selected.day + weeks * DateTime.daysPerWeek,
+            ),
+          ),
+          onAdd: () => context.push(
+            AppRoutes.taskNewDuePath(ref.read(calendarSelectedDayProvider)),
+          ),
+        ),
+      );
+    }
 
     return MediaQuery.withClampedTextScaling(
       minScaleFactor: TaskaraMetrics.minTextScale,
@@ -48,7 +90,6 @@ class CalendarWeekView extends ConsumerWidget {
             days: days,
             today: today,
             onSwipe: (shift) => _select(
-              ref,
               DateTime(selected.year, selected.month, selected.day + shift),
             ),
           ),
@@ -76,7 +117,7 @@ class CalendarWeekView extends ConsumerWidget {
                           today: today,
                           categories: categories,
                           onOpenDay: (date) {
-                            _select(ref, date);
+                            _select(date);
                             context.go(AppRoutes.calendarDay);
                           },
                         ),
@@ -88,7 +129,7 @@ class CalendarWeekView extends ConsumerWidget {
   }
 
   /// Selects [date], kept within the days the Calendar can hold.
-  void _select(WidgetRef ref, DateTime date) {
+  void _select(DateTime date) {
     final day = date.isBefore(calendarFirstDay)
         ? calendarFirstDay
         : date.isAfter(calendarLastDay)
@@ -96,6 +137,71 @@ class CalendarWeekView extends ConsumerWidget {
             : date;
     ref.read(calendarSelectedDayProvider.notifier).select(day);
   }
+}
+
+/// The block for a week without entries, where the hero stands. It scrolls
+/// where the screen is too short for it.
+class _Empty extends StatelessWidget {
+  const _Empty({
+    required this.range,
+    required this.onSwipe,
+    required this.onAdd,
+  });
+
+  final CalendarRange range;
+
+  /// Move by this many weeks, one either way.
+  final ValueChanged<int> onSwipe;
+
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    // The hero's own format.
+    final date = DateFormat('d MMM');
+
+    return ClipRect(
+      clipper: const _BelowHeader(),
+      child: SingleChildScrollView(
+        // The block's shadow reaches up into the gap under the header.
+        clipBehavior: Clip.none,
+        padding: EdgeInsets.fromLTRB(
+          TaskaraMetrics.screenMarginCard,
+          0,
+          TaskaraMetrics.screenMarginCard,
+          TaskaraMetrics.fabClearance(context),
+        ),
+        child: CalendarEmptyBlock(
+          padding: TaskaraMetrics.calendarEmptyWeekPadding,
+          onSwipe: onSwipe,
+          child: CalendarEmptyMessage(
+            art: const EmptyWeekArt(),
+            title: 'A clear week',
+            line: 'Nothing planned from ${date.format(range.first)} to '
+                '${date.format(range.last)}. Add a task and it shows up on '
+                'its day.',
+            onAdd: onAdd,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Cuts the page off at the header's lower edge, a gap above the view.
+class _BelowHeader extends CustomClipper<Rect> {
+  const _BelowHeader();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+        0,
+        -TaskaraMetrics.calendarHeaderBottomGap,
+        size.width,
+        size.height,
+      );
+
+  @override
+  bool shouldReclip(_BelowHeader old) => false;
 }
 
 /// The frosted sheet: it runs off the bottom of the screen, and its rows scroll
