@@ -445,6 +445,11 @@ abstract class TaskaraText {
 
   static const TextStyle sheetPill = authLink;
 
+  /// A short sheet's title, the line under it, and its text action.
+  static const TextStyle sheetTitle = greeting;
+  static const TextStyle sheetBody = authLine;
+  static const TextStyle sheetTextAction = authLink;
+
   static const TextStyle sheetAction = rowTitle;
 
   static const TextStyle sectionTitle = TextStyle(

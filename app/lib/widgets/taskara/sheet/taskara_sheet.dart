@@ -10,7 +10,7 @@ import '../../../theme/taskara_tokens.dart';
 import '../cached_chrome.dart';
 import '../taskara_shadow.dart';
 
-/// Opens a tall sheet over the whole app, on the root navigator, behind the
+/// Opens a sheet over the whole app, on the root navigator, behind the
 /// mockup's scrim. [builder] gives the sheet, normally a [TaskaraSheet].
 ///
 /// The sheet closes on a tap on the scrim and on system back; the
@@ -95,11 +95,20 @@ class _TaskaraSheetRoute<T> extends PopupRoute<T> {
 ///
 /// A pull down on the handle closes the sheet, and so does a pull down on the
 /// content while it is scrolled to its top.
+///
+/// [TaskaraSheet.short] is the same surface at the bottom of the screen, as
+/// high as the handle and its [child], which does not scroll. A pull down
+/// anywhere on it closes it.
 class TaskaraSheet extends StatefulWidget {
-  const TaskaraSheet({super.key, this.child, this.bottomBar});
+  const TaskaraSheet({super.key, this.child, this.bottomBar}) : _short = false;
+
+  const TaskaraSheet.short({super.key, required Widget this.child})
+      : bottomBar = null,
+        _short = true;
 
   final Widget? child;
   final Widget? bottomBar;
+  final bool _short;
 
   @override
   State<TaskaraSheet> createState() => _TaskaraSheetState();
@@ -176,6 +185,11 @@ class _TaskaraSheetState extends State<TaskaraSheet>
         ),
     ];
     const corner = Radius.circular(TaskaraMetrics.sheetRadius);
+    // A short sheet sits over another sheet, so nothing may show through it.
+    final fillTop =
+        widget._short ? tokens.sheetSolidFillTop : tokens.sheetFillTop;
+    final fillBottom =
+        widget._short ? tokens.sheetSolidFillBottom : tokens.sheetFillBottom;
 
     final surface = CachedChrome(
       foreground: true,
@@ -185,12 +199,9 @@ class _TaskaraSheetState extends State<TaskaraSheet>
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: corner),
         child: CachedChrome(
-          recipe: (
-            tokens.sheetFillTop,
-            tokens.sheetFillBottom,
-            tokens.sheetTopLine,
-          ),
-          paintChrome: (canvas, size) => _paintSurface(canvas, size, tokens),
+          recipe: (fillTop, fillBottom, tokens.sheetTopLine),
+          paintChrome: (canvas, size) =>
+              _paintSurface(canvas, size, fillTop, fillBottom, tokens.sheetTopLine),
           // Text and ink inside the sheet need a Material above them, and the
           // sheet is not inside a Scaffold.
           child: Material(
@@ -199,34 +210,36 @@ class _TaskaraSheetState extends State<TaskaraSheet>
               padding: const EdgeInsets.only(
                 top: TaskaraMetrics.sheetTopLineWidth,
               ),
-              child: Stack(
-                children: [
-                  if (child != null)
-                    Positioned.fill(
-                      child: _body(
-                        child,
-                        bottom: bottomBar == null
-                            ? TaskaraMetrics.sheetBottomPadding + bottomInset
-                            : _barHeight,
-                      ),
+              child: widget._short
+                  ? _shortBody(tokens, child!)
+                  : Stack(
+                    children: [
+                      if (child != null)
+                        Positioned.fill(
+                          child: _body(
+                            child,
+                            bottom: bottomBar == null
+                                ? TaskaraMetrics.sheetBottomPadding + bottomInset
+                                : _barHeight,
+                          ),
+                        ),
+                      Positioned(top: 0, left: 0, right: 0, child: _handle(tokens)),
+                      if (bottomBar != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: _SizeReporter(
+                            onHeight: (height) {
+                              if (mounted && height != _barHeight) {
+                                setState(() => _barHeight = height);
+                              }
+                            },
+                            child: _bar(tokens, bottomBar, bottomInset),
+                          ),
+                        ),
+                    ],
                     ),
-                  Positioned(top: 0, left: 0, right: 0, child: _handle(tokens)),
-                  if (bottomBar != null)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: _SizeReporter(
-                        onHeight: (height) {
-                          if (mounted && height != _barHeight) {
-                            setState(() => _barHeight = height);
-                          }
-                        },
-                        child: _bar(tokens, bottomBar, bottomInset),
-                      ),
-                    ),
-                ],
-              ),
             ),
           ),
         ),
@@ -241,7 +254,44 @@ class _TaskaraSheetState extends State<TaskaraSheet>
           offset: Offset(0, _pull.value),
           child: child,
         ),
-        child: surface,
+        // A short sheet takes its content's height, at the bottom.
+        child: widget._short
+            ? Align(alignment: Alignment.bottomCenter, child: surface)
+            : surface,
+      ),
+    );
+  }
+
+  /// A short sheet's handle over its content, all of it a place to pull.
+  Widget _shortBody(TaskaraTokens tokens, Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (details) => _pullBy(details.delta.dy),
+      onVerticalDragEnd: (details) => _release(details.primaryVelocity ?? 0),
+      onVerticalDragCancel: () => _release(0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: TaskaraMetrics.sheetHandleTop),
+            child: Center(child: _handleBar(tokens)),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _handleBar(TaskaraTokens tokens) {
+    return Container(
+      width: TaskaraMetrics.sheetHandleWidth,
+      height: TaskaraMetrics.sheetHandleHeight,
+      decoration: BoxDecoration(
+        color: tokens.mut2.withValues(
+          alpha: tokens.mut2.a * TaskaraMetrics.sheetHandleOpacity,
+        ),
+        borderRadius: BorderRadius.circular(TaskaraMetrics.sheetHandleRadius),
       ),
     );
   }
@@ -259,18 +309,7 @@ class _TaskaraSheetState extends State<TaskaraSheet>
             TaskaraMetrics.sheetContentTop,
         alignment: Alignment.topCenter,
         padding: const EdgeInsets.only(top: TaskaraMetrics.sheetHandleTop),
-        child: Container(
-          width: TaskaraMetrics.sheetHandleWidth,
-          height: TaskaraMetrics.sheetHandleHeight,
-          decoration: BoxDecoration(
-            color: tokens.mut2.withValues(
-              alpha: tokens.mut2.a * TaskaraMetrics.sheetHandleOpacity,
-            ),
-            borderRadius: BorderRadius.circular(
-              TaskaraMetrics.sheetHandleRadius,
-            ),
-          ),
-        ),
+        child: _handleBar(tokens),
       ),
     );
   }
@@ -345,7 +384,13 @@ RRect _outline(Size size) {
 }
 
 /// Fill and top line, in CSS paint order.
-void _paintSurface(Canvas canvas, Size size, TaskaraTokens tokens) {
+void _paintSurface(
+  Canvas canvas,
+  Size size,
+  Color fillTop,
+  Color fillBottom,
+  Color topLine,
+) {
   final outline = _outline(size);
   const line = TaskaraMetrics.sheetTopLineWidth;
 
@@ -357,7 +402,7 @@ void _paintSurface(Canvas canvas, Size size, TaskaraTokens tokens) {
       ..shader = ui.Gradient.linear(
         const Offset(0, line),
         Offset(0, size.height),
-        [tokens.sheetFillTop, tokens.sheetFillBottom],
+        [fillTop, fillBottom],
         null,
         TileMode.repeated,
       ),
@@ -371,7 +416,7 @@ void _paintSurface(Canvas canvas, Size size, TaskaraTokens tokens) {
       Path()..addRRect(outline),
       Path()..addRRect(outline.shift(const Offset(0, line))),
     ),
-    Paint()..color = tokens.sheetTopLine,
+    Paint()..color = topLine,
   );
 }
 

@@ -451,6 +451,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   final Color sheetFillTop;
   final Color sheetFillBottom;
 
+  /// A short sheet's fill: the same two colours with nothing showing through.
+  Color get sheetSolidFillTop => sheetFillTop.withValues(alpha: 1);
+  Color get sheetSolidFillBottom => sheetFillBottom.withValues(alpha: 1);
+
   /// The light line along the sheet's top edge.
   final Color sheetTopLine;
 

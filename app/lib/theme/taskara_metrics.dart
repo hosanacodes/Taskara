@@ -1279,6 +1279,20 @@ abstract class TaskaraMetrics {
   /// 2 px at this size.
   static const double detailTitleStrike = 5 / 3;
 
+  // ── Delete confirmation ───────────────────────────────────────────────────
+
+  /// Round the confirmation, under the handle. The system's bottom inset is
+  /// added below.
+  static const EdgeInsets deleteSheetPadding = EdgeInsets.fromLTRB(24, 22, 24, 26);
+
+  /// Under the title, under the body, and between the two actions.
+  static const double deleteSheetBodyTop = 8;
+  static const double deleteSheetActionsTop = 22;
+  static const double deleteSheetActionGap = 6;
+
+  /// The "Delete task" row.
+  static const double deleteSheetRowHeight = 52;
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits

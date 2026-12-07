@@ -12,7 +12,9 @@ import 'package:taskara/models/tag.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
-import 'package:taskara/theme/glass_theme.dart';
+import 'package:taskara/theme/taskara_metrics.dart';
+import 'package:taskara/theme/taskara_text.dart';
+import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/screens/task/task_detail_sheet.dart';
 import 'package:taskara/widgets/status_badge.dart';
@@ -20,7 +22,8 @@ import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/category_chip.dart';
 import 'package:taskara/widgets/tag_chip.dart';
 import 'package:taskara/widgets/glass_container.dart';
-import 'package:taskara/database/app_database.dart';
+import 'package:taskara/widgets/taskara/sheet/sheet_pieces.dart';
+import 'package:taskara/widgets/taskara/sheet/taskara_sheet.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen entry point
@@ -124,13 +127,10 @@ void openTaskEditFromSheet(BuildContext context, String taskId) {
 /// Asks whether to delete [task]. On yes it closes the confirmation and the
 /// task view [context] is in, then deletes the task.
 void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    useRootNavigator: true,
+  showTaskaraSheet<void>(
+    context,
     builder: (_) => _DeleteSheet(
-      taskTitle: task.title,
+      stopsRepeating: task.isRecurring && task.recurrenceId != null,
       onConfirm: () async {
         Navigator.pop(context);  // close delete confirmation
         Navigator.pop(context);  // close task detail sheet
@@ -1074,110 +1074,64 @@ class _TagsCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DeleteSheet extends StatelessWidget {
-  final String taskTitle;
-  final VoidCallback onConfirm;
+  const _DeleteSheet({required this.stopsRepeating, required this.onConfirm});
 
-  const _DeleteSheet({required this.taskTitle, required this.onConfirm});
+  /// True for a task that repeats.
+  final bool stopsRepeating;
+  final VoidCallback onConfirm;
 
   @override
   Widget build(BuildContext context) {
-    final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final bottomPad = MediaQuery.of(context).padding.bottom;
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final radius = BorderRadius.circular(TaskaraMetrics.sheetActionRadius);
 
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomPad),
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withOpacity(0.08)
-                : Colors.white.withOpacity(0.75),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withOpacity(isDark ? 0.12 : 0.5),
-                width: 1.5,
+    return TaskaraSheet.short(
+      child: Padding(
+        padding: TaskaraMetrics.deleteSheetPadding +
+            EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Delete this task?',
+                style: TaskaraText.sheetTitle.copyWith(color: tokens.ink),
               ),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36, height: 4,
-                decoration: BoxDecoration(
-                  color: primary.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Delete this task?',
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: primary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '"$taskTitle" will be moved to trash\nand removed after 30 days.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 14,
-                  color: secondary,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: primary,
-                        side: BorderSide(color: primary.withOpacity(0.3)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w600),
+            const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
+            Text(
+              stopsRepeating
+                  ? 'This cannot be undone. It will also stop repeating.'
+                  : 'This cannot be undone.',
+              style: TaskaraText.sheetBody.copyWith(color: tokens.mut),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionsTop),
+            SheetActionButton.primary(
+              label: 'Keep task',
+              onTap: () => Navigator.pop(context),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
+            Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onConfirm,
+                borderRadius: radius,
+                child: SizedBox(
+                  height: TaskaraMetrics.deleteSheetRowHeight,
+                  child: Center(
+                    child: Text(
+                      'Delete task',
+                      style: TaskaraText.sheetTextAction.copyWith(
+                        color: tokens.red,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: onConfirm,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.statusOverdue,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Delete',
-                        style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

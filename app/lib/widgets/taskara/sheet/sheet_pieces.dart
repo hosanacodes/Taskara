@@ -331,7 +331,7 @@ class SheetActionButton extends StatelessWidget {
   /// The indigo look, for the action that moves the task on.
   const SheetActionButton.primary({
     super.key,
-    required this.icon,
+    this.icon,
     required this.label,
     required this.onTap,
   }) : _primary = true;
@@ -344,8 +344,8 @@ class SheetActionButton extends StatelessWidget {
     required this.onTap,
   }) : _primary = false;
 
-  /// Drawn in the label's colour.
-  final Widget icon;
+  /// Drawn in the label's colour, before it. Null for a label alone.
+  final Widget? icon;
   final String label;
 
   /// Null while the button does nothing.
@@ -371,8 +371,10 @@ class SheetActionButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconTheme(data: IconThemeData(color: color), child: icon),
-              const SizedBox(width: TaskaraMetrics.sheetActionIconGap),
+              if (icon != null) ...[
+                IconTheme(data: IconThemeData(color: color), child: icon!),
+                const SizedBox(width: TaskaraMetrics.sheetActionIconGap),
+              ],
               Flexible(
                 child: Text(
                   label,
