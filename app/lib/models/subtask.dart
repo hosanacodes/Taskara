@@ -16,6 +16,9 @@ class Subtask {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Set when the sub-task was deleted; the row is kept so the deletion syncs.
+  final DateTime? deletedAt;
+
   const Subtask({
     required this.id,
     required this.taskId,
@@ -24,6 +27,7 @@ class Subtask {
     required this.position,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
   });
 
   // ── fromRow ───────────────────────────────────────────────────────────────
@@ -37,6 +41,9 @@ class Subtask {
       position: row.position,
       createdAt: DateTime.fromMillisecondsSinceEpoch(row.createdAt),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(row.updatedAt),
+      deletedAt: row.deletedAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.deletedAt!)
+          : null,
     );
   }
 
@@ -51,11 +58,16 @@ class Subtask {
       position: json['position'] as int? ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
+      deletedAt: json['deleted_at'] != null
+          ? DateTime.parse(json['deleted_at'] as String)
+          : null,
     );
   }
 
   // ── toJson ────────────────────────────────────────────────────────────────
 
+  /// The whole row as the sync push sends it. A deletion travels as the
+  /// queue item's operation, not as a key here.
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -63,8 +75,9 @@ class Subtask {
       'title': title,
       'is_done': isDone,
       'position': position,
-      'created_at': createdAt.toIso8601String(),
-      'updated_at': updatedAt.toIso8601String(),
+      // Times go to the server in UTC with a zone marker.
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
     };
   }
 
@@ -78,6 +91,7 @@ class Subtask {
     int? position,
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
   }) {
     return Subtask(
       id: id ?? this.id,
@@ -87,6 +101,7 @@ class Subtask {
       position: position ?? this.position,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
     );
   }
 

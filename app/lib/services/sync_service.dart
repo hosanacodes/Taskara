@@ -10,6 +10,7 @@ import '../database/app_database.dart';
 import '../database/tables/tasks_table.dart';
 import '../database/tables/categories_table.dart';
 import '../repositories/sync_repository.dart';
+import '../repositories/task_repository.dart' show subtaskEntity;
 import '../providers/sync_providers.dart';
 import '../providers/task_providers.dart';         // appDatabaseProvider
 import '../providers/notification_providers.dart'; // sharedPreferencesProvider
@@ -40,6 +41,7 @@ class SyncService {
   final SharedPreferences _prefs;
 
   static const _lastSyncKey = 'last_sync_timestamp';
+  static const _subtaskBackfillKey = 'subtask_backfill_done';
   static const _batchSize   = 50;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -103,6 +105,17 @@ class SyncService {
       }
     }
 
+    // Once per account: sub-tasks made before sub-tasks were synced are
+    // queued, so the push below takes them up.
+    if (!_subtaskBackfillDone(userId)) {
+      try {
+        await _syncRepository.queueSubtasksNeverQueued(userId);
+        await _markSubtaskBackfillDone(userId);
+      } catch (_) {
+        return ServiceSyncResult.error;
+      }
+    }
+
     final push = await processQueue(userId);
     if (push == ServiceSyncResult.offline) return push;
     if (pull == ServiceSyncResult.error || push == ServiceSyncResult.error) {
@@ -128,6 +141,14 @@ class SyncService {
       await _syncRepository.mergeRemoteRules(rules, userId);
       for (final t in (data['tasks']      as List? ?? [])) {
         await _mergeRemoteTask(t as Map<String, dynamic>, userId);
+      }
+      // After the tasks, so each sub-task finds its task. A server from
+      // before sub-tasks were synced sends no such key.
+      final remoteSubtasks = data['subtasks'] as List?;
+      if (remoteSubtasks != null) {
+        await _syncRepository.mergeRemoteSubtasks([
+          for (final s in remoteSubtasks) s as Map<String, dynamic>,
+        ]);
       }
       for (final c in (data['categories'] as List? ?? [])) {
         await _mergeRemoteCategory(c as Map<String, dynamic>, userId);
@@ -194,8 +215,12 @@ class SyncService {
                 await _writeRemoteTask(serverCopy, userId);
               } else if (item.entityType == 'category') {
                 await _writeRemoteCategory(serverCopy, userId);
+              } else if (item.entityType == subtaskEntity) {
+                await _syncRepository.writeRemoteSubtask(serverCopy);
               }
             }
+            // A sub-task whose task is deleted on the server comes back ok
+            // with task_deleted and is stored nowhere: the item is done with.
             await _syncRepository.removeItem(item.id);
             // Categories have no synced_at column; their updated_at is left alone.
             if (item.entityType == 'task') {
@@ -429,6 +454,14 @@ class SyncService {
 
   Future<void> _saveLastSyncTimestamp(String userId, DateTime t) async {
     await _prefs.setInt(_lastSyncKeyFor(userId), t.millisecondsSinceEpoch);
+  }
+
+  /// Each account remembers on its own that its sub-tasks were backfilled.
+  bool _subtaskBackfillDone(String userId) =>
+      _prefs.getBool('${_subtaskBackfillKey}_$userId') ?? false;
+
+  Future<void> _markSubtaskBackfillDone(String userId) async {
+    await _prefs.setBool('${_subtaskBackfillKey}_$userId', true);
   }
 
   int? _parseMs(dynamic value) {

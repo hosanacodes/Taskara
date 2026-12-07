@@ -11,7 +11,7 @@ class SubtasksTable extends Table {
   // Primary key — UUID string
   TextColumn get id => text()();
 
-  // FK → tasks.id — cascade delete handled in app_database.dart
+  // FK → tasks.id. Nothing cascades: tasks and sub-tasks are soft-deleted.
   TextColumn get taskId =>
       text().named('task_id').references(TasksTable, #id)();
 
@@ -25,6 +25,9 @@ class SubtasksTable extends Table {
 
   IntColumn get createdAt => integer().named('created_at')();
   IntColumn get updatedAt => integer().named('updated_at')();
+
+  // Soft delete — matches backend deleted_at pattern
+  IntColumn get deletedAt => integer().named('deleted_at').nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

@@ -11,6 +11,9 @@ import 'package:taskara/models/recurrence_rule.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/services/recurrence_instance.dart';
 
+/// The sync queue's entity type for sub-tasks.
+const String subtaskEntity = 'subtask';
+
 const _uuid = Uuid();
 
 /// A week's recurring tasks, and the dates the open ones' rules produce later
@@ -90,6 +93,26 @@ class TaskRepository {
         operation: Value(operation),
         payload: Value(jsonEncode(payload)),
         createdAt: Value(_now),
+        attempts: const Value(0),
+      ),
+    );
+  }
+
+  /// Queues the whole sub-task [row] for upload as [operation]. [queuedAt]
+  /// is the item's place in the queue, now when not given.
+  Future<void> _enqueueSubtask(
+    SubtaskRow row,
+    String operation, {
+    int? queuedAt,
+  }) async {
+    await _db.into(_db.syncQueueTable).insert(
+      SyncQueueTableCompanion(
+        id: Value(_uuid.v4()),
+        entityType: const Value(subtaskEntity),
+        entityId: Value(row.id),
+        operation: Value(operation),
+        payload: Value(jsonEncode(Subtask.fromRow(row).toJson())),
+        createdAt: Value(queuedAt ?? _now),
         attempts: const Value(0),
       ),
     );
@@ -447,7 +470,9 @@ class TaskRepository {
 
   /// Change task status with proper side effects (start_at, completed_at).
   ///
-  /// When the task becomes done, the next task of its series is created.
+  /// When the task becomes done, the next task of its series is created. When
+  /// a done task is re-opened, that next task is removed again if nothing has
+  /// been done to it: see [_removeUntouchedNext].
   Future<void> updateStatus(String id, String newStatus) async {
     final now = _now;
     int? completedAt;
@@ -457,6 +482,10 @@ class TaskRepository {
 
     await _db.transaction(() async {
       final before = await _db.tasksDao.getTaskById(id);
+      // Before the write below, which clears the completion time this reads.
+      if (before != null && before.status == 'done' && newStatus != 'done') {
+        await _removeUntouchedNext(before, now);
+      }
       await _db.tasksDao.updateTaskStatus(id, newStatus, now, completedAt);
 
       final row = await _db.tasksDao.getTaskById(id);
@@ -540,12 +569,51 @@ class TaskRepository {
       ));
     }
 
+    // The task first, then its sub-tasks, so the server knows the task.
     final created = await _hydrate((await _db.tasksDao.getTaskById(next.id))!);
     await _enqueue(next.id, 'create', created.toJson());
+    var queuedAt = _now;
+    for (final row in await _db.subtasksDao.getSubtasksForTask(next.id)) {
+      await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);
+    }
+  }
+
+  /// Removes the task that completing [reopened] created, so its series does
+  /// not hold two open tasks. Only when that task is the one other open task
+  /// of the series and is untouched: still pending, created at or after
+  /// [reopened] was completed, never updated, and with no sub-task ticked.
+  /// Otherwise both tasks stay. Runs inside the caller's transaction.
+  Future<void> _removeUntouchedNext(TaskRow reopened, int nowMs) async {
+    final ruleId = reopened.recurrenceId;
+    final completedAt = reopened.completedAt;
+    if (ruleId == null || completedAt == null) return;
+
+    final others = await (_db.select(_db.tasksTable)
+          ..where((t) =>
+              t.recurrenceId.equals(ruleId) &
+              t.deletedAt.isNull() &
+              t.status.isNotValue('done') &
+              t.id.isNotValue(reopened.id)))
+        .get();
+    if (others.length != 1) return;
+
+    final next = others.single;
+    if (next.status != 'pending' ||
+        next.createdAt < completedAt ||
+        next.updatedAt != next.createdAt) {
+      return;
+    }
+    final subtasks = await _db.subtasksDao.getSubtasksForTask(next.id);
+    if (subtasks.any((s) => s.isDone)) return;
+
+    // As deleteTask does.
+    await _db.tasksDao.softDeleteTask(next.id, nowMs);
+    await _enqueue(next.id, 'delete', {'id': next.id});
   }
 
   // ── Sub-tasks ─────────────────────────────────────────────────────────────
-  // Sub-tasks do not sync yet: these write the subtasks table only.
+  // Each write queues the sub-task itself for sync, in one transaction with
+  // the write. The parent task's updatedAt is never changed.
 
   /// Adds a sub-task named [title], trimmed, after the last one of [taskId].
   /// Returns null and adds nothing when the trimmed title is empty.
@@ -568,18 +636,37 @@ class TaskRepository {
         createdAt: Value(now),
         updatedAt: Value(now),
       ));
-      return Subtask.fromRow((await _db.subtasksDao.getSubtaskById(id))!);
+      final row = (await _db.subtasksDao.getSubtaskById(id))!;
+      await _enqueueSubtask(row, 'create');
+      return Subtask.fromRow(row);
     });
   }
 
-  /// Marks a sub-task done or not done, as given.
+  /// Marks a sub-task done or not done, as given. Does nothing for a
+  /// sub-task that does not exist or was deleted.
   Future<void> setSubtaskDone(String subtaskId, bool isDone) {
-    return _db.subtasksDao.toggleSubtaskDone(subtaskId, isDone, _now);
+    final now = _now;
+    return _db.transaction(() async {
+      final before = await _db.subtasksDao.getSubtaskById(subtaskId);
+      if (before == null || before.deletedAt != null) return;
+      await _db.subtasksDao.toggleSubtaskDone(subtaskId, isDone, now);
+      final row = (await _db.subtasksDao.getSubtaskById(subtaskId))!;
+      await _enqueueSubtask(row, 'update');
+    });
   }
 
-  /// Removes a sub-task.
+  /// Removes a sub-task: its row stays, marked deleted, until the deletion
+  /// has synced. Does nothing for a sub-task that does not exist or was
+  /// already deleted.
   Future<void> deleteSubtask(String subtaskId) {
-    return _db.subtasksDao.deleteSubtask(subtaskId);
+    final now = _now;
+    return _db.transaction(() async {
+      final before = await _db.subtasksDao.getSubtaskById(subtaskId);
+      if (before == null || before.deletedAt != null) return;
+      await _db.subtasksDao.deleteSubtask(subtaskId, now);
+      final row = (await _db.subtasksDao.getSubtaskById(subtaskId))!;
+      await _enqueueSubtask(row, 'delete');
+    });
   }
 
   /// Soft-delete a task and enqueue deletion for sync.

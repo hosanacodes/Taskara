@@ -4,10 +4,12 @@ import 'package:uuid/uuid.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/category.dart';
 import 'package:taskara/models/recurrence_rule.dart';
+import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/sync_queue_item.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/repositories/recurrence_repository.dart'
     show recurrenceRuleEntity;
+import 'package:taskara/repositories/task_repository.dart' show subtaskEntity;
 
 const _uuid = Uuid();
 
@@ -34,7 +36,9 @@ class SyncRepository {
   }
 
   /// Pending items [userId] may push: recurrence rules first, so the server
-  /// knows a rule before any task that points at it; otherwise oldest first.
+  /// knows a rule before any task that points at it; then everything else,
+  /// oldest first; then sub-tasks, oldest first, so the server knows a task
+  /// before any sub-task of it.
   ///
   /// An item is returned only when the local row it refers to belongs to
   /// [userId]. Items for another user's rows stay in the queue untouched.
@@ -42,15 +46,23 @@ class SyncRepository {
   Future<List<SyncQueueItem>> getPendingItemsFor(String userId) async {
     final rules = <SyncQueueItem>[];
     final others = <SyncQueueItem>[];
+    final subtasks = <SyncQueueItem>[];
     for (final item in await getPendingItems()) {
       final owner = await _ownerOf(item.entityType, item.entityId);
       if (owner == null) {
         await removeItem(item.id);
       } else if (owner == userId) {
-        (item.entityType == recurrenceRuleEntity ? rules : others).add(item);
+        switch (item.entityType) {
+          case recurrenceRuleEntity:
+            rules.add(item);
+          case subtaskEntity:
+            subtasks.add(item);
+          default:
+            others.add(item);
+        }
       }
     }
-    return [...rules, ...others];
+    return [...rules, ...others, ...subtasks];
   }
 
   /// The user id on the local row a queue item refers to, or null if that
@@ -65,6 +77,11 @@ class SyncRepository {
         return (await _db.tagsDao.getTagById(entityId))?.userId;
       case recurrenceRuleEntity:
         return (await _db.recurrenceRulesDao.getRuleById(entityId))?.userId;
+      case subtaskEntity:
+        // A sub-task has no owner of its own: its task's owner counts.
+        final subtask = await _db.subtasksDao.getSubtaskById(entityId);
+        if (subtask == null) return null;
+        return (await _db.tasksDao.getTaskById(subtask.taskId))?.userId;
       default:
         return null;
     }
@@ -128,6 +145,9 @@ class SyncRepository {
   ///   items for the same row.
   /// - An adopted task whose category is not one of [userId]'s live
   ///   categories loses that category, so the server accepts it.
+  /// - Older queue items for an adopted task's sub-tasks are dropped, and
+  ///   every live sub-task of an adopted live task is queued as a create,
+  ///   after its task.
   ///
   /// Returns the number of task and category rows adopted. Changes nothing
   /// when the guest owns no rows.
@@ -185,6 +205,11 @@ class SyncRepository {
       }
       for (final t in guestTasks) {
         await _removeQueuedItemsFor(t.id);
+        final subtasks =
+            await _db.subtasksDao.getSubtasksForTaskIncludingDeleted(t.id);
+        for (final s in subtasks) {
+          await _removeQueuedItemsFor(s.id);
+        }
         if (t.deletedAt != null) continue;
         var row = await _db.tasksDao.getTaskById(t.id);
         if (row == null) continue;
@@ -195,6 +220,10 @@ class SyncRepository {
           if (row == null) continue;
         }
         await _queueCreate('task', row.id, Task.fromRow(row).toJson(), order++);
+        for (final s in await _db.subtasksDao.getSubtasksForTask(row.id)) {
+          await _queueCreate(
+              subtaskEntity, s.id, Subtask.fromRow(s).toJson(), order++);
+        }
       }
 
       return guestCategories.length + guestTasks.length;
@@ -258,6 +287,84 @@ class SyncRepository {
       queued++;
     }
     return queued;
+  }
+
+  // ── Sub-tasks from the server ─────────────────────────────────────────────
+
+  /// Merges each pulled sub-task in [remoteSubtasks] into the local table.
+  ///
+  /// A row is skipped when its task is not on this device, when a change to
+  /// it is still waiting to upload (the local row is then newer), or when it
+  /// is unknown here and arrives deleted. An unknown row is inserted. A known
+  /// row is overwritten, deleted_at included, only when the remote updated_at
+  /// is later.
+  Future<void> mergeRemoteSubtasks(
+    List<Map<String, dynamic>> remoteSubtasks,
+  ) async {
+    for (final r in remoteSubtasks) {
+      final id = r['id'];
+      if (id is! String || await _hasQueuedItemsFor(id)) continue;
+      final existing = await _db.subtasksDao.getSubtaskById(id);
+      if (existing == null) {
+        if (r['deleted_at'] != null) continue;
+      } else {
+        final remoteMs = _parseMs(r['updated_at']);
+        if (remoteMs == null || remoteMs <= existing.updatedAt) continue;
+      }
+      await writeRemoteSubtask(r, existing: existing);
+    }
+  }
+
+  /// Writes the server copy [r] of a sub-task over the local row, or inserts
+  /// it. Nothing is written when [r] is malformed, when its task is not on
+  /// this device, or when the local row belongs to another task.
+  Future<void> writeRemoteSubtask(
+    Map<String, dynamic> r, {
+    SubtaskRow? existing,
+  }) async {
+    final id = r['id'];
+    final taskId = r['task_id'];
+    final title = r['title'];
+    final updatedAt = _parseMs(r['updated_at']);
+    if (id is! String || taskId is! String || title is! String) return;
+    if (updatedAt == null) return;
+
+    existing ??= await _db.subtasksDao.getSubtaskById(id);
+    if (existing != null && existing.taskId != taskId) return;
+    if (await _db.tasksDao.getTaskById(taskId) == null) return;
+
+    await _db.subtasksDao.upsertSubtask(SubtasksTableCompanion(
+      id: Value(id),
+      taskId: Value(taskId),
+      title: Value(title),
+      isDone: Value(r['is_done'] as bool? ?? false),
+      position: Value(r['position'] as int? ?? 0),
+      createdAt: Value(
+          _parseMs(r['created_at']) ?? existing?.createdAt ?? updatedAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: Value(_parseMs(r['deleted_at'])),
+    ));
+  }
+
+  /// Queues a create for every live sub-task of [userId]'s live tasks that
+  /// has nothing queued, so sub-tasks made before sub-tasks were synced reach
+  /// the server. Returns how many were queued.
+  Future<int> queueSubtasksNeverQueued(String userId) async {
+    var queued = 0;
+    var order = DateTime.now().millisecondsSinceEpoch;
+    for (final row in await _db.subtasksDao.getLiveSubtasksOwnedBy(userId)) {
+      if (await _hasQueuedItemsFor(row.id)) continue;
+      await _queueCreate(
+          subtaskEntity, row.id, Subtask.fromRow(row).toJson(), order++);
+      queued++;
+    }
+    return queued;
+  }
+
+  static int? _parseMs(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    return DateTime.tryParse(value.toString())?.millisecondsSinceEpoch;
   }
 
   Future<bool> _hasQueuedItemsFor(String entityId) async {

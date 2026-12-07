@@ -981,9 +981,9 @@ class _SubtasksCardState extends ConsumerState<_SubtasksCard> {
   Future<void> _toggle(Subtask s) async {
     setState(() => _localState[s.id] = !((_localState[s.id] ?? s.isDone)));
     try {
-      final db = ref.read(appDatabaseProvider);
-      await db.subtasksDao.toggleSubtaskDone(
-          s.id, !s.isDone, DateTime.now().millisecondsSinceEpoch);
+      await ref
+          .read(taskNotifierProvider.notifier)
+          .setSubtaskDone(s.id, !s.isDone);
     } catch (_) {
       if (mounted) setState(() => _localState.remove(s.id));
     }
