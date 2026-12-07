@@ -184,7 +184,8 @@ class TaskRepository {
     return _db.tasksDao.watchHasAnyTask(userId);
   }
 
-  /// Stream of a single task by ID — watched by Task Detail screen.
+  /// Stream of a single task by ID — watched by Task Detail screen. Emits
+  /// again when the task, its sub-tasks or its tags change.
   Stream<Task?> watchTaskById(String id) {
     return _db.tasksDao.watchTaskById(id).asyncMap((row) async {
       if (row == null) return null;
@@ -541,6 +542,44 @@ class TaskRepository {
 
     final created = await _hydrate((await _db.tasksDao.getTaskById(next.id))!);
     await _enqueue(next.id, 'create', created.toJson());
+  }
+
+  // ── Sub-tasks ─────────────────────────────────────────────────────────────
+  // Sub-tasks do not sync yet: these write the subtasks table only.
+
+  /// Adds a sub-task named [title], trimmed, after the last one of [taskId].
+  /// Returns null and adds nothing when the trimmed title is empty.
+  Future<Subtask?> addSubtask(String taskId, String title) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return null;
+    final id = _uuid.v4();
+    final now = _now;
+
+    return _db.transaction(() async {
+      final existing = await _db.subtasksDao.getSubtasksForTask(taskId);
+      // Ordered by position, so the last one is the highest.
+      final position = existing.isEmpty ? 0 : existing.last.position + 1;
+      await _db.subtasksDao.insertSubtask(SubtasksTableCompanion(
+        id: Value(id),
+        taskId: Value(taskId),
+        title: Value(trimmed),
+        isDone: const Value(false),
+        position: Value(position),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+      return Subtask.fromRow((await _db.subtasksDao.getSubtaskById(id))!);
+    });
+  }
+
+  /// Marks a sub-task done or not done, as given.
+  Future<void> setSubtaskDone(String subtaskId, bool isDone) {
+    return _db.subtasksDao.toggleSubtaskDone(subtaskId, isDone, _now);
+  }
+
+  /// Removes a sub-task.
+  Future<void> deleteSubtask(String subtaskId) {
+    return _db.subtasksDao.deleteSubtask(subtaskId);
   }
 
   /// Soft-delete a task and enqueue deletion for sync.
