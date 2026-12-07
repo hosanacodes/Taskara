@@ -43,15 +43,17 @@ class CategoryNotifier extends AsyncNotifier<void> {
     required String userId,
     required String name,
     required String colour,
+    String? icon,
   }) {
     return _repo.createCategory(
       userId: userId,
       name: name,
       colour: colour,
+      icon: icon,
     );
   }
 
-  /// Update a category's name or colour.
+  /// Update a category's name, colour or icon.
   Future<Category> updateCategory(Category category) {
     return _repo.updateCategory(category);
   }

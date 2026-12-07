@@ -60,7 +60,8 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
     return into(categoriesTable).insert(category);
   }
 
-  /// Update an existing category (name or colour).
+  /// Update an existing category. Every column is written: one left out of
+  /// [category] is set to null.
   Future<bool> updateCategory(CategoriesTableCompanion category) {
     return update(categoriesTable).replace(category);
   }

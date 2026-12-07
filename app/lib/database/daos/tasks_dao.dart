@@ -4,6 +4,10 @@ import '../tables/tasks_table.dart';
 
 part 'tasks_dao.g.dart';
 
+/// A task for the calendar with its repeat rule, which is null unless the task
+/// is repeating.
+typedef CalendarTaskRow = ({TaskRow task, RecurrenceRuleRow? rule});
+
 @DriftAccessor(tables: [TasksTable, TaskTagsTable])
 class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
   TasksDao(super.db);
@@ -29,16 +33,6 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
                     t.dueAt.isBetweenValues(startOfDay, endOfDay)) |
                 (t.status.equals('pending') & t.dueAt.isNull())
               )))
-        .watch();
-  }
-
-  Stream<List<TaskRow>> watchOverdueTasks(int now, String userId) {
-    return (select(tasksTable)
-          ..where((t) =>
-              t.deletedAt.isNull() &
-              t.userId.equals(userId) &
-              t.dueAt.isSmallerThanValue(now) &
-              (t.status.equals('pending') | t.status.equals('ongoing'))))
         .watch();
   }
 
@@ -116,40 +110,36 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watchSingleOrNull();
   }
 
-  /// Stream of tasks that appear on a given calendar day for [userId].
-  ///
-  /// Rules (see Task.isRolledOver and Task.isOngoingPastDue for UI layer):
-  ///
-  ///   ONGOING   → every day, no restriction. UI shows warning if past dueAt.
-  ///   PENDING   → from originDate (startAt ?? createdAt) onward, rolling.
-  ///               UI shows rollover indicator if viewDay > originDate.
-  ///   DONE      → only on completedAt day.
-  Stream<List<TaskRow>> watchTasksForDay(
-      int startOfDay, int endOfDay, String userId) {
-    return (select(tasksTable)
-          ..where((t) =>
-              t.deletedAt.isNull() &
-              t.userId.equals(userId) &
-              (
-                // Ongoing — every day, no date restriction
-                t.status.equals('ongoing') |
+  /// Non-deleted tasks of [userId] due at or after [fromTs] and before [toTs],
+  /// whatever their status, and the open repeating ones due earlier, whose
+  /// later occurrences can fall in that span. A repeating task comes with its
+  /// rule, and a change to either table re-runs the query.
+  Stream<List<CalendarTaskRow>> watchCalendarTasks(
+      String userId, int fromTs, int toTs) {
+    final rules = attachedDatabase.recurrenceRulesTable;
+    final dueInSpan = tasksTable.dueAt.isBiggerOrEqualValue(fromTs) &
+        tasksTable.dueAt.isSmallerThanValue(toTs);
+    final earlierOpenRepeating =
+        tasksTable.dueAt.isSmallerThanValue(fromTs) &
+            tasksTable.isRecurring.equals(true) &
+            tasksTable.recurrenceId.isNotNull() &
+            tasksTable.status.isNotIn(['done']);
 
-                // Done — only on the day it was completed
-                (t.status.equals('done') &
-                    t.completedAt.isBetweenValues(startOfDay, endOfDay)) |
+    final query = select(tasksTable).join([
+      leftOuterJoin(
+        rules,
+        rules.id.equalsExp(tasksTable.recurrenceId) &
+            tasksTable.isRecurring.equals(true),
+      ),
+    ])
+      ..where(tasksTable.deletedAt.isNull() &
+          tasksTable.userId.equals(userId) &
+          (dueInSpan | earlierOpenRepeating));
 
-                // Pending with startAt — rolling from startAt onward
-                (t.status.equals('pending') &
-                    t.startAt.isNotNull() &
-                    t.startAt.isSmallerOrEqualValue(endOfDay)) |
-
-                // Pending without startAt — rolling from createdAt onward
-                (t.status.equals('pending') &
-                    t.startAt.isNull() &
-                    t.createdAt.isSmallerOrEqualValue(endOfDay))
-              ))
-          ..orderBy([(t) => OrderingTerm.asc(t.startAt)]))
-        .watch();
+    return query.watch().map((rows) => [
+          for (final row in rows)
+            (task: row.readTable(tasksTable), rule: row.readTableOrNull(rules)),
+        ]);
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────

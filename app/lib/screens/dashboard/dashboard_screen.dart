@@ -10,6 +10,7 @@ import 'package:taskara/models/category.dart';
 import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/providers/auth_providers.dart';
+import 'package:taskara/providers/calendar_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
@@ -66,6 +67,13 @@ double headerTopSpace(BuildContext context) {
     TaskaraMetrics.headerTopPadding,
     MediaQuery.paddingOf(context).top + TaskaraMetrics.statusBarHeaderGap,
   );
+}
+
+/// Opens the calendar view at [location] on today, whatever day it showed
+/// last.
+void _openCalendarToday(BuildContext context, WidgetRef ref, String location) {
+  ref.read(calendarSelectedDayProvider.notifier).selectToday();
+  context.go(location);
 }
 
 /// Greeting, then one of three layouts: the hero carousel with the Overdue and
@@ -126,7 +134,7 @@ class DashboardScreen extends ConsumerWidget {
                       error: (_, __) => const [
                         Padding(padding: _cardMargin, child: TasksErrorCard()),
                       ],
-                      data: (data) => _taskCards(context, data),
+                      data: (data) => _taskCards(context, ref, data),
                     ),
                   ],
                 ),
@@ -140,13 +148,17 @@ class DashboardScreen extends ConsumerWidget {
 
   /// The cards under the hero: for each list that has tasks, or those of the
   /// empty and caught-up states.
-  List<Widget> _taskCards(BuildContext context, DashboardData data) {
+  List<Widget> _taskCards(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+  ) {
     if (!data.hasAnyTask) {
       return [
         _card(0, 'card.features', const EmptyFeaturesCard()),
       ];
     }
-    if (data.caughtUp) return _caughtUpCards(context, data);
+    if (data.caughtUp) return _caughtUpCards(context, ref, data);
 
     // The first card shown is the first of the two entrance slots.
     var slot = 0;
@@ -175,7 +187,8 @@ class DashboardScreen extends ConsumerWidget {
           'card.today',
           SectionCard(
             title: 'Today',
-            onArrowTap: () => context.go(AppRoutes.calendarDay),
+            onArrowTap: () =>
+                _openCalendarToday(context, ref, AppRoutes.calendarDay),
             rows: [
               for (final task in data.today.take(_rowsPerCard))
                 _TodayTaskRow(key: ValueKey(task.id), task: task),
@@ -221,7 +234,11 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   /// The caught-up card, and an Up next card when something is coming.
-  List<Widget> _caughtUpCards(BuildContext context, DashboardData data) {
+  List<Widget> _caughtUpCards(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+  ) {
     final upNext = _upNext(data);
 
     return [
@@ -236,7 +253,8 @@ class DashboardScreen extends ConsumerWidget {
           'card.upNext',
           SectionCard(
             title: 'Up next',
-            onArrowTap: () => context.go(AppRoutes.calendarWeek),
+            onArrowTap: () =>
+                _openCalendarToday(context, ref, AppRoutes.calendarWeek),
             rows: [
               for (final (index, task) in upNext.indexed)
                 _UpNextRow(
@@ -512,7 +530,8 @@ class _Hero extends ConsumerWidget {
                 ),
           trailing: HeroArrowChip(
             label: 'Open the week view',
-            onTap: () => context.go(AppRoutes.calendarWeek),
+            onTap: () =>
+                _openCalendarToday(context, ref, AppRoutes.calendarWeek),
           ),
         ),
       ],

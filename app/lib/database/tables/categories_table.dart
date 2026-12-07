@@ -17,6 +17,9 @@ class CategoriesTable extends Table {
   // Hex colour string e.g. '#FF6B6B' — mirrors backend colour field
   TextColumn get colour => text()();
 
+  // The id of the category's art, e.g. 'checklist'. Null when none was chosen.
+  TextColumn get icon => text().nullable()();
+
   IntColumn get createdAt => integer().named('created_at')();
   IntColumn get updatedAt => integer().named('updated_at')();
 

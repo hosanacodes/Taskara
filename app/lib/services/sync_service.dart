@@ -323,7 +323,7 @@ class SyncService {
     }
 
     final owner = _owner(r['user_id'], existing?.userId, userId);
-    final companion = _categoryCompanion(r, owner)
+    final companion = _categoryCompanion(r, owner, existing?.icon)
         .copyWith(deletedAt: Value(existing?.deletedAt));
     if (existing == null) {
       await _db.categoriesDao.insertCategory(companion);
@@ -354,12 +354,19 @@ class SyncService {
     );
   }
 
-  CategoriesTableCompanion _categoryCompanion(Map<String, dynamic> r, String owner) {
+  /// [keptIcon] is the local row's icon, kept when the server copy has no
+  /// icon key at all (a server from before icons); a null icon clears it.
+  CategoriesTableCompanion _categoryCompanion(
+    Map<String, dynamic> r,
+    String owner,
+    String? keptIcon,
+  ) {
     return CategoriesTableCompanion(
       id:        Value(r['id'] as String),
       userId:    Value(owner),
       name:      Value(r['name'] as String? ?? ''),
       colour:    Value(r['colour'] as String? ?? '#9E9E9E'),
+      icon:      Value(r.containsKey('icon') ? r['icon'] as String? : keptIcon),
       createdAt: Value(_parseMs(r['created_at']) ?? DateTime.now().millisecondsSinceEpoch),
       updatedAt: Value(_parseMs(r['updated_at']) ?? DateTime.now().millisecondsSinceEpoch),
     );

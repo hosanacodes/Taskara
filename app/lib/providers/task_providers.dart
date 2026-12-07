@@ -45,11 +45,6 @@ final todayTasksProvider = StreamProvider<List<Task>>((ref) {
   return ref.watch(taskRepositoryProvider).watchTodayTasks(_userId(ref));
 });
 
-/// Overdue tasks — powers Dashboard Overdue card.
-final overdueTasksProvider = StreamProvider<List<Task>>((ref) {
-  return ref.watch(taskRepositoryProvider).watchOverdueTasks(_userId(ref));
-});
-
 /// Urgent + High priority tasks — powers Dashboard Priority Flags card.
 final priorityFlagTasksProvider = StreamProvider<List<Task>>((ref) {
   return ref.watch(taskRepositoryProvider).watchPriorityFlagTasks(_userId(ref));
@@ -163,21 +158,6 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
 final taskByIdProvider =
     StreamProvider.family<Task?, String>((ref, taskId) {
   return ref.watch(taskRepositoryProvider).watchTaskById(taskId);
-});
-
-/// Tasks for a specific calendar day — watched by Day, Week, and Month views.
-///
-/// The DateTime key is normalised to midnight (year/month/day only) inside
-/// the repository so that passing DateTime.now() vs DateTime(y,m,d) always
-/// resolves to the same cached stream. The provider itself also normalises
-/// before handing off so Riverpod's family cache key is consistent.
-final tasksForDayProvider =
-    StreamProvider.family<List<Task>, DateTime>((ref, day) {
-  // Normalise the key so time-of-day differences don't create duplicate streams.
-  final normalisedDay = DateTime(day.year, day.month, day.day);
-  return ref
-      .watch(taskRepositoryProvider)
-      .watchTasksForDay(normalisedDay, _userId(ref));
 });
 
 // ── Search providers ──────────────────────────────────────────────────────────

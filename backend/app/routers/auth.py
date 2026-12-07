@@ -16,6 +16,7 @@ from app.core.security import (
 )
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.services.default_categories import add_default_categories
 from app.schemas.user import (
     NAME_MAX_LENGTH,
     AuthResponse,
@@ -96,6 +97,7 @@ def google_login(payload: dict, db: Session = Depends(get_db)):
             name=name,
         )
         db.add(user)
+        add_default_categories(db, user.id)
         db.commit()
         db.refresh(user)
     elif not user.name and name:
@@ -133,6 +135,7 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
         name=user_in.name,
     )
     db.add(user)
+    add_default_categories(db, user.id)
     db.commit()
     db.refresh(user)
 

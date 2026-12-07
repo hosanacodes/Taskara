@@ -19,7 +19,7 @@ from app.models.category import Category
 from app.models.tag import Tag
 from app.models.recurrence import RecurrenceRule
 from app.schemas.task import TaskResponse
-from app.schemas.category import CategoryResponse
+from app.schemas.category import ICON_MAX_LENGTH, CategoryResponse
 from app.schemas.tag import TagResponse
 from app.schemas.recurrence import RecurrenceRuleResponse, RecurrenceRuleSyncIn
 
@@ -278,6 +278,7 @@ def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db:
             user_id=user_id,
             name=data.get("name", ""),
             colour=data.get("colour", "#000000"),
+            icon=_icon_in(data),
             created_at=_parse_datetime(data.get("created_at")) or datetime.now(timezone.utc),
             updated_at=incoming_updated_at or datetime.now(timezone.utc),
         )
@@ -293,10 +294,23 @@ def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db:
         existing.name = data["name"]
     if "colour" in data:
         existing.colour = data["colour"]
+    # A null icon clears it; a payload without the key leaves it alone.
+    if "icon" in data:
+        existing.icon = _icon_in(data)
 
     existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
     db.flush()
     return _category_out(existing), False
+
+
+def _icon_in(data: dict) -> Optional[str]:
+    """The payload's icon: null, or free text of at most ICON_MAX_LENGTH characters."""
+    icon = data.get("icon")
+    if icon is None:
+        return None
+    if not isinstance(icon, str) or len(icon) > ICON_MAX_LENGTH:
+        raise SyncItemError(f"Invalid icon: at most {ICON_MAX_LENGTH} characters")
+    return icon
 
 
 def _sync_tag(operation: str, entity_id: str, data: dict, user_id: str, db: Session):

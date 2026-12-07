@@ -17,6 +17,14 @@ const _uuid = Uuid();
 /// in that week.
 typedef RecurringWeekTasks = ({List<Task> tasks, List<DateTime> projected});
 
+/// What a span of calendar days is built from: see
+/// [TaskRepository.watchCalendarTasks].
+typedef CalendarTasks = ({
+  List<Task> tasks,
+  Map<String, RecurrenceRule> rules,
+  Map<String, int> seriesCounts,
+});
+
 /// Repository for all task-related data operations.
 ///
 /// Responsibilities:
@@ -102,13 +110,6 @@ class TaskRepository {
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of overdue tasks for [userId] — powers Dashboard Overdue card.
-  Stream<List<Task>> watchOverdueTasks(String userId) {
-    return _db.tasksDao
-        .watchOverdueTasks(_now, userId)
-        .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
-  }
-
   /// Stream of urgent + high priority tasks for [userId] — powers Priority Flags card.
   Stream<List<Task>> watchPriorityFlagTasks(String userId) {
     return _db.tasksDao
@@ -191,52 +192,45 @@ class TaskRepository {
     });
   }
 
-  /// Stream of tasks for a specific day for [userId] — used by all Calendar views.
+  /// Stream of what the calendar needs for the days [first] to [last], both
+  /// included: the tasks of [userId] due on them, any status, plus the open
+  /// repeating ones due earlier; the rules of the repeating ones; and, for
+  /// each rule with a number of times, how many tasks it already has.
   ///
-  /// Rolling rules:
-  ///   - Ongoing: appear every day, no restriction.
-  ///   - Done: only on their completedAt day.
-  ///   - Pending explicitly scheduled for a future day (startAt = that day):
-  ///     shown on that future day as planned.
-  ///   - Pending rolling tasks (no startAt, or startAt in the past):
-  ///     appear only up to TODAY. They roll forward one day at a time as
-  ///     each day actually arrives — never shown on days that haven't happened yet.
-  ///
-  /// The [day] is normalised to midnight so the same calendar date always maps
-  /// to the same query regardless of the time component passed in.
-  Stream<List<Task>> watchTasksForDay(DateTime day, String userId) {
-    final normalised  = DateTime(day.year, day.month, day.day);
-    final today       = DateTime.now();
-    final todayNorm   = DateTime(today.year, today.month, today.day);
-    final isFutureDay = normalised.isAfter(todayNorm);
-
-    final startOfDay = normalised.millisecondsSinceEpoch;
-    final endOfDay   =
-        DateTime(day.year, day.month, day.day, 23, 59, 59)
-            .millisecondsSinceEpoch;
+  /// The tasks carry no tags or subtasks, so they must not be saved back with
+  /// [updateTask], which would clear their tags.
+  Stream<CalendarTasks> watchCalendarTasks(
+    String userId,
+    DateTime first,
+    DateTime last,
+  ) {
+    final from = DateTime(first.year, first.month, first.day);
+    final to = DateTime(last.year, last.month, last.day + 1);
 
     return _db.tasksDao
-        .watchTasksForDay(startOfDay, endOfDay, userId)
+        .watchCalendarTasks(
+          userId,
+          from.millisecondsSinceEpoch,
+          to.millisecondsSinceEpoch,
+        )
         .asyncMap((rows) async {
-          final tasks = await Future.wait(rows.map(_hydrate));
+      final tasks = <Task>[];
+      final rules = <String, RecurrenceRule>{};
+      for (final row in rows) {
+        final ruleRow = row.rule;
+        final rule =
+            ruleRow == null ? null : RecurrenceRule.fromRow(ruleRow);
+        if (rule != null) rules[rule.id] = rule;
+        tasks.add(Task.fromRow(row.task, recurrence: rule));
+      }
 
-          if (!isFutureDay) return tasks;
-
-          // For future calendar days: strip out any pending task that is only
-          // there because of rolling. Keep only:
-          //   - ongoing (always shown)
-          //   - done (pinned to completedAt — already gated by the DAO)
-          //   - pending with startAt explicitly on this future day
-          return tasks.where((t) {
-            if (t.isOngoing) return true;
-            if (t.isDone)    return true;
-            if (!t.isPending) return false;
-            if (t.startAt == null) return false;
-            final startDay = DateTime(
-                t.startAt!.year, t.startAt!.month, t.startAt!.day);
-            return startDay == normalised;
-          }).toList();
-        });
+      final seriesCounts = <String, int>{};
+      for (final rule in rules.values) {
+        if (rule.maxCount == null) continue;
+        seriesCounts[rule.id] = await _rules.countLiveTasks(rule.id);
+      }
+      return (tasks: tasks, rules: rules, seriesCounts: seriesCounts);
+    });
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────

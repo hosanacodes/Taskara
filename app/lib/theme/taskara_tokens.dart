@@ -188,7 +188,8 @@ abstract class TaskaraAccents {
   /// The tick on the mint disc of the Today hero.
   static const Color mintTick = Color(0xFF14532D);
 
-  /// Label and plus of the white "Add a task" button, in light and dark.
+  /// Label and plus of the white "Add a task" button, and today's number in
+  /// the Calendar Month grid, in light and dark.
   static const Color heroButtonText = Color(0xFF4338CA);
 
   /// The line under the empty-state title.
@@ -200,6 +201,59 @@ abstract class TaskaraAccents {
   static const Color heroTextSecondary = Color.fromRGBO(255, 255, 255, 0.8);
   static const Color heroLine = Color.fromRGBO(255, 255, 255, 0.38);
   static const Color heroSoftFill = Color.fromRGBO(255, 255, 255, 0.16);
+  /// The day letters under the Calendar Week hero's bars, and the weekdays
+  /// above the Month grid.
+  static const Color heroTextFaint = Color.fromRGBO(255, 255, 255, 0.7);
+
+  // ── Calendar month grid ───────────────────────────────────────────────────
+  // Today's solid white parts are [heroText].
+
+  /// Behind the selected day's cell.
+  static const Color monthSelectedFill = Color.fromRGBO(255, 255, 255, 0.14);
+
+  /// A day number outside the month.
+  static const Color monthOutsideDay = Color.fromRGBO(255, 255, 255, 0.42);
+
+  /// A frosted task label and its text.
+  static const Color monthLabelFill = Color.fromRGBO(255, 255, 255, 0.13);
+  static const Color monthLabelText = Color.fromRGBO(255, 255, 255, 0.92);
+
+  /// The text of a white label on today's cell.
+  static const Color monthTodayLabelText = Color(0xFF3A3DC9);
+
+  /// The text of an overdue task's label.
+  static const Color monthOverdueLabelText = Color(0xFFFFB3AE);
+
+  /// "+2 more".
+  static const Color monthMoreText = Color.fromRGBO(255, 255, 255, 0.65);
+
+  // ── Calendar empty states ─────────────────────────────────────────────────
+  // The line under their title is [emptyHeroLine] and the art's plus is
+  // [emptyPlus], on an [amber] badge.
+
+  /// The ring round that badge. Unlike the dashboard's, the same in light and
+  /// dark, as the calendar mockups have it.
+  static const Color calendarEmptyBadgeRing = Color(0xFF5357EC);
+
+  /// The soft disc round the empty day's sun.
+  static const Color calendarEmptySunGlow = Color.fromRGBO(255, 194, 71, 0.22);
+
+  /// Dashed outlines in the art.
+  static const Color calendarEmptyDash = Color.fromRGBO(255, 255, 255, 0.55);
+
+  /// The empty month's own outline.
+  static const Color calendarEmptyOutline = Color.fromRGBO(255, 255, 255, 0.45);
+
+  /// Inside the empty bars and the empty month.
+  static const Color calendarEmptyFill = Color.fromRGBO(255, 255, 255, 0.10);
+
+  /// The art's small dots, the brighter and the fainter.
+  static const Color calendarEmptyDot = Color.fromRGBO(255, 255, 255, 0.5);
+  static const Color calendarEmptyDotFaint = Color.fromRGBO(255, 255, 255, 0.4);
+
+  /// Between an empty month's days and its art.
+  static const Color calendarEmptyHairline =
+      Color.fromRGBO(255, 255, 255, 0.22);
 
   // ── Logo (logo-mark.svg) ──────────────────────────────────────────────────
 
@@ -269,6 +323,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.btn,
     required this.btnline,
     required this.thumb,
+    required this.thumbSolid,
     required this.chipind,
     required this.navoff,
     required this.heroTop,
@@ -282,11 +337,18 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.frostCard,
     required this.frostAuth,
     required this.tileShadow,
+    required this.tline,
+    required this.allDayTop,
+    required this.allDayBottom,
+    required this.durationColorShare,
     required this.auth,
   });
 
   /// CSS angle of the hero gradient, in degrees.
   static const double heroGradientAngle = 160;
+
+  /// CSS angle of the Calendar's all-day band gradient, in degrees.
+  static const double allDayGradientAngle = 120;
 
   // ── Colour table ──────────────────────────────────────────────────────────
 
@@ -322,6 +384,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
 
   /// Row tiles.
   final Color thumb;
+
+  /// The opaque form of [thumb]: the active segment of the Calendar's view
+  /// switch.
+  final Color thumbSolid;
 
   /// Active nav pill.
   final Color chipind;
@@ -359,6 +425,19 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
 
   final List<BoxShadow> tileShadow;
 
+  // ── Calendar ──────────────────────────────────────────────────────────────
+
+  /// The dashed part of the day timeline's connecting line.
+  final Color tline;
+
+  /// The all-day band's gradient, start and end.
+  final Color allDayTop;
+  final Color allDayBottom;
+
+  /// How much of the category colour a tall tile's duration label takes; the
+  /// rest is white.
+  final double durationColorShare;
+
   // ── Auth screens ──────────────────────────────────────────────────────────
 
   final TaskaraAuth auth;
@@ -377,6 +456,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     btn: Color(0xFFFFFFFF),
     btnline: Color.fromRGBO(20, 23, 43, 0.06),
     thumb: Color(0xFFFFFFFF),
+    thumbSolid: Color(0xFFFFFFFF),
     chipind: Color.fromRGBO(79, 82, 232, 0.13),
     navoff: Color(0xFF626883),
     heroTop: Color(0xFF5C5FF4),
@@ -449,6 +529,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
         blurRadius: 8,
       ),
     ],
+    tline: Color.fromRGBO(20, 23, 43, 0.12),
+    allDayTop: Color.fromRGBO(79, 82, 232, 0.13),
+    allDayBottom: Color.fromRGBO(79, 82, 232, 0.04),
+    durationColorShare: 1,
     auth: TaskaraAuth(
       muted: Color(0xFF626883),
       caption: Color(0xFF8D93AA),
@@ -499,6 +583,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     btn: Color.fromRGBO(255, 255, 255, 0.08),
     btnline: Color.fromRGBO(255, 255, 255, 0.10),
     thumb: Color.fromRGBO(255, 255, 255, 0.08),
+    thumbSolid: Color(0xFF262B4D),
     chipind: Color.fromRGBO(165, 180, 252, 0.18),
     navoff: Color(0xFF9BA2BF),
     heroTop: Color(0xFF3C3FB9),
@@ -565,6 +650,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       blur: 20,
     ),
     tileShadow: [],
+    tline: Color.fromRGBO(255, 255, 255, 0.14),
+    allDayTop: Color.fromRGBO(165, 180, 252, 0.20),
+    allDayBottom: Color.fromRGBO(165, 180, 252, 0.06),
+    durationColorShare: 0.55,
     auth: TaskaraAuth(
       muted: Color(0xFFAEB4D0),
       caption: Color(0xFF8188A8),
@@ -614,6 +703,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? btn,
     Color? btnline,
     Color? thumb,
+    Color? thumbSolid,
     Color? chipind,
     Color? navoff,
     Color? heroTop,
@@ -627,6 +717,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     TaskaraFrost? frostCard,
     TaskaraFrost? frostAuth,
     List<BoxShadow>? tileShadow,
+    Color? tline,
+    Color? allDayTop,
+    Color? allDayBottom,
+    double? durationColorShare,
     TaskaraAuth? auth,
   }) {
     return TaskaraTokens(
@@ -641,6 +735,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       btn: btn ?? this.btn,
       btnline: btnline ?? this.btnline,
       thumb: thumb ?? this.thumb,
+      thumbSolid: thumbSolid ?? this.thumbSolid,
       chipind: chipind ?? this.chipind,
       navoff: navoff ?? this.navoff,
       heroTop: heroTop ?? this.heroTop,
@@ -654,6 +749,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: frostCard ?? this.frostCard,
       frostAuth: frostAuth ?? this.frostAuth,
       tileShadow: tileShadow ?? this.tileShadow,
+      tline: tline ?? this.tline,
+      allDayTop: allDayTop ?? this.allDayTop,
+      allDayBottom: allDayBottom ?? this.allDayBottom,
+      durationColorShare: durationColorShare ?? this.durationColorShare,
       auth: auth ?? this.auth,
     );
   }
@@ -673,6 +772,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       btn: Color.lerp(btn, other.btn, t)!,
       btnline: Color.lerp(btnline, other.btnline, t)!,
       thumb: Color.lerp(thumb, other.thumb, t)!,
+      thumbSolid: Color.lerp(thumbSolid, other.thumbSolid, t)!,
       chipind: Color.lerp(chipind, other.chipind, t)!,
       navoff: Color.lerp(navoff, other.navoff, t)!,
       heroTop: Color.lerp(heroTop, other.heroTop, t)!,
@@ -689,6 +789,11 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       frostCard: TaskaraFrost.lerp(frostCard, other.frostCard, t),
       frostAuth: TaskaraFrost.lerp(frostAuth, other.frostAuth, t),
       tileShadow: BoxShadow.lerpList(tileShadow, other.tileShadow, t)!,
+      tline: Color.lerp(tline, other.tline, t)!,
+      allDayTop: Color.lerp(allDayTop, other.allDayTop, t)!,
+      allDayBottom: Color.lerp(allDayBottom, other.allDayBottom, t)!,
+      durationColorShare:
+          lerpDouble(durationColorShare, other.durationColorShare, t)!,
       auth: TaskaraAuth.lerp(auth, other.auth, t),
     );
   }

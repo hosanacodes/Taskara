@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_providers.dart';
+import '../providers/calendar_providers.dart';
 import '../theme/taskara_metrics.dart';
+import '../widgets/taskara/calendar/calendar_header.dart';
 import '../widgets/taskara/taskara_auth_widgets.dart';
 import '../widgets/taskara/taskara_bottom_nav.dart';
 import '../widgets/taskara/taskara_fab.dart';
@@ -17,9 +19,7 @@ import '../screens/auth/register_screen.dart';
 // ── App screens ───────────────────────────────────────────────────────────────
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
-import '../screens/calendar/day_view_screen.dart';
-import '../screens/calendar/week_view_screen.dart';
-import '../screens/calendar/month_view_screen.dart';
+import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
 import '../screens/search/search_screen.dart';
@@ -65,6 +65,10 @@ abstract class AppRoutes {
   // Helpers to build concrete paths
   static String taskDetailPath(String id) => '/task/$id';
   static String taskEditPath(String id)   => '/task/$id/edit';
+
+  /// The new task form with [day] as its due date.
+  static String taskNewDuePath(DateTime day) =>
+      '$taskNew?due=${formatCalendarDate(day)}';
 
   // Routes that don't require authentication
   static const List<String> publicRoutes = [
@@ -133,6 +137,22 @@ class _RouterNotifier extends ChangeNotifier {
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final notifier = _RouterNotifier(ref);
+
+  // The calendar routes' optional `date=YYYY-MM-DD` sets the selected day. The
+  // query is then dropped, so that nothing applies it a second time. A value
+  // that is not a date leaves the day as it is.
+  String? takeDateQuery(BuildContext context, GoRouterState state) {
+    final query = state.uri.queryParameters;
+    if (!query.containsKey('date')) return null;
+    final day = parseCalendarDate(query['date']);
+    if (day != null) {
+      // A redirect can run while widgets build, when providers cannot change.
+      Future.microtask(
+        () => ref.read(calendarSelectedDayProvider.notifier).select(day),
+      );
+    }
+    return state.matchedLocation;
+  }
 
   return GoRouter(
     // Start on splash — it resolves auth and navigates from there
@@ -210,50 +230,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Dashboard
           GoRoute(
             path: AppRoutes.dashboard,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const DashboardScreen(),
             ),
           ),
 
-          // Calendar shell — nested shell for Day/Week/Month
-          ShellRoute(
-            builder: (context, state, child) => CalendarShell(child: child),
-            routes: [
-              GoRoute(
-                path: AppRoutes.calendarDay,
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  const DayViewScreen(),
-                ),
-              ),
-              GoRoute(
-                path: AppRoutes.calendarWeek,
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  const WeekViewScreen(),
-                ),
-              ),
-              GoRoute(
-                path: AppRoutes.calendarMonth,
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  const MonthViewScreen(),
-                ),
-              ),
-            ],
-          ),
+          // Calendar — one screen for Day, Week and Month. The three addresses
+          // share a page, so going from one to another keeps the screen and
+          // changes its view.
+          for (final (path, view) in const [
+            (AppRoutes.calendarDay, CalendarView.day),
+            (AppRoutes.calendarWeek, CalendarView.week),
+            (AppRoutes.calendarMonth, CalendarView.month),
+          ])
+            GoRoute(
+              path: path,
+              redirect: takeDateQuery,
+              pageBuilder: (context, state) => _calendarPage(view),
+            ),
 
-          // Redirect /calendar → /calendar/day
+          // Redirect /calendar → /calendar/day, keeping a date query
           GoRoute(
             path: AppRoutes.calendar,
-            redirect: (context, state) => AppRoutes.calendarDay,
+            redirect: (context, state) =>
+                state.uri.replace(path: AppRoutes.calendarDay).toString(),
           ),
 
           // Search
           GoRoute(
             path: AppRoutes.search,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const SearchScreen(),
             ),
@@ -262,7 +269,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Settings
           GoRoute(
             path: AppRoutes.settings,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const SettingsScreen(),
             ),
@@ -302,7 +309,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.taskNew,
         pageBuilder: (context, state) => _slideUpModal(
           state,
-          const TaskFormScreen(),
+          TaskFormScreen(
+            // Set by the Calendar's add button.
+            initialDueDate: parseCalendarDate(state.uri.queryParameters['due']),
+          ),
         ),
       ),
 
@@ -354,7 +364,21 @@ TaskaraAuthPage _authPage(
   );
 }
 
-/// Fade — used for bottom nav tab switching and auth screen transitions.
+/// A bottom nav tab's page. It appears at once, so the tab it replaces is
+/// removed in the same frame and is never kept alive beside it.
+NoTransitionPage<void> _tabPage(GoRouterState state, Widget child) {
+  return NoTransitionPage<void>(key: state.pageKey, child: child);
+}
+
+/// The Calendar's page, the same one whichever view it shows.
+NoTransitionPage<void> _calendarPage(CalendarView view) {
+  return NoTransitionPage<void>(
+    key: const ValueKey<String>('calendar'),
+    child: CalendarScreen(view: view),
+  );
+}
+
+/// Fade — used for the splash, welcome and deep-linked task detail screens.
 CustomTransitionPage<void> _fadeTransition(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -433,7 +457,16 @@ class MainShell extends ConsumerWidget {
       extendBody: true,
       body: child,
       floatingActionButton: _showFab(currentIndex)
-          ? TaskaraFab(onTap: () => context.push(AppRoutes.taskNew))
+          ? TaskaraFab(
+              // On the Calendar the new task is due on the selected day.
+              onTap: () => context.push(
+                currentIndex == 1
+                    ? AppRoutes.taskNewDuePath(
+                        ref.read(calendarSelectedDayProvider),
+                      )
+                    : AppRoutes.taskNew,
+              ),
+            )
           : null,
       floatingActionButtonLocation: const _FabLocation(),
       // In the Scaffold's nav slot, so the tab screens are told what it covers.
@@ -478,105 +511,6 @@ class _FabLocation extends FloatingActionButtonLocation {
           button.height -
           TaskaraMetrics.fabBottom -
           geometry.minViewPadding.bottom,
-    );
-  }
-}
-
-// ── Calendar shell ────────────────────────────────────────────────────────────
-
-class CalendarShell extends StatelessWidget {
-  final Widget child;
-
-  const CalendarShell({super.key, required this.child});
-
-  int _pathToIndex(String location) {
-    if (location.startsWith('/calendar/week'))  return 1;
-    if (location.startsWith('/calendar/month')) return 2;
-    return 0;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final location     = GoRouterState.of(context).matchedLocation;
-    final currentIndex = _pathToIndex(location);
-    final isDark       = Theme.of(context).brightness == Brightness.dark;
-
-    return Column(
-      children: [
-        _CalendarTabStrip(
-          currentIndex: currentIndex,
-          isDark: isDark,
-          onTap: (index) {
-            switch (index) {
-              case 0: context.go(AppRoutes.calendarDay);
-              case 1: context.go(AppRoutes.calendarWeek);
-              case 2: context.go(AppRoutes.calendarMonth);
-            }
-          },
-        ),
-        Expanded(child: child),
-      ],
-    );
-  }
-}
-
-// ── Calendar top tab strip ────────────────────────────────────────────────────
-
-class _CalendarTabStrip extends StatelessWidget {
-  final int currentIndex;
-  final bool isDark;
-  final ValueChanged<int> onTap;
-
-  const _CalendarTabStrip({
-    required this.currentIndex,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  static const _labels = ['Day', 'Week', 'Month'];
-  static const _accent  = Color(0xFF7C4DFF);
-
-  @override
-  Widget build(BuildContext context) {
-    final topPad = MediaQuery.of(context).padding.top;
-
-    return Padding(
-      padding: EdgeInsets.only(top: topPad + 8, left: 20, right: 20, bottom: 4),
-      child: Row(
-        children: List.generate(_labels.length, (i) {
-          final isActive = i == currentIndex;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => onTap(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: isActive ? _accent.withOpacity(0.15) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: isActive ? _accent.withOpacity(0.6) : Colors.transparent,
-                    width: 1.5,
-                  ),
-                ),
-                child: Text(
-                  _labels[i],
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: isActive
-                        ? _accent
-                        : (isDark ? Colors.white60 : Colors.black54),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
     );
   }
 }

@@ -86,7 +86,7 @@ class EmptyHero extends StatelessWidget {
               MotionUp(
                 id: 'scene.empty.button',
                 delayMs: TaskaraMetrics.motionButtonDelay,
-                child: _AddButton(onTap: onAdd),
+                child: AddTaskPill(onTap: onAdd),
               ),
             ],
           ),
@@ -112,9 +112,10 @@ class _CssLinearGradient extends LinearGradient {
   }
 }
 
-/// The white pill: a plus and "Add a task".
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onTap});
+/// The white pill: a plus and "Add a task". The dashboard's and the Calendar's
+/// empty states share it.
+class AddTaskPill extends StatelessWidget {
+  const AddTaskPill({super.key, required this.onTap});
 
   final VoidCallback onTap;
 

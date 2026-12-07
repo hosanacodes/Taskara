@@ -52,6 +52,7 @@ def create_category(
         user_id=current_user.id,
         name=category_in.name,
         colour=category_in.colour,
+        icon=category_in.icon,
         created_at=now,
         updated_at=now,
     )
@@ -68,7 +69,7 @@ def update_category(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Update a category's name or colour."""
+    """Update a category's name, colour or icon."""
     category = _get_category_or_404(category_id, current_user.id, db)
 
     for key, value in category_in.model_dump(exclude_unset=True).items():

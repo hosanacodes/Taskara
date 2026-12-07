@@ -178,6 +178,205 @@ abstract class TaskaraText {
     fontFeatures: _figures,
   );
 
+  /// The month in the Calendar header: the same values as the empty-state
+  /// title.
+  static const TextStyle calendarTitle = emptyStateTitle;
+
+  /// The year after it.
+  static const TextStyle calendarTitleYear = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 21,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.21, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A segment of the Calendar's Day / Week / Month switch.
+  static const TextStyle calendarSegmentActive = fieldLabel;
+
+  static const TextStyle calendarSegmentInactive = authDivider;
+
+  /// The weekday above a day of the week strip.
+  static const TextStyle calendarWeekday = navLabelInactive;
+  static const TextStyle calendarWeekdaySelected = navLabelActive;
+
+  /// A day number in the week strip.
+  static const TextStyle calendarDayNumber = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarDayNumberSelected = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The start and end times beside the day timeline, and the time of its
+  /// "now" row.
+  static const TextStyle calendarTimeLabel = navLabelInactive;
+
+  static const TextStyle calendarNowLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "All day" above an all-day task's title.
+  static const TextStyle calendarAllDayLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.24, // .02em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The duration inside a tall tile of the day timeline.
+  static const TextStyle calendarDurationLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  // ── Calendar week ─────────────────────────────────────────────────────────
+
+  /// The week's dates, its total, and how much of it is done, in the hero.
+  static const TextStyle calendarWeekRange = authDivider;
+
+  static const TextStyle calendarWeekTotal = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 28,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.56, // -0.02em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarWeekProgress = meta;
+
+  /// A day letter under the hero's bars, a row's weekday, and the line under a
+  /// chip's title.
+  static const TextStyle calendarCaption = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Today's day letter.
+  static const TextStyle calendarChartLetterToday = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// Today's weekday beside its row.
+  static const TextStyle calendarRowWeekdayToday = calendarDurationLabel;
+
+  /// The date beside a row.
+  static const TextStyle calendarRowNumber = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle calendarChipTitle = fieldLabel;
+
+  static const TextStyle calendarNothingPlanned = meta;
+
+  // ── Calendar month ────────────────────────────────────────────────────────
+
+  /// A weekday above the grid.
+  static const TextStyle calendarMonthWeekday = navLabelInactive;
+
+  /// A day number in the grid, and today's.
+  static const TextStyle calendarMonthNumber = authDivider;
+
+  static const TextStyle calendarMonthNumberToday = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A task's label in a day's cell.
+  static const TextStyle calendarMonthLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 9,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: 14 / 9, // a 14 px line
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// "+2 more" under a cell's labels.
+  static const TextStyle calendarMonthMore = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 9,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0,
+    height: 10 / 9, // a 10 px line
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The selected day above its card's rows.
+  static const TextStyle calendarMonthCardTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.17, // -0.01em
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A row's title in the card.
+  static const TextStyle calendarMonthRowTitle = authLink;
+
+  // ── Calendar empty states ─────────────────────────────────────────────────
+
+  /// A day letter under the empty week's bars, and the one it picks out.
+  static const TextStyle calendarEmptyLetter = navLabelInactive;
+  static const TextStyle calendarEmptyLetterMarked = calendarNowLabel;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,
