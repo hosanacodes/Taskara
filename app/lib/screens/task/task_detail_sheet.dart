@@ -1,0 +1,610 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:taskara/models/category.dart';
+import 'package:taskara/models/subtask.dart';
+import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_detail_data.dart';
+import 'package:taskara/providers/category_providers.dart';
+import 'package:taskara/providers/task_providers.dart';
+import 'package:taskara/screens/task/task_detail_screen.dart';
+import 'package:taskara/theme/taskara_metrics.dart';
+import 'package:taskara/theme/taskara_text.dart';
+import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/calendar/category_art.dart';
+import 'package:taskara/widgets/taskara/frosted_card.dart';
+import 'package:taskara/widgets/taskara/sheet/sheet_pieces.dart';
+import 'package:taskara/widgets/taskara/sheet/taskara_sheet.dart';
+
+/// A task in a tall sheet: what it is, when, its notes, sub-tasks and tags,
+/// over the actions that move it on.
+class TaskDetailSheet extends ConsumerStatefulWidget {
+  const TaskDetailSheet({super.key, required this.taskId});
+
+  final String taskId;
+
+  /// Opens the sheet for the task over the whole app.
+  static Future<void> show(BuildContext context, String taskId) {
+    return showTaskaraSheet<void>(
+      context,
+      builder: (_) => TaskDetailSheet(taskId: taskId),
+    );
+  }
+
+  @override
+  ConsumerState<TaskDetailSheet> createState() => _TaskDetailSheetState();
+}
+
+class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
+  /// True while a status change is being saved.
+  bool _saving = false;
+
+  Future<void> _setStatus(String status) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(taskNotifierProvider.notifier)
+          .updateStatus(widget.taskId, status);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Closes the sheet, unless something is open over it or it is on its way
+  /// out already.
+  void _close() {
+    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = taskDetailProvider(widget.taskId);
+    // The task is gone.
+    ref.listen(provider, (_, next) {
+      if (next.hasValue && next.value == null) _close();
+    });
+
+    final task = ref.watch(provider).value?.task;
+    // Loading, failed or gone: the sheet alone.
+    if (task == null) return const TaskaraSheet();
+
+    final now = ref.watch(dashboardClockProvider);
+    final category = task.categoryId == null
+        ? null
+        : (ref.watch(categoriesProvider).value ?? const <Category>[])
+            .where((category) => category.id == task.categoryId)
+            .firstOrNull;
+    final notes = task.description?.trim() ?? '';
+    final notifier = ref.read(taskNotifierProvider.notifier);
+
+    return TaskaraSheet(
+      bottomBar: _Actions(
+        task: task,
+        onStatus: _saving ? null : _setStatus,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Header(
+            task: task,
+            category: category,
+            onEdit: () => openTaskEditFromSheet(context, task.id),
+            onDelete: () => showTaskDeleteSheet(context, ref, task),
+          ),
+          _Title(task: task, now: now, category: category),
+          const SizedBox(height: TaskaraMetrics.detailCardGap),
+          _DetailsCard(task: task, now: now),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: TaskaraMetrics.detailCardGap),
+            _NotesCard(notes: notes),
+          ],
+          if (task.subtasks.isNotEmpty) ...[
+            const SizedBox(height: TaskaraMetrics.detailCardGap),
+            _SubtasksCard(
+              task: task,
+              onToggle: (subtask) =>
+                  notifier.setSubtaskDone(subtask.id, !subtask.isDone),
+            ),
+          ],
+          if (task.tags.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TaskaraMetrics.detailInset,
+                TaskaraMetrics.detailCardGap,
+                TaskaraMetrics.detailInset,
+                0,
+              ),
+              child: Wrap(
+                spacing: TaskaraMetrics.detailTagGap,
+                runSpacing: TaskaraMetrics.detailTagGap,
+                children: [
+                  for (final tag in task.tags) TagPill(label: '#${tag.name}'),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The art tile, and the pencil and the bin across from it.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.task,
+    required this.category,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Task task;
+  final Category? category;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final art = categoryArtFor(category, fallback: tokens.indt);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: TaskaraMetrics.detailInset,
+      ),
+      child: Row(
+        children: [
+          Opacity(
+            opacity: task.isDone ? TaskaraMetrics.detailDoneOpacity : 1,
+            child: SheetArtTile(kind: art.kind, color: art.color),
+          ),
+          const Spacer(),
+          SheetIconButton(
+            onTap: onEdit,
+            icon: const SheetIcon(SheetIconKind.pencil, label: 'Edit task'),
+          ),
+          const SizedBox(width: TaskaraMetrics.detailHeaderButtonGap),
+          SheetIconButton(
+            onTap: onDelete,
+            icon: const SheetIcon(SheetIconKind.bin, label: 'Delete task'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The title over the status, with the category name across from it.
+class _Title extends StatelessWidget {
+  const _Title({
+    required this.task,
+    required this.now,
+    required this.category,
+  });
+
+  final Task task;
+  final DateTime now;
+  final Category? category;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final category = this.category;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        TaskaraMetrics.detailInset,
+        TaskaraMetrics.detailTitleTop,
+        TaskaraMetrics.detailInset,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Opacity(
+            opacity: task.isDone ? TaskaraMetrics.detailDoneOpacity : 1,
+            child: Text(
+              task.title,
+              maxLines: TaskaraMetrics.detailTitleMaxLines,
+              overflow: TextOverflow.ellipsis,
+              style: TaskaraText.detailTitle.copyWith(
+                color: tokens.ink,
+                decoration: task.isDone ? TextDecoration.lineThrough : null,
+                decorationColor: tokens.ink,
+                decorationThickness: TaskaraMetrics.detailTitleStrike,
+              ),
+            ),
+          ),
+          const SizedBox(height: TaskaraMetrics.detailStatusTop),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  detailStatusLabel(task, now),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TaskaraText.detailStatus.copyWith(color: tokens.mut),
+                ),
+              ),
+              if (category != null) ...[
+                const SizedBox(width: TaskaraMetrics.detailStatusGap),
+                Flexible(
+                  child: Text(
+                    category.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TaskaraText.detailCategory.copyWith(
+                      color: tokens.mut2,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// When the task is due, over its duration, priority and repeat.
+class _DetailsCard extends StatelessWidget {
+  const _DetailsCard({required this.task, required this.now});
+
+  final Task task;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final time = detailTimeLabel(task);
+    final when = TaskaraText.detailWhen.copyWith(color: tokens.ink);
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TaskaraMetrics.detailCardSidePadding,
+      ),
+      child: Opacity(
+        opacity: task.isDone ? TaskaraMetrics.detailDoneCardOpacity : 1,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: TaskaraMetrics.detailBlockPadding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: TaskaraMetrics.detailWhenLabelHeight,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'When',
+                          style: TaskaraText.detailLabel.copyWith(
+                            color: tokens.mut2,
+                          ),
+                        ),
+                        if (detailIsOverdue(task, now))
+                          Text(
+                            'Overdue',
+                            style: TaskaraText.detailOverdue.copyWith(
+                              color: TaskaraAccents.coralDot,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: TaskaraMetrics.detailWhenValueTop),
+                  _Columns(
+                    line: tokens.btnline,
+                    children: [
+                      _OneLine(detailDateLabel(task, now), style: when),
+                      if (time != null) _OneLine(time, style: when),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              height: TaskaraMetrics.detailHairline,
+              color: tokens.btnline,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: TaskaraMetrics.detailBlockPadding,
+              ),
+              child: _Columns(
+                line: tokens.btnline,
+                children: [
+                  _Fact(label: 'Duration', value: detailDurationLabel(task)),
+                  _Fact(label: 'Priority', value: detailPriorityLabel(task)),
+                  _Fact(label: 'Repeats', value: detailRepeatLabel(task)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Equal columns, each after the first behind an upright hairline.
+class _Columns extends StatelessWidget {
+  const _Columns({required this.line, required this.children});
+
+  final Color line;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0) ...[
+              Container(width: TaskaraMetrics.detailHairline, color: line),
+              const SizedBox(width: TaskaraMetrics.detailColumnInset),
+            ],
+            Expanded(child: child),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A small label over its value.
+class _Fact extends StatelessWidget {
+  const _Fact({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _OneLine(
+          label,
+          style: TaskaraText.detailLabel.copyWith(color: tokens.mut2),
+        ),
+        const SizedBox(height: TaskaraMetrics.detailFactValueTop),
+        _OneLine(
+          value,
+          style: TaskaraText.detailFact.copyWith(color: tokens.ink),
+        ),
+      ],
+    );
+  }
+}
+
+/// Text on one line, made smaller when its column is too narrow for it.
+class _OneLine extends StatelessWidget {
+  const _OneLine(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(text, maxLines: 1, style: style),
+      ),
+    );
+  }
+}
+
+class _NotesCard extends StatelessWidget {
+  const _NotesCard({required this.notes});
+
+  final String notes;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      padding: TaskaraMetrics.detailNotesPadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Notes',
+            style: TaskaraText.detailCardHeading.copyWith(color: tokens.mut),
+          ),
+          const SizedBox(height: TaskaraMetrics.detailNotesTextTop),
+          Text(
+            notes,
+            style: TaskaraText.detailNotes.copyWith(color: tokens.mut),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How many sub-tasks are done, over one row for each.
+class _SubtasksCard extends StatelessWidget {
+  const _SubtasksCard({required this.task, required this.onToggle});
+
+  final Task task;
+  final ValueChanged<Subtask> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      padding: TaskaraMetrics.detailSubtasksPadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Sub-tasks',
+                style: TaskaraText.detailCardHeading.copyWith(
+                  color: tokens.mut,
+                ),
+              ),
+              Text(
+                detailSubtaskCount(task),
+                style: TaskaraText.detailCardCount.copyWith(
+                  color: tokens.mut2,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: TaskaraMetrics.detailSubtaskRowsTop),
+          for (final subtask in task.subtasks)
+            _SubtaskRow(subtask: subtask, onTap: () => onToggle(subtask)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubtaskRow extends StatelessWidget {
+  const _SubtaskRow({required this.subtask, required this.onTap});
+
+  final Subtask subtask;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final done = subtask.isDone;
+
+    return Semantics(
+      checked: done,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: TaskaraMetrics.detailSubtaskRowPadding,
+          ),
+          child: Row(
+            children: [
+              SubtaskCircle(done: done),
+              const SizedBox(width: TaskaraMetrics.detailSubtaskGap),
+              Expanded(
+                child: Opacity(
+                  opacity: done ? TaskaraMetrics.detailSubtaskDoneOpacity : 1,
+                  child: Text(
+                    subtask.title,
+                    style: TaskaraText.detailSubtask.copyWith(
+                      color: tokens.ink,
+                      decoration: done ? TextDecoration.lineThrough : null,
+                      decorationColor: tokens.ink,
+                      decorationThickness: TaskaraMetrics.detailSubtaskStrike,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The pinned actions: Start and Complete for a pending task, Complete for an
+/// ongoing one, Re-open for a done one.
+class _Actions extends StatelessWidget {
+  const _Actions({required this.task, required this.onStatus});
+
+  final Task task;
+
+  /// Null while a change is being saved.
+  final ValueChanged<String>? onStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final onStatus = this.onStatus;
+    VoidCallback? to(String status) =>
+        onStatus == null ? null : () => onStatus(status);
+
+    final complete = SheetActionButton.primary(
+      icon: const SheetIcon(
+        SheetIconKind.tick,
+        size: TaskaraMetrics.sheetActionTickSize,
+        strokeWidth: TaskaraMetrics.sheetActionTickStroke,
+      ),
+      label: 'Complete',
+      onTap: to('done'),
+    );
+
+    if (task.isDone) {
+      return SheetActionButton.frosted(
+        icon: const SheetIcon(
+          SheetIconKind.reopen,
+          size: TaskaraMetrics.sheetActionIconSize,
+          strokeWidth: TaskaraMetrics.sheetActionIconStroke,
+        ),
+        label: 'Re-open',
+        onTap: to('pending'),
+      );
+    }
+    if (task.isOngoing) return complete;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // As the mockup's flex row shares it out: the gap and the frosted
+        // button's border come off first, and the rest is split 1 to 1.25.
+        const border = TaskaraFrost.borderWidth * 2;
+        final share = (constraints.maxWidth -
+                TaskaraMetrics.detailActionGap -
+                border) /
+            (TaskaraMetrics.detailStartFlex +
+                TaskaraMetrics.detailCompleteFlex);
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: share * TaskaraMetrics.detailStartFlex + border,
+              child: SheetActionButton.frosted(
+                icon: const SheetIcon(
+                  SheetIconKind.play,
+                  size: TaskaraMetrics.sheetActionIconSize,
+                  strokeWidth: TaskaraMetrics.sheetActionIconStroke,
+                ),
+                label: 'Start',
+                onTap: to('ongoing'),
+              ),
+            ),
+            const SizedBox(width: TaskaraMetrics.detailActionGap),
+            Expanded(child: complete),
+          ],
+        );
+      },
+    );
+  }
+}

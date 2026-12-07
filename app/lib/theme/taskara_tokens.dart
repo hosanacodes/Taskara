@@ -341,6 +341,13 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.allDayTop,
     required this.allDayBottom,
     required this.durationColorShare,
+    required this.sheetFillTop,
+    required this.sheetFillBottom,
+    required this.sheetTopLine,
+    required this.sheetScrim,
+    required this.sheetShadow,
+    required this.sheetFade,
+    required this.sheetAction,
     required this.auth,
   });
 
@@ -438,6 +445,29 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   /// rest is white.
   final double durationColorShare;
 
+  // ── Sheet ─────────────────────────────────────────────────────────────────
+
+  /// A tall sheet's fill, top to bottom. It has no backdrop blur.
+  final Color sheetFillTop;
+  final Color sheetFillBottom;
+
+  /// The light line along the sheet's top edge.
+  final Color sheetTopLine;
+
+  /// Over the screen behind the sheet.
+  final Color sheetScrim;
+
+  /// The shadow the sheet casts upwards. Its blur is the CSS value.
+  final List<BoxShadow> sheetShadow;
+
+  /// What the content fades into behind the sheet's pinned actions; the fade
+  /// starts from this colour at zero alpha.
+  final Color sheetFade;
+
+  /// The fill of the sheet's indigo action button. Its shadow is
+  /// [TaskaraAuth.primaryShadow].
+  final Color sheetAction;
+
   // ── Auth screens ──────────────────────────────────────────────────────────
 
   final TaskaraAuth auth;
@@ -533,6 +563,19 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     allDayTop: Color.fromRGBO(79, 82, 232, 0.13),
     allDayBottom: Color.fromRGBO(79, 82, 232, 0.04),
     durationColorShare: 1,
+    sheetFillTop: Color.fromRGBO(250, 250, 255, 0.93),
+    sheetFillBottom: Color.fromRGBO(240, 242, 252, 0.90),
+    sheetTopLine: Color.fromRGBO(255, 255, 255, 0.9),
+    sheetScrim: Color.fromRGBO(20, 23, 43, 0.34),
+    sheetShadow: [
+      BoxShadow(
+        color: Color.fromRGBO(20, 23, 43, 0.22),
+        offset: Offset(0, -14),
+        blurRadius: 40,
+      ),
+    ],
+    sheetFade: Color.fromRGBO(240, 242, 252, 0.96),
+    sheetAction: Color(0xFF4F52E8),
     auth: TaskaraAuth(
       muted: Color(0xFF626883),
       caption: Color(0xFF8D93AA),
@@ -654,6 +697,19 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     allDayTop: Color.fromRGBO(165, 180, 252, 0.20),
     allDayBottom: Color.fromRGBO(165, 180, 252, 0.06),
     durationColorShare: 0.55,
+    sheetFillTop: Color.fromRGBO(32, 36, 74, 0.94),
+    sheetFillBottom: Color.fromRGBO(22, 26, 54, 0.94),
+    sheetTopLine: Color.fromRGBO(255, 255, 255, 0.14),
+    sheetScrim: Color.fromRGBO(6, 8, 20, 0.58),
+    sheetShadow: [
+      BoxShadow(
+        color: Color.fromRGBO(20, 23, 43, 0.22),
+        offset: Offset(0, -14),
+        blurRadius: 40,
+      ),
+    ],
+    sheetFade: Color.fromRGBO(22, 26, 54, 0.96),
+    sheetAction: Color(0xFF4F46E5),
     auth: TaskaraAuth(
       muted: Color(0xFFAEB4D0),
       caption: Color(0xFF8188A8),
@@ -721,6 +777,13 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? allDayTop,
     Color? allDayBottom,
     double? durationColorShare,
+    Color? sheetFillTop,
+    Color? sheetFillBottom,
+    Color? sheetTopLine,
+    Color? sheetScrim,
+    List<BoxShadow>? sheetShadow,
+    Color? sheetFade,
+    Color? sheetAction,
     TaskaraAuth? auth,
   }) {
     return TaskaraTokens(
@@ -753,6 +816,13 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       allDayTop: allDayTop ?? this.allDayTop,
       allDayBottom: allDayBottom ?? this.allDayBottom,
       durationColorShare: durationColorShare ?? this.durationColorShare,
+      sheetFillTop: sheetFillTop ?? this.sheetFillTop,
+      sheetFillBottom: sheetFillBottom ?? this.sheetFillBottom,
+      sheetTopLine: sheetTopLine ?? this.sheetTopLine,
+      sheetScrim: sheetScrim ?? this.sheetScrim,
+      sheetShadow: sheetShadow ?? this.sheetShadow,
+      sheetFade: sheetFade ?? this.sheetFade,
+      sheetAction: sheetAction ?? this.sheetAction,
       auth: auth ?? this.auth,
     );
   }
@@ -794,6 +864,13 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       allDayBottom: Color.lerp(allDayBottom, other.allDayBottom, t)!,
       durationColorShare:
           lerpDouble(durationColorShare, other.durationColorShare, t)!,
+      sheetFillTop: Color.lerp(sheetFillTop, other.sheetFillTop, t)!,
+      sheetFillBottom: Color.lerp(sheetFillBottom, other.sheetFillBottom, t)!,
+      sheetTopLine: Color.lerp(sheetTopLine, other.sheetTopLine, t)!,
+      sheetScrim: Color.lerp(sheetScrim, other.sheetScrim, t)!,
+      sheetShadow: BoxShadow.lerpList(sheetShadow, other.sheetShadow, t)!,
+      sheetFade: Color.lerp(sheetFade, other.sheetFade, t)!,
+      sheetAction: Color.lerp(sheetAction, other.sheetAction, t)!,
       auth: TaskaraAuth.lerp(auth, other.auth, t),
     );
   }

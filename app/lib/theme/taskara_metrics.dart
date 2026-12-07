@@ -1043,6 +1043,182 @@ abstract class TaskaraMetrics {
     ),
   ];
 
+  // ── Sheet ─────────────────────────────────────────────────────────────────
+
+  /// From the top of the screen to the sheet's top edge.
+  static const double sheetTop = 78;
+
+  static const double sheetRadius = 32;
+
+  /// The light line along the sheet's top edge.
+  static const double sheetTopLineWidth = 1;
+
+  /// Between the sheet's sides and its content.
+  static const double sheetSidePadding = 16;
+
+  static const double sheetHandleWidth = 40;
+  static const double sheetHandleHeight = 5;
+  static const double sheetHandleRadius = 3;
+
+  /// From the sheet's top line to the handle.
+  static const double sheetHandleTop = 9;
+
+  /// The handle is the caption colour at this opacity.
+  static const double sheetHandleOpacity = 0.45;
+
+  /// From the handle to the content.
+  static const double sheetContentTop = 14;
+
+  /// Round the pinned actions. The system's bottom inset is added below.
+  static const EdgeInsets sheetBarPadding = EdgeInsets.fromLTRB(16, 22, 16, 24);
+
+  /// How far down the pinned bar its fade reaches full strength.
+  static const double sheetBarFadeStop = 0.38;
+
+  /// Below the content of a sheet with no pinned bar. Not a mockup value.
+  static const double sheetBottomPadding = 24;
+
+  /// The sheet's way in and out, and back to rest after a pull that did not
+  /// close it, in milliseconds. Not mockup values.
+  static const int sheetOpenMs = 320;
+  static const int sheetCloseMs = 240;
+  static const int sheetSettleMs = 220;
+
+  /// A pull released this far down, or this fast in logical pixels a second,
+  /// closes the sheet. Not mockup values.
+  static const double sheetCloseDistance = 120;
+  static const double sheetCloseVelocity = 700;
+
+  // ── Sheet pieces ──────────────────────────────────────────────────────────
+
+  /// The art tile at the top of a sheet.
+  static const double sheetTileSize = 64;
+  static const double sheetTileRadius = 21;
+
+  /// The category-coloured band along the tile's top.
+  static const double sheetTileBand = 3;
+
+  /// The size the category art is scaled to inside the tile.
+  static const double sheetArtWidth = 50;
+  static const double sheetArtHeight = 44;
+
+  /// An icon button in a sheet's header, inside its border: the mockup's
+  /// border lies outside the 42, so the button is 44 across.
+  static const double sheetIconButtonSize = 42;
+  static const double sheetIconButtonRadius = 14;
+  static const double sheetIconSize = 19;
+  static const double sheetIconStroke = 2;
+
+  /// A sub-task's circle.
+  static const double subtaskCircleSize = 24;
+  static const double subtaskCircleBorderWidth = 2;
+  static const double subtaskTickSize = 13;
+  static const double subtaskTickStroke = 3.4;
+
+  /// A tag pill, inside its border: 32 high in all.
+  static const double tagPillHeight = 30;
+  static const double tagPillRadius = 15;
+  static const double tagPillSidePadding = 12;
+
+  /// An action button. The frosted look carries its border outside the 56, so
+  /// it is 58 high.
+  static const double sheetActionHeight = 56;
+  static const double sheetActionRadius = 18;
+
+  /// The frosted look has no backdrop blur of its own in the mockup.
+  static const double sheetActionBlurSigma = 0;
+
+  /// Between an action's icon and its label.
+  static const double sheetActionIconGap = 8;
+
+  /// The play and re-open icons, and the tick, with their strokes.
+  static const double sheetActionIconSize = 18;
+  static const double sheetActionIconStroke = 2;
+  static const double sheetActionTickSize = 16;
+  static const double sheetActionTickStroke = 3;
+
+  // ── Task detail sheet ─────────────────────────────────────────────────────
+
+  /// Extra side inset of the header, the title and the tags.
+  static const double detailInset = 4;
+
+  /// Between the pencil and the bin.
+  static const double detailHeaderButtonGap = 10;
+
+  /// Above the title, and between it and the status line.
+  static const double detailTitleTop = 14;
+  static const double detailStatusTop = 5;
+
+  static const int detailTitleMaxLines = 3;
+
+  /// Least space between the status and the category name. Not a mockup value.
+  static const double detailStatusGap = 12;
+
+  /// Above each card, and above the tags.
+  static const double detailCardGap = 10;
+  static const double detailCardRadius = 24;
+  static const double detailCardSidePadding = 18;
+
+  /// Above and below each of the details card's two blocks.
+  static const double detailBlockPadding = 14;
+
+  /// The row that holds "When".
+  static const double detailWhenLabelHeight = 22;
+
+  /// Between "When" and the date.
+  static const double detailWhenValueTop = 4;
+
+  /// Between a small label and the value under it.
+  static const double detailFactValueTop = 3;
+
+  /// The hairlines in the details card, and the space right of an upright one.
+  static const double detailHairline = 1;
+  static const double detailColumnInset = 16;
+
+  static const EdgeInsets detailNotesPadding = EdgeInsets.symmetric(
+    horizontal: detailCardSidePadding,
+    vertical: 14,
+  );
+
+  /// Between "Notes" and the text, as the mockup draws it: its 6, less the 2.5
+  /// its heading row comes out short by in the browser.
+  static const double detailNotesTextTop = 3.5;
+
+  static const EdgeInsets detailSubtasksPadding = EdgeInsets.fromLTRB(
+    detailCardSidePadding,
+    13,
+    detailCardSidePadding,
+    4,
+  );
+
+  /// Between the card's heading and its first row.
+  static const double detailSubtaskRowsTop = 4;
+
+  /// Above and below a sub-task's row, and between its circle and its title.
+  static const double detailSubtaskRowPadding = 7;
+  static const double detailSubtaskGap = 12;
+
+  /// A done sub-task's title, and the strike through it as a multiple of the
+  /// font's own: 1.5 px at this size.
+  static const double detailSubtaskDoneOpacity = 0.55;
+  static const double detailSubtaskStrike = 2;
+
+  /// Between two tags, and between two lines of them. The mockup has one line.
+  static const double detailTagGap = 8;
+
+  /// Between the two pinned actions, and their shares of the width.
+  static const double detailActionGap = 10;
+  static const double detailStartFlex = 1;
+  static const double detailCompleteFlex = 1.25;
+
+  /// A done task's tile and title, and the content of its details card.
+  static const double detailDoneOpacity = 0.6;
+  static const double detailDoneCardOpacity = 0.7;
+
+  /// The strike through a done task's title, as a multiple of the font's own:
+  /// 2 px at this size.
+  static const double detailTitleStrike = 5 / 3;
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits

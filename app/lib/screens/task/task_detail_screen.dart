@@ -14,6 +14,7 @@ import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/theme/glass_theme.dart';
 import 'package:taskara/router/app_router.dart';
+import 'package:taskara/screens/task/task_detail_sheet.dart';
 import 'package:taskara/widgets/status_badge.dart';
 import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/category_chip.dart';
@@ -50,25 +51,7 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   // With:          TaskDetailScreen.show(context, task.id)
 
   static Future<void> show(BuildContext context, String taskId) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      useRootNavigator: true,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        minChildSize: 0.4,
-        maxChildSize: 0.95,
-        expand: false,
-        snap: true,
-        snapSizes: const [0.6, 0.95],
-        builder: (ctx, scrollController) => TaskDetailScreen(
-          taskId: taskId,
-          asSheet: true,
-          scrollController: scrollController,
-        ),
-      ),
-    );
+    return TaskDetailSheet.show(context, taskId);
   }
 
   @override
@@ -103,11 +86,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             isChangingStatus: _isChangingStatus,
             onStatusChange: _changeStatus,
             onDelete: () => _showDeleteSheet(task),
-            onEdit: () {
-              // Dismiss the sheet first, then open the full-screen edit form
-              Navigator.pop(context);
-              context.push(AppRoutes.taskEditPath(task.id));
-            },
+            onEdit: () => openTaskEditFromSheet(context, task.id),
           );
         }
 
@@ -132,22 +111,33 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     }
   }
 
-  void _showDeleteSheet(Task task) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      builder: (_) => _DeleteSheet(
-        taskTitle: task.title,
-        onConfirm: () async {
-          Navigator.pop(context);  // close delete confirmation
-          Navigator.pop(context);  // close task detail sheet
-          await ref.read(taskNotifierProvider.notifier).deleteTask(task.id);
-        },
-      ),
-    );
-  }
+  void _showDeleteSheet(Task task) => showTaskDeleteSheet(context, ref, task);
+}
+
+/// Closes the task sheet [context] is in, then opens the task's edit form.
+void openTaskEditFromSheet(BuildContext context, String taskId) {
+  // Dismiss the sheet first, then open the full-screen edit form
+  Navigator.pop(context);
+  context.push(AppRoutes.taskEditPath(taskId));
+}
+
+/// Asks whether to delete [task]. On yes it closes the confirmation and the
+/// task view [context] is in, then deletes the task.
+void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    builder: (_) => _DeleteSheet(
+      taskTitle: task.title,
+      onConfirm: () async {
+        Navigator.pop(context);  // close delete confirmation
+        Navigator.pop(context);  // close task detail sheet
+        await ref.read(taskNotifierProvider.notifier).deleteTask(task.id);
+      },
+    ),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
