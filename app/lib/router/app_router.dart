@@ -234,7 +234,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Dashboard
           GoRoute(
             path: AppRoutes.dashboard,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const DashboardScreen(),
             ),
@@ -242,7 +242,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
           // Calendar shell — nested shell for Day/Week/Month
           ShellRoute(
-            builder: (context, state, child) => CalendarShell(child: child),
+            pageBuilder: (context, state, child) => _tabPage(
+              state,
+              CalendarShell(child: child),
+            ),
             routes: [
               GoRoute(
                 path: AppRoutes.calendarDay,
@@ -282,7 +285,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Search
           GoRoute(
             path: AppRoutes.search,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const SearchScreen(),
             ),
@@ -291,7 +294,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Settings
           GoRoute(
             path: AppRoutes.settings,
-            pageBuilder: (context, state) => _fadeTransition(
+            pageBuilder: (context, state) => _tabPage(
               state,
               const SettingsScreen(),
             ),
@@ -386,7 +389,13 @@ TaskaraAuthPage _authPage(
   );
 }
 
-/// Fade — used for bottom nav tab switching and auth screen transitions.
+/// A bottom nav tab's page. It appears at once, so the tab it replaces is
+/// removed in the same frame and is never kept alive beside it.
+NoTransitionPage<void> _tabPage(GoRouterState state, Widget child) {
+  return NoTransitionPage<void>(key: state.pageKey, child: child);
+}
+
+/// Fade — used for the splash, welcome and deep-linked task detail screens.
 CustomTransitionPage<void> _fadeTransition(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
