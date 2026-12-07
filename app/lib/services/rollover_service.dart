@@ -13,7 +13,8 @@ import 'notification_service.dart';
 ///
 /// "Overdue" is a derived state in Taskara — there is no separate DB column.
 /// A task is overdue when: status is pending/ongoing AND dueAt < now.
-/// The DAO's watchOverdueTasks() query already handles display.
+/// The screens work it out from the tasks they load, so display needs nothing
+/// from here.
 ///
 /// What this service does:
 ///   1. Queries Pending tasks with dueAt in the past for the current [userId]

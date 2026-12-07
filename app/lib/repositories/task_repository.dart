@@ -110,13 +110,6 @@ class TaskRepository {
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
-  /// Stream of overdue tasks for [userId] — powers Dashboard Overdue card.
-  Stream<List<Task>> watchOverdueTasks(String userId) {
-    return _db.tasksDao
-        .watchOverdueTasks(_now, userId)
-        .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
-  }
-
   /// Stream of urgent + high priority tasks for [userId] — powers Priority Flags card.
   Stream<List<Task>> watchPriorityFlagTasks(String userId) {
     return _db.tasksDao
@@ -197,54 +190,6 @@ class TaskRepository {
       if (row == null) return null;
       return _hydrate(row);
     });
-  }
-
-  /// Stream of tasks for a specific day for [userId] — used by all Calendar views.
-  ///
-  /// Rolling rules:
-  ///   - Ongoing: appear every day, no restriction.
-  ///   - Done: only on their completedAt day.
-  ///   - Pending explicitly scheduled for a future day (startAt = that day):
-  ///     shown on that future day as planned.
-  ///   - Pending rolling tasks (no startAt, or startAt in the past):
-  ///     appear only up to TODAY. They roll forward one day at a time as
-  ///     each day actually arrives — never shown on days that haven't happened yet.
-  ///
-  /// The [day] is normalised to midnight so the same calendar date always maps
-  /// to the same query regardless of the time component passed in.
-  Stream<List<Task>> watchTasksForDay(DateTime day, String userId) {
-    final normalised  = DateTime(day.year, day.month, day.day);
-    final today       = DateTime.now();
-    final todayNorm   = DateTime(today.year, today.month, today.day);
-    final isFutureDay = normalised.isAfter(todayNorm);
-
-    final startOfDay = normalised.millisecondsSinceEpoch;
-    final endOfDay   =
-        DateTime(day.year, day.month, day.day, 23, 59, 59)
-            .millisecondsSinceEpoch;
-
-    return _db.tasksDao
-        .watchTasksForDay(startOfDay, endOfDay, userId)
-        .asyncMap((rows) async {
-          final tasks = await Future.wait(rows.map(_hydrate));
-
-          if (!isFutureDay) return tasks;
-
-          // For future calendar days: strip out any pending task that is only
-          // there because of rolling. Keep only:
-          //   - ongoing (always shown)
-          //   - done (pinned to completedAt — already gated by the DAO)
-          //   - pending with startAt explicitly on this future day
-          return tasks.where((t) {
-            if (t.isOngoing) return true;
-            if (t.isDone)    return true;
-            if (!t.isPending) return false;
-            if (t.startAt == null) return false;
-            final startDay = DateTime(
-                t.startAt!.year, t.startAt!.month, t.startAt!.day);
-            return startDay == normalised;
-          }).toList();
-        });
   }
 
   /// Stream of what the calendar needs for the days [first] to [last], both
