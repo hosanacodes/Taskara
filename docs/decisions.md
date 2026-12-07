@@ -66,3 +66,60 @@
   reproduced).
 - The task form does not save subtasks or tags on create.
 - test/widget_test.dart is the broken Flutter template.
+
+# Decisions - 2026-12-07
+
+## Calendar
+- Tasks appear on the Calendar by due date and time. A due time of
+  local midnight is all day. Tasks with no due date do not appear. An
+  overdue task stays on its due day. Start date plays no part.
+- Done tasks stay on their day, dimmed and struck through; they do not
+  fold away as on the dashboard. In the Day view and the Month day
+  card they keep their place; in the Week rows and the Month cells
+  they are listed after the day's open tasks.
+- Future occurrences of repeating tasks are drawn from the rule, from
+  tomorrow onwards, and cannot be completed early. Tapping one opens
+  the real open task.
+- Day, Week and Month are one screen. The indigo card morphs between
+  views; there is no inner navigator. One selected day is shared by
+  the three views, and the calendar routes accept date=YYYY-MM-DD.
+- The plus button and the empty states' button start a new task on
+  the selected day.
+- Month labels are the task title clipped to the cell; there is no
+  short-title field.
+- Tall tiles in the Day view start at 45 minutes.
+- The month title opens the Material date picker; a month picker is
+  not designed.
+- Tapping a task opens the existing task detail; the redesigned detail
+  sheet is separate work.
+
+## Navigation
+- The four bottom tabs switch instantly with no transition. The former
+  200 ms fade let a leaving Calendar page claim the new page's
+  content, which left the Calendar blank.
+
+## Categories
+- A category has an optional icon, one of: checklist, ring, cards,
+  columns, grid, book, bag, trip, people, heart, idea, fitness. The
+  server stores any short string; the app falls back to the name rule,
+  then the checklist.
+- Five default categories (Work, Health, Personal, Finance, Home) are
+  created by the server for every new account and by the app once for
+  a new guest. When guest data joins an account, at sign-up or
+  sign-in, any guest category whose name matches one of the account's
+  is merged into it, the five defaults included.
+- The app database is at schema version 2; this was its first
+  migration.
+
+## Known issues, not fixed
+- Opening the welcome screen and returning within 100 ms from code
+  breaks the outer shell; not reachable by tapping (reproduced in a
+  timed test, not on the phone).
+- Scrolling and animation run at about 30 to 40 fps on the Redmi Note
+  11 across the app (measured on the phone, 7 Dec 2026).
+- A default category a guest deleted returns when they create an
+  account. Guests from before this build do not get the defaults
+  unless they tap Continue as guest again from the welcome screen.
+- Clearing a date, time, duration or category on an existing task does
+  not save.
+- Cancel on an untouched new task asks "Discard changes?".
