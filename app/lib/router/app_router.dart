@@ -6,9 +6,7 @@ import '../providers/auth_providers.dart';
 import '../providers/calendar_providers.dart';
 import '../theme/taskara_metrics.dart';
 import '../widgets/taskara/calendar/calendar_header.dart';
-import '../widgets/taskara/status_bar_strip.dart';
 import '../widgets/taskara/taskara_auth_widgets.dart';
-import '../widgets/taskara/taskara_background.dart';
 import '../widgets/taskara/taskara_bottom_nav.dart';
 import '../widgets/taskara/taskara_fab.dart';
 
@@ -21,9 +19,7 @@ import '../screens/auth/register_screen.dart';
 // ── App screens ───────────────────────────────────────────────────────────────
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
-import '../screens/calendar/calendar_day_view.dart';
-import '../screens/calendar/calendar_month_view.dart';
-import '../screens/calendar/calendar_week_view.dart';
+import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
 import '../screens/search/search_screen.dart';
@@ -240,40 +236,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
 
-          // Calendar shell — nested shell for Day/Week/Month
-          ShellRoute(
-            pageBuilder: (context, state, child) => _tabPage(
-              state,
-              CalendarShell(child: child),
+          // Calendar — one screen for Day, Week and Month. The three addresses
+          // share a page, so going from one to another keeps the screen and
+          // changes its view.
+          for (final (path, view) in const [
+            (AppRoutes.calendarDay, CalendarView.day),
+            (AppRoutes.calendarWeek, CalendarView.week),
+            (AppRoutes.calendarMonth, CalendarView.month),
+          ])
+            GoRoute(
+              path: path,
+              redirect: takeDateQuery,
+              pageBuilder: (context, state) => _calendarPage(view),
             ),
-            routes: [
-              GoRoute(
-                path: AppRoutes.calendarDay,
-                redirect: takeDateQuery,
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  _underHeader(const CalendarDayView()),
-                ),
-              ),
-              GoRoute(
-                path: AppRoutes.calendarWeek,
-                redirect: takeDateQuery,
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  _underHeader(const CalendarWeekView()),
-                ),
-              ),
-              GoRoute(
-                path: AppRoutes.calendarMonth,
-                redirect: takeDateQuery,
-                // It scrolls as a whole, so it leaves the room itself.
-                pageBuilder: (context, state) => _horizontalSlide(
-                  state,
-                  const CalendarMonthView(),
-                ),
-              ),
-            ],
-          ),
 
           // Redirect /calendar → /calendar/day, keeping a date query
           GoRoute(
@@ -393,6 +368,14 @@ TaskaraAuthPage _authPage(
 /// removed in the same frame and is never kept alive beside it.
 NoTransitionPage<void> _tabPage(GoRouterState state, Widget child) {
   return NoTransitionPage<void>(key: state.pageKey, child: child);
+}
+
+/// The Calendar's page, the same one whichever view it shows.
+NoTransitionPage<void> _calendarPage(CalendarView view) {
+  return NoTransitionPage<void>(
+    key: const ValueKey<String>('calendar'),
+    child: CalendarScreen(view: view),
+  );
 }
 
 /// Fade — used for the splash, welcome and deep-linked task detail screens.
@@ -530,110 +513,6 @@ class _FabLocation extends FloatingActionButtonLocation {
           geometry.minViewPadding.bottom,
     );
   }
-}
-
-// ── Calendar shell ────────────────────────────────────────────────────────────
-
-/// A calendar view that starts under the header: its page begins level with
-/// it, as every page in [CalendarShell] does.
-Widget _underHeader(Widget view) => Padding(
-      padding: const EdgeInsets.only(top: TaskaraMetrics.calendarViewTop),
-      child: view,
-    );
-
-/// The page every calendar view sits in: the background, the header with the
-/// month and the view switch, and the view under it.
-///
-/// A view's page starts level with the header and is painted over it, so that
-/// nothing cuts the shadow its hero casts upwards. The view itself starts
-/// [TaskaraMetrics.calendarViewTop] further down, or about there. The header's
-/// own shadow falls under the view, and the header still takes its touches.
-class CalendarShell extends StatelessWidget {
-  final Widget child;
-
-  const CalendarShell({super.key, required this.child});
-
-  CalendarView _viewAt(String location) {
-    if (location.startsWith(AppRoutes.calendarWeek))  return CalendarView.week;
-    if (location.startsWith(AppRoutes.calendarMonth)) return CalendarView.month;
-    return CalendarView.day;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final location = GoRouterState.of(context).matchedLocation;
-    final top = headerTopSpace(context);
-
-    return TaskaraBackground(
-      child: Material(
-        type: MaterialType.transparency,
-        child: StatusBarStrip(
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0,
-                top: top,
-                right: 0,
-                child: CalendarHeader(
-                  view: _viewAt(location),
-                  onViewSelected: (view) => context.go(switch (view) {
-                    CalendarView.day => AppRoutes.calendarDay,
-                    CalendarView.week => AppRoutes.calendarWeek,
-                    CalendarView.month => AppRoutes.calendarMonth,
-                  }),
-                ),
-              ),
-              Positioned.fill(
-                top: top,
-                // Nothing is cut off when painting. The clip is for touches:
-                // beside the header they pass through the view's page, which
-                // would otherwise take them all.
-                child: ClipRect(
-                  clipper: const _BelowCalendarHeader(),
-                  clipBehavior: Clip.none,
-                  // A node of its own: the barrier of a view's page would
-                  // otherwise hide the header from screen readers.
-                  child: Semantics(
-                    container: true,
-                    // The space above has taken the top inset.
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      // A view scrolls under the header, never under the status
-                      // bar, so its scrolling must not bring in the strip.
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (_) => true,
-                        child: NotificationListener<ScrollMetricsNotification>(
-                          onNotification: (_) => true,
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Where a view's page takes touches: everywhere below the header.
-class _BelowCalendarHeader extends CustomClipper<Rect> {
-  const _BelowCalendarHeader();
-
-  @override
-  Rect getClip(Size size) => Rect.fromLTRB(
-        0,
-        TaskaraMetrics.calendarHeaderHeight,
-        size.width,
-        size.height,
-      );
-
-  @override
-  bool shouldReclip(_BelowCalendarHeader old) => false;
 }
 
 // ── Placeholder screen — only Forgot Password remains until Step 10 ───────────

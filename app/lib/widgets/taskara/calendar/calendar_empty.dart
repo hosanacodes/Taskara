@@ -8,9 +8,8 @@ import 'package:flutter/material.dart';
 import '../../../theme/taskara_metrics.dart';
 import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
-import '../hero/hero_carousel.dart' show heroGradientLine;
 import '../states/empty_hero.dart' show AddTaskPill;
-import '../taskara_shadow.dart';
+import 'calendar_morph.dart';
 
 /// The indigo block that stands where an empty day's or week's content would.
 ///
@@ -52,22 +51,7 @@ class _CalendarEmptyBlockState extends State<CalendarEmptyBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-
-    final block = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusHero),
-        gradient: _HeroGradient(colors: [tokens.heroTop, tokens.heroBottom]),
-        boxShadow: [
-          for (final shadow in TaskaraMetrics.calendarWeekHeroShadow)
-            taskaraShadow(
-              x: shadow.offset.dx,
-              y: shadow.offset.dy,
-              blur: shadow.blurRadius, // the CSS blur value
-              color: shadow.color,
-            ),
-        ],
-      ),
+    final block = CalendarMorphCard(
       child: Padding(padding: widget.padding, child: widget.child),
     );
     if (widget.onSwipe == null) return block;
@@ -178,21 +162,6 @@ class CalendarEmptyMonthFooter extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// The hero's gradient: as in CSS, its line depends on the shape it fills.
-class _HeroGradient extends LinearGradient {
-  const _HeroGradient({required super.colors});
-
-  @override
-  Shader createShader(Rect rect, {TextDirection? textDirection}) {
-    final (begin, end) = heroGradientLine(
-      TaskaraTokens.heroGradientAngle,
-      rect.size,
-    );
-    return LinearGradient(begin: begin, end: end, colors: colors)
-        .createShader(rect, textDirection: textDirection);
   }
 }
 

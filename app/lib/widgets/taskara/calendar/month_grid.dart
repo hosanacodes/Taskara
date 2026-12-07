@@ -6,8 +6,7 @@ import '../../../models/calendar_data.dart';
 import '../../../theme/taskara_metrics.dart';
 import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
-import '../hero/hero_carousel.dart' show heroGradientLine;
-import '../taskara_shadow.dart';
+import 'calendar_morph.dart';
 
 /// The Month view's indigo grid: the weekdays over a row of days for each week
 /// of the month, each day with labels for its tasks. A tap selects a day, and a
@@ -71,7 +70,6 @@ class _MonthGridState extends State<MonthGrid> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final first = widget.range.first;
     final last = widget.range.last;
     // Counted in UTC, where no day is an hour short or long.
@@ -88,48 +86,35 @@ class _MonthGridState extends State<MonthGrid> {
       onHorizontalDragStart: (_) => _dragged = 0,
       onHorizontalDragUpdate: (details) => _dragged += details.delta.dx,
       onHorizontalDragEnd: _endSwipe,
-      child: Container(
-        padding: TaskaraMetrics.calendarMonthHeroPadding,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(TaskaraMetrics.radiusHero),
-          gradient: _HeroGradient(
-            colors: [tokens.heroTop, tokens.heroBottom],
-          ),
-          boxShadow: [
-            for (final shadow in TaskaraMetrics.calendarWeekHeroShadow)
-              taskaraShadow(
-                x: shadow.offset.dx,
-                y: shadow.offset.dy,
-                blur: shadow.blurRadius, // the CSS blur value
-                color: shadow.color,
-              ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _weekdays(),
-            const SizedBox(height: TaskaraMetrics.calendarMonthWeekdayGap),
-            for (var week = 0; week < weeks; week++) ...[
-              if (week > 0)
-                const SizedBox(
-                  height: TaskaraMetrics.calendarMonthCellSpacing,
-                ),
-              Row(
-                children: [
-                  for (var i = 0; i < DateTime.daysPerWeek; i++) ...[
-                    if (i > 0)
-                      const SizedBox(
-                        width: TaskaraMetrics.calendarMonthCellSpacing,
-                      ),
-                    Expanded(child: _day(week * DateTime.daysPerWeek + i)),
+      child: CalendarMorphCard(
+        child: Padding(
+          padding: TaskaraMetrics.calendarMonthHeroPadding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _weekdays(),
+              const SizedBox(height: TaskaraMetrics.calendarMonthWeekdayGap),
+              for (var week = 0; week < weeks; week++) ...[
+                if (week > 0)
+                  const SizedBox(
+                    height: TaskaraMetrics.calendarMonthCellSpacing,
+                  ),
+                Row(
+                  children: [
+                    for (var i = 0; i < DateTime.daysPerWeek; i++) ...[
+                      if (i > 0)
+                        const SizedBox(
+                          width: TaskaraMetrics.calendarMonthCellSpacing,
+                        ),
+                      Expanded(child: _day(week * DateTime.daysPerWeek + i)),
+                    ],
                   ],
-                ],
-              ),
+                ),
+              ],
+              if (widget.emptyState != null) widget.emptyState!,
             ],
-            if (widget.emptyState != null) widget.emptyState!,
-          ],
+          ),
         ),
       ),
     );
@@ -176,21 +161,6 @@ class _MonthGridState extends State<MonthGrid> {
       bare: widget.emptyState != null,
       onTap: () => widget.onSelect(date),
     );
-  }
-}
-
-/// The hero's gradient: as in CSS, its line depends on the shape it fills.
-class _HeroGradient extends LinearGradient {
-  const _HeroGradient({required super.colors});
-
-  @override
-  Shader createShader(Rect rect, {TextDirection? textDirection}) {
-    final (begin, end) = heroGradientLine(
-      TaskaraTokens.heroGradientAngle,
-      rect.size,
-    );
-    return LinearGradient(begin: begin, end: end, colors: colors)
-        .createShader(rect, textDirection: textDirection);
   }
 }
 

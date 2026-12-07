@@ -49,6 +49,19 @@ DateTime? parseCalendarDate(String? value) {
   return _dateOnly(day);
 }
 
+/// The last result of each range the Calendar has drawn, the newest last. It
+/// outlives [calendarDaysProvider], which starts again from nothing each time
+/// the Calendar opens, so a view has its days in its first frame. Emptied when
+/// the user changes.
+final calendarLastDaysProvider =
+    Provider<Map<CalendarRange, List<CalendarDay>>>((ref) {
+  ref.watch(currentUserIdProvider);
+  return <CalendarRange, List<CalendarDay>>{};
+});
+
+/// How many ranges [calendarLastDaysProvider] keeps.
+const int _keptRanges = 12;
+
 /// Every day of a range with its tasks and projected repeats, keyed by the
 /// range's first and last day; [calendarDayRange], [calendarWeekRange] and
 /// [calendarMonthRange] make the keys.
@@ -64,19 +77,25 @@ final calendarDaysProvider = StreamProvider.autoDispose
 
   // One query for the day; the clock only recalculates from its last result.
   var now = ref.read(dashboardClockProvider);
+  final kept = ref.watch(calendarLastDaysProvider);
   CalendarTasks? latest;
   final days = StreamController<List<CalendarDay>>();
 
   void emit() {
     final data = latest;
     if (data == null) return;
-    days.add(buildCalendarDays(
+    final built = buildCalendarDays(
       data.tasks,
       rules: data.rules,
       range: range,
       now: now,
       seriesCounts: data.seriesCounts,
-    ));
+    );
+    kept
+      ..remove(range)
+      ..[range] = built;
+    if (kept.length > _keptRanges) kept.remove(kept.keys.first);
+    days.add(built);
   }
 
   ref.listen(dashboardClockProvider, (_, next) {

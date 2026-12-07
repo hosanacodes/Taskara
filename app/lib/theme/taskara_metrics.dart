@@ -977,6 +977,24 @@ abstract class TaskaraMetrics {
   /// The longest a transition waits for the keyboard to close.
   static const Duration authKeyboardWait = Duration(milliseconds: 600);
 
+  // ── Calendar view change ──────────────────────────────────────────────────
+  // Between Day, Week and Month: the indigo card moves from one view's card to
+  // the next one's, with the auth morph's timing. Not in the mockups.
+
+  static const Duration calendarMorphDuration = authMorphDuration;
+
+  /// The card's place, size and shell, and the switch's pill.
+  static const Cubic calendarMorphCurve = authCurve;
+
+  /// Shares of the change: the old view's content leaves over the first 40%,
+  /// and the new view's arrives over the last 50%.
+  static const Interval calendarMorphLeaveInterval = authLeaveInterval;
+  static const Interval calendarMorphEnterInterval = Interval(
+    0.5,
+    1,
+    curve: authCurve,
+  );
+
   // ── Bottom nav ────────────────────────────────────────────────────────────
 
   /// Between the bar's border and the space shared out round the items.

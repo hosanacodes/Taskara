@@ -7,8 +7,7 @@ import '../../../models/calendar_data.dart';
 import '../../../theme/taskara_metrics.dart';
 import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
-import '../hero/hero_carousel.dart' show heroGradientLine;
-import '../taskara_shadow.dart';
+import 'calendar_morph.dart';
 
 /// The Week view's indigo hero: the week's dates and totals beside a bar for
 /// each of its days. A swipe moves a week.
@@ -57,8 +56,6 @@ class _WeekHeroState extends State<WeekHero> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: TaskaraMetrics.screenMarginCard,
@@ -68,33 +65,11 @@ class _WeekHeroState extends State<WeekHero> {
         onHorizontalDragStart: (_) => _dragged = 0,
         onHorizontalDragUpdate: (details) => _dragged += details.delta.dx,
         onHorizontalDragEnd: _endSwipe,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final (begin, end) = heroGradientLine(
-              TaskaraTokens.heroGradientAngle,
-              Size(constraints.maxWidth, _height),
-            );
-
-            return Container(
-              height: _height,
+        child: CalendarMorphCard(
+          child: SizedBox(
+            height: _height,
+            child: Padding(
               padding: TaskaraMetrics.calendarWeekHeroPadding,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(TaskaraMetrics.radiusHero),
-                gradient: LinearGradient(
-                  begin: begin,
-                  end: end,
-                  colors: [tokens.heroTop, tokens.heroBottom],
-                ),
-                boxShadow: [
-                  for (final shadow in TaskaraMetrics.calendarWeekHeroShadow)
-                    taskaraShadow(
-                      x: shadow.offset.dx,
-                      y: shadow.offset.dy,
-                      blur: shadow.blurRadius, // the CSS blur value
-                      color: shadow.color,
-                    ),
-                ],
-              ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -110,8 +85,8 @@ class _WeekHeroState extends State<WeekHero> {
                   _chart(),
                 ],
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );

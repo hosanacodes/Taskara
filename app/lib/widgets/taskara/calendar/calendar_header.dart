@@ -167,19 +167,86 @@ class _MonthTitle extends StatelessWidget {
 
 // ── View switch ─────────────────────────────────────────────────────────────
 
-/// The frosted Day / Week / Month switch.
-class _ViewSwitch extends StatelessWidget {
+/// The frosted Day / Week / Month switch. Its white pill slides to the segment
+/// of the view on screen.
+class _ViewSwitch extends StatefulWidget {
   const _ViewSwitch({required this.view, required this.onViewSelected});
 
   final CalendarView view;
   final ValueChanged<CalendarView> onViewSelected;
 
   @override
+  State<_ViewSwitch> createState() => _ViewSwitchState();
+}
+
+class _ViewSwitchState extends State<_ViewSwitch>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: TaskaraMetrics.calendarMorphDuration,
+    value: 1,
+    // Whether it slides at all is decided here.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  /// On the box the pill is painted in, and on each segment's pill-sized box.
+  final GlobalKey _track = GlobalKey();
+  final Map<CalendarView, GlobalKey> _segments = {
+    for (final view in CalendarView.values) view: GlobalKey(),
+  };
+
+  /// Where the pill was when it last set off.
+  Rect? _from;
+
+  /// The pill-sized box of [view]'s segment, in the track.
+  Rect? _segment(CalendarView view) {
+    final box = _segments[view]!.currentContext?.findRenderObject();
+    final track = _track.currentContext?.findRenderObject();
+    if (box is! RenderBox || track is! RenderBox) return null;
+    if (!box.attached || !box.hasSize || !track.attached) return null;
+    return box.localToGlobal(Offset.zero, ancestor: track) & box.size;
+  }
+
+  /// The pill now, on its way to [view]'s segment or on it.
+  Rect? _pill(CalendarView view) {
+    final to = _segment(view);
+    final from = _from;
+    if (to == null || from == null || _slide.value >= 1) return to;
+    return Rect.lerp(
+      from,
+      to,
+      TaskaraMetrics.calendarMorphCurve.transform(_slide.value),
+    );
+  }
+
+  @override
+  void didUpdateWidget(_ViewSwitch old) {
+    super.didUpdateWidget(old);
+    if (old.view == widget.view) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _from = null;
+      _slide.value = 1;
+    } else {
+      // From wherever it is, so a tap in mid-slide does not make it jump.
+      _from = _pill(old.view);
+      _slide.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
     return Stack(
       children: [
         // Behind the segments rather than round them: the card clips what is
-        // in it, and the active segment's shadow reaches past its edge.
+        // in it, and the pill's shadow reaches past its edge.
         const Positioned.fill(
           child: FrostedCard(
             radius: TaskaraMetrics.calendarSwitchRadius,
@@ -192,16 +259,39 @@ class _ViewSwitch extends StatelessWidget {
             horizontal:
                 TaskaraFrost.borderWidth + TaskaraMetrics.calendarSwitchPadding,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final segment in CalendarView.values)
-                _Segment(
-                  label: segment.label,
-                  active: segment == view,
-                  onTap: () => onViewSelected(segment),
+          child: CustomPaint(
+            key: _track,
+            painter: _PillPainter(
+              repaint: _slide,
+              rect: () => _pill(widget.view),
+              decoration: BoxDecoration(
+                color: tokens.thumbSolid,
+                borderRadius: BorderRadius.circular(
+                  TaskaraMetrics.calendarSegmentRadius,
                 ),
-            ],
+                boxShadow: [
+                  for (final shadow in tokens.tileShadow)
+                    taskaraShadow(
+                      x: shadow.offset.dx,
+                      y: shadow.offset.dy,
+                      blur: shadow.blurRadius, // tokens hold the CSS value
+                      color: shadow.color,
+                    ),
+                ],
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final segment in CalendarView.values)
+                  _Segment(
+                    pillKey: _segments[segment]!,
+                    label: segment.label,
+                    active: segment == widget.view,
+                    onTap: () => widget.onViewSelected(segment),
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -209,13 +299,43 @@ class _ViewSwitch extends StatelessWidget {
   }
 }
 
+/// The white pill under the active segment's label.
+class _PillPainter extends CustomPainter {
+  const _PillPainter({
+    required super.repaint,
+    required this.rect,
+    required this.decoration,
+  });
+
+  /// Where the pill is, read as it is painted: the segments have been laid out
+  /// by then.
+  final Rect? Function() rect;
+  final BoxDecoration decoration;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pill = rect();
+    if (pill == null) return;
+    final painter = decoration.createBoxPainter();
+    painter.paint(canvas, pill.topLeft, ImageConfiguration(size: pill.size));
+    painter.dispose();
+  }
+
+  // A segment can change size without the pill's own values changing.
+  @override
+  bool shouldRepaint(_PillPainter old) => true;
+}
+
 class _Segment extends StatelessWidget {
   const _Segment({
+    required this.pillKey,
     required this.label,
     required this.active,
     required this.onTap,
   });
 
+  /// On the box the pill fills when this segment is the active one.
+  final GlobalKey pillKey;
   final String label;
   final bool active;
   final VoidCallback onTap;
@@ -240,28 +360,12 @@ class _Segment extends StatelessWidget {
                 TaskaraFrost.borderWidth + TaskaraMetrics.calendarSwitchPadding,
           ),
           child: Container(
+            key: pillKey,
             height: TaskaraMetrics.calendarSegmentHeight,
             padding: const EdgeInsets.symmetric(
               horizontal: TaskaraMetrics.calendarSegmentSidePadding,
             ),
             alignment: Alignment.center,
-            decoration: active
-                ? BoxDecoration(
-                    color: tokens.thumbSolid,
-                    borderRadius: BorderRadius.circular(
-                      TaskaraMetrics.calendarSegmentRadius,
-                    ),
-                    boxShadow: [
-                      for (final shadow in tokens.tileShadow)
-                        taskaraShadow(
-                          x: shadow.offset.dx,
-                          y: shadow.offset.dy,
-                          blur: shadow.blurRadius, // tokens hold the CSS value
-                          color: shadow.color,
-                        ),
-                    ],
-                  )
-                : null,
             child: Text(label, style: style),
           ),
         ),

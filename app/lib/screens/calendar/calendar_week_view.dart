@@ -13,6 +13,7 @@ import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/calendar/calendar_empty.dart';
+import '../../widgets/taskara/calendar/calendar_morph.dart';
 import '../../widgets/taskara/calendar/week_hero.dart';
 import '../../widgets/taskara/calendar/week_rows.dart';
 import '../../widgets/taskara/frosted_card.dart';
@@ -23,8 +24,8 @@ import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 /// without entries has one indigo block in place of both.
 ///
 /// Both come from one result, the Monday to Sunday week holding the selected
-/// day. The view sits in [CalendarShell], which gives it the background and the
-/// header.
+/// day. The view sits in the Calendar screen, which gives it the background and
+/// the header.
 class CalendarWeekView extends ConsumerStatefulWidget {
   const CalendarWeekView({super.key});
 
@@ -32,10 +33,13 @@ class CalendarWeekView extends ConsumerStatefulWidget {
   ConsumerState<CalendarWeekView> createState() => _CalendarWeekViewState();
 }
 
+/// A week as the view draws it.
+typedef _Week = ({CalendarRange range, List<CalendarDay> days});
+
 class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
-  /// The empty week on screen, or null. It stays there while the next one
-  /// loads, so the hero does not show for a moment between two empty weeks.
-  CalendarRange? _emptyShown;
+  /// The week on screen, or null. It stays there while the next one loads, so
+  /// nothing empties for a moment between two weeks.
+  _Week? _shown;
 
   @override
   Widget build(BuildContext context) {
@@ -48,23 +52,24 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
           in ref.watch(categoriesProvider).value ?? const <Category>[])
         category.id: category,
     };
-    final days = week.value;
-
-    final empty = week.hasError
+    // What the view draws: this week, as it is now or as it was last drawn, or
+    // the week still on screen.
+    final known = week.value ?? ref.watch(calendarLastDaysProvider)[range];
+    final shown = week.hasError
         ? null
-        : days == null
-            ? _emptyShown
-            : days.every((day) => day.entries.isEmpty)
-                ? range
-                : null;
-    _emptyShown = empty;
+        : known != null
+            ? (range: range, days: known)
+            : _shown;
+    _shown = shown;
+    final days = shown?.days;
+    final shownRange = shown?.range ?? range;
 
-    if (empty != null) {
+    if (days != null && days.every((day) => day.entries.isEmpty)) {
       return MediaQuery.withClampedTextScaling(
         minScaleFactor: TaskaraMetrics.minTextScale,
         maxScaleFactor: TaskaraMetrics.maxTextScale,
         child: _Empty(
-          range: empty,
+          range: shownRange,
           onSwipe: (weeks) => _select(
             DateTime(
               selected.year,
@@ -86,7 +91,7 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           WeekHero(
-            range: range,
+            range: shownRange,
             days: days,
             today: today,
             onSwipe: (shift) => _select(
@@ -95,31 +100,35 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
           ),
           Expanded(
             child: week.hasError
-                ? const Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        TaskaraMetrics.screenMarginCard,
-                        TaskaraMetrics.calendarWeekSheetTop,
-                        TaskaraMetrics.screenMarginCard,
-                        0,
+                ? const CalendarMorphBelow(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          TaskaraMetrics.screenMarginCard,
+                          TaskaraMetrics.calendarWeekSheetTop,
+                          TaskaraMetrics.screenMarginCard,
+                          0,
+                        ),
+                        child: TasksErrorCard(),
                       ),
-                      child: TasksErrorCard(),
                     ),
                   )
                 : days == null
                     ? const SizedBox.shrink()
-                    : _Sheet(
-                        // Each week starts at its first row and first chip.
-                        key: ValueKey(range.first),
-                        child: WeekRows(
-                          days: days,
-                          today: today,
-                          categories: categories,
-                          onOpenDay: (date) {
-                            _select(date);
-                            context.go(AppRoutes.calendarDay);
-                          },
+                    : CalendarMorphBelow(
+                        child: _Sheet(
+                          // Each week starts at its first row and first chip.
+                          key: ValueKey(shownRange.first),
+                          child: WeekRows(
+                            days: days,
+                            today: today,
+                            categories: categories,
+                            onOpenDay: (date) {
+                              _select(date);
+                              context.go(AppRoutes.calendarDay);
+                            },
+                          ),
                         ),
                       ),
           ),

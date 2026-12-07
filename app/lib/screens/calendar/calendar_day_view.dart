@@ -11,6 +11,7 @@ import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/calendar/calendar_empty.dart';
+import '../../widgets/taskara/calendar/calendar_morph.dart';
 import '../../widgets/taskara/calendar/day_timeline.dart';
 import '../../widgets/taskara/calendar/week_strip.dart';
 import '../../widgets/taskara/frosted_card.dart';
@@ -21,12 +22,27 @@ import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 /// when the day has none.
 ///
 /// Both come from one result, the week holding the selected day. The view
-/// sits in [CalendarShell], which gives it the background and the header.
-class CalendarDayView extends ConsumerWidget {
+/// sits in the Calendar screen, which gives it the background and the header.
+class CalendarDayView extends ConsumerStatefulWidget {
   const CalendarDayView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CalendarDayView> createState() => _CalendarDayViewState();
+}
+
+/// A week as the view draws it.
+typedef _Week = ({
+  CalendarRange range,
+  List<CalendarDay> days,
+  DateTime selected,
+});
+
+class _CalendarDayViewState extends ConsumerState<CalendarDayView> {
+  /// The week on screen, or null. It stays there while the next one loads.
+  _Week? _shown;
+
+  @override
+  Widget build(BuildContext context) {
     final selected = ref.watch(calendarSelectedDayProvider);
     final range = calendarWeekRange(selected);
     final week = ref.watch(calendarDaysProvider(range));
@@ -37,8 +53,19 @@ class CalendarDayView extends ConsumerWidget {
         category.id: category,
     };
 
-    final days = week.value;
-    final day = days?.where((day) => day.date == selected).firstOrNull;
+    // What the view draws: this week, as it is now or as it was last drawn, or
+    // the week still on screen.
+    final known = week.value ?? ref.watch(calendarLastDaysProvider)[range];
+    final shown = week.hasError
+        ? null
+        : known != null
+            ? (range: range, days: known, selected: selected)
+            : _shown;
+    _shown = shown;
+    final days = shown?.days;
+    final shownDay = shown?.selected ?? selected;
+    final day = days?.where((day) => day.date == shownDay).firstOrNull;
+    final hasBlock = !week.hasError && day != null && day.entries.isEmpty;
 
     return MediaQuery.withClampedTextScaling(
       minScaleFactor: TaskaraMetrics.minTextScale,
@@ -46,29 +73,39 @@ class CalendarDayView extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          WeekStrip(
-            range: range,
-            days: days,
-            selected: selected,
-            today: DateUtils.dateOnly(now),
-            categories: categories,
-            onSelect: (date) => _select(ref, date),
+          // With tasks the day has no indigo card: on a change of view the
+          // card comes out of the strip's place, and goes back into it.
+          CalendarMorphFade(
+            origin: !hasBlock,
+            originInset: const EdgeInsets.symmetric(
+              horizontal: TaskaraMetrics.screenMarginCard,
+            ),
+            child: WeekStrip(
+              range: shown?.range ?? range,
+              days: days,
+              selected: shownDay,
+              today: DateUtils.dateOnly(now),
+              categories: categories,
+              onSelect: _select,
+            ),
           ),
           Expanded(
             child: week.hasError
-                ? const Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        TaskaraMetrics.screenMarginCard,
-                        TaskaraMetrics.calendarSheetTop,
-                        TaskaraMetrics.screenMarginCard,
-                        0,
+                ? const CalendarMorphBelow(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          TaskaraMetrics.screenMarginCard,
+                          TaskaraMetrics.calendarSheetTop,
+                          TaskaraMetrics.screenMarginCard,
+                          0,
+                        ),
+                        child: TasksErrorCard(),
                       ),
-                      child: TasksErrorCard(),
                     ),
                   )
-                // Nothing under the strip while the week loads.
+                // Nothing under the strip while the first week loads.
                 : day == null
                     ? const SizedBox.shrink()
                     : day.entries.isEmpty
@@ -80,13 +117,15 @@ class CalendarDayView extends ConsumerWidget {
                               ),
                             ),
                           )
-                        : _Sheet(
-                            // Each day starts at the top of its own list.
-                            key: ValueKey(day.date),
-                            child: DayTimeline(
-                              day: day,
-                              categories: categories,
-                              now: now,
+                        : CalendarMorphBelow(
+                            child: _Sheet(
+                              // Each day starts at the top of its own list.
+                              key: ValueKey(day.date),
+                              child: DayTimeline(
+                                day: day,
+                                categories: categories,
+                                now: now,
+                              ),
                             ),
                           ),
           ),
@@ -96,7 +135,7 @@ class CalendarDayView extends ConsumerWidget {
   }
 
   /// Selects [date], kept within the days the Calendar can hold.
-  void _select(WidgetRef ref, DateTime date) {
+  void _select(DateTime date) {
     final day = date.isBefore(calendarFirstDay)
         ? calendarFirstDay
         : date.isAfter(calendarLastDay)
@@ -117,6 +156,10 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
+      // On a change of view the block leaves this space for the next view's.
+      clipBehavior: CalendarMorphScope.movingOf(context)
+          ? Clip.none
+          : Clip.hardEdge,
       padding: EdgeInsets.fromLTRB(
         TaskaraMetrics.screenMarginCard,
         TaskaraMetrics.calendarEmptyDayTop,
