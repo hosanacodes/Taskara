@@ -941,6 +941,19 @@ abstract class TaskaraMetrics {
   /// The title and meta lines dim to this opacity while the strike draws.
   static const double motionCompleteDimOpacity = 0.55;
 
+  /// The Week hero's bars (the motion-calendar-week mockups): each grows from
+  /// the base line over [motionWeekBarMs], Monday first, each one
+  /// [motionWeekBarStep] after the bar before it. A change of height takes the
+  /// same time, every bar at once.
+  static const int motionWeekBarMs = 630;
+  static const int motionWeekBarStep = 50;
+
+  /// How long the bars wait when the hero arrives through the card morph: until
+  /// the new view's content begins to fade in.
+  static int get motionWeekBarMorphDelayMs =>
+      (calendarMorphDuration.inMilliseconds * calendarMorphEnterInterval.begin)
+          .round();
+
   // ── Auth transitions ──────────────────────────────────────────────────────
   // Between welcome, email sign-in and create account. Back plays each one in
   // reverse. Not in the mockups.

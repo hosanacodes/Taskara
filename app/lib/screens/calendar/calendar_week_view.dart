@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../models/calendar_data.dart';
 import '../../models/category.dart';
+import '../../providers/auth_providers.dart';
 import '../../providers/calendar_providers.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/task_providers.dart';
@@ -17,6 +18,7 @@ import '../../widgets/taskara/calendar/calendar_morph.dart';
 import '../../widgets/taskara/calendar/week_hero.dart';
 import '../../widgets/taskara/calendar/week_rows.dart';
 import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/motion/taskara_motion.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
 
 /// The Calendar's Week view: a hero with the week's totals and a bar for each
@@ -63,6 +65,11 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
     _shown = shown;
     final days = shown?.days;
     final shownRange = shown?.range ?? range;
+    // The dashboard's memory of what has animated, so the hero's bars do not
+    // grow again when the Calendar is opened on the same week once more.
+    final motion = ref.watch(
+      dashboardMotionProvider(ref.watch(currentUserIdProvider) ?? 'guest'),
+    );
 
     if (days != null && days.every((day) => day.entries.isEmpty)) {
       return MediaQuery.withClampedTextScaling(
@@ -90,12 +97,15 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          WeekHero(
-            range: shownRange,
-            days: days,
-            today: today,
-            onSwipe: (shift) => _select(
-              DateTime(selected.year, selected.month, selected.day + shift),
+          DashboardMotionScope(
+            memory: motion,
+            child: WeekHero(
+              range: shownRange,
+              days: days,
+              today: today,
+              onSwipe: (shift) => _select(
+                DateTime(selected.year, selected.month, selected.day + shift),
+              ),
             ),
           ),
           Expanded(
