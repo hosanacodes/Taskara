@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models.category import Category
 from app.models.recurrence import RecurrenceRule
+from app.models.task import Task
 
 CATEGORY_NOT_FOUND = "Category not found"
 
@@ -69,3 +70,20 @@ def check_task_recurrence(
     ).first()
     if owned is None:
         raise RecurrenceRuleNotAllowed()
+
+
+def find_task_for_user(db: Session, user_id: str, task_id: Optional[str]) -> tuple[Optional[Task], bool]:
+    """
+    [user_id]'s task with id [task_id], soft-deleted ones included, and whether
+    it is deleted: (task, False) for a live task, (task, True) for a deleted
+    one, (None, False) when the user has no such task.
+    """
+    if not task_id:
+        return None, False
+    task = db.query(Task).filter(
+        Task.id == task_id,
+        Task.user_id == user_id,
+    ).first()
+    if task is None:
+        return None, False
+    return task, task.deleted_at is not None
