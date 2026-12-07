@@ -65,8 +65,8 @@ class SheetIcon extends StatelessWidget {
   }
 }
 
-/// A rounded-square icon button in a sheet's header: the header icon button
-/// without its shadow.
+/// A bare icon button in a sheet's header: the glyph alone, in a square tap
+/// area with round press feedback.
 class SheetIconButton extends StatelessWidget {
   const SheetIconButton({super.key, required this.icon, required this.onTap});
 
@@ -76,30 +76,16 @@ class SheetIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final borderRadius = BorderRadius.circular(
-      TaskaraMetrics.sheetIconButtonRadius,
-    );
-    const size = TaskaraMetrics.sheetIconButtonSize +
-        TaskaraMetrics.buttonBorderWidth * 2;
 
     return Semantics(
       button: true,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: tokens.btn,
-          borderRadius: borderRadius,
-          border: Border.all(
-            color: tokens.btnline,
-            width: TaskaraMetrics.buttonBorderWidth,
-          ),
-        ),
+      child: SizedBox.square(
+        dimension: TaskaraMetrics.sheetIconTapSize,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
-            borderRadius: borderRadius,
+            customBorder: const CircleBorder(),
             child: Center(
               child: IconTheme.merge(
                 data: IconThemeData(color: tokens.ink),

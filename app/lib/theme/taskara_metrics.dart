@@ -800,10 +800,15 @@ abstract class TaskaraMetrics {
   static const double authSpinnerSize = 20;
   static const double authSpinnerStroke = 2.4;
 
-  /// A button laid over a photo, such as the welcome screen's back arrow.
-  static const double photoButtonInset = 14;
-  static const double photoButtonBlurSigma = 16;
+  /// The back arrow over a photo: its stroke in the 24 unit view box, and the
+  /// square that takes its taps.
   static const double photoButtonIconStroke = 2.2;
+  static const double photoBackTapSize = 44;
+
+  /// From the photo's top left corner to the tap area's. It keeps the arrow
+  /// where the mockup's 42 button, 14 in, has it.
+  static const double photoBackTapInset =
+      14 + (42 - backIconSize) / 2 - (photoBackTapSize - backIconSize) / 2;
 
   // ── Email sign-in and create account ──────────────────────────────────────
 
@@ -1102,12 +1107,14 @@ abstract class TaskaraMetrics {
   static const double sheetArtWidth = 50;
   static const double sheetArtHeight = 44;
 
-  /// An icon button in a sheet's header, inside its border: the mockup's
-  /// border lies outside the 42, so the button is 44 across.
-  static const double sheetIconButtonSize = 42;
-  static const double sheetIconButtonRadius = 14;
-  static const double sheetIconSize = 19;
+  /// A bare icon in a sheet's header, its stroke in the 24 unit view box, and
+  /// the square that takes its taps. Not mockup values.
+  static const double sheetIconSize = 22;
   static const double sheetIconStroke = 2;
+  static const double sheetIconTapSize = 44;
+
+  /// From the edge of a header icon's box to its strokes: 3 of the 24 units.
+  static const double sheetIconInkInset = sheetIconSize * 3 / 24;
 
   /// A sub-task's circle.
   static const double subtaskCircleSize = 24;
@@ -1142,8 +1149,10 @@ abstract class TaskaraMetrics {
   /// Extra side inset of the header, the title and the tags.
   static const double detailInset = 4;
 
-  /// Between the pencil and the bin.
-  static const double detailHeaderButtonGap = 10;
+  /// How far the bin's tap area reaches past the content's right edge, so
+  /// that its strokes end where the category name does.
+  static const double detailHeaderBleed =
+      (sheetIconTapSize - sheetIconSize) / 2 + sheetIconInkInset - detailInset;
 
   /// Above the title, and between it and the status line.
   static const double detailTitleTop = 14;

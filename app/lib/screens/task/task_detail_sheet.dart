@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:taskara/models/category.dart';
@@ -86,51 +87,114 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
         task: task,
         onStatus: _saving ? null : _setStatus,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Header(
-            task: task,
-            category: category,
-            onEdit: () => openTaskEditFromSheet(context, task.id),
-            onDelete: () => showTaskDeleteSheet(context, ref, task),
-          ),
-          _Title(task: task, now: now, category: category),
-          const SizedBox(height: TaskaraMetrics.detailCardGap),
-          _DetailsCard(task: task, now: now),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: TaskaraMetrics.detailCardGap),
-            _NotesCard(notes: notes),
-          ],
-          if (task.subtasks.isNotEmpty) ...[
-            const SizedBox(height: TaskaraMetrics.detailCardGap),
-            _SubtasksCard(
+      // The header is wider than the rest: the bin's tap area reaches into the
+      // sheet's side padding.
+      child: _Bleed(
+        right: TaskaraMetrics.detailHeaderBleed,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Header(
               task: task,
-              onToggle: (subtask) =>
-                  notifier.setSubtaskDone(subtask.id, !subtask.isDone),
+              category: category,
+              onEdit: () => openTaskEditFromSheet(context, task.id),
+              onDelete: () => showTaskDeleteSheet(context, ref, task),
             ),
-          ],
-          if (task.tags.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                TaskaraMetrics.detailInset,
-                TaskaraMetrics.detailCardGap,
-                TaskaraMetrics.detailInset,
-                0,
+              padding: const EdgeInsets.only(
+                right: TaskaraMetrics.detailHeaderBleed,
               ),
-              child: Wrap(
-                spacing: TaskaraMetrics.detailTagGap,
-                runSpacing: TaskaraMetrics.detailTagGap,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final tag in task.tags) TagPill(label: '#${tag.name}'),
+                  _Title(task: task, now: now, category: category),
+                  const SizedBox(height: TaskaraMetrics.detailCardGap),
+                  _DetailsCard(task: task, now: now),
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(height: TaskaraMetrics.detailCardGap),
+                    _NotesCard(notes: notes),
+                  ],
+                  if (task.subtasks.isNotEmpty) ...[
+                    const SizedBox(height: TaskaraMetrics.detailCardGap),
+                    _SubtasksCard(
+                      task: task,
+                      onToggle: (subtask) =>
+                          notifier.setSubtaskDone(subtask.id, !subtask.isDone),
+                    ),
+                  ],
+                  if (task.tags.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        TaskaraMetrics.detailInset,
+                        TaskaraMetrics.detailCardGap,
+                        TaskaraMetrics.detailInset,
+                        0,
+                      ),
+                      child: Wrap(
+                        spacing: TaskaraMetrics.detailTagGap,
+                        runSpacing: TaskaraMetrics.detailTagGap,
+                        children: [
+                          for (final tag in task.tags) TagPill(label: '#${tag.name}'),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Lays its child out [right] wider than the room it is given, and lets taps
+/// reach the part that sticks out.
+class _Bleed extends SingleChildRenderObjectWidget {
+  const _Bleed({required this.right, required super.child});
+
+  final double right;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderBleed(right);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBleed renderObject) {
+    renderObject.right = right;
+  }
+}
+
+class _RenderBleed extends RenderShiftedBox {
+  _RenderBleed(this._right) : super(null);
+
+  double _right;
+  set right(double value) {
+    if (value == _right) return;
+    _right = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    child.layout(
+      constraints.copyWith(
+        minWidth: constraints.minWidth + _right,
+        maxWidth: constraints.maxWidth + _right,
+      ),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(
+      Size(child.size.width - _right, child.size.height),
+    );
+  }
+
+  // No check against this box's own size: the child is wider.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      hitTestChildren(result, position: position);
 }
 
 /// The art tile, and the pencil and the bin across from it.
@@ -153,9 +217,7 @@ class _Header extends StatelessWidget {
     final art = categoryArtFor(category, fallback: tokens.indt);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: TaskaraMetrics.detailInset,
-      ),
+      padding: const EdgeInsets.only(left: TaskaraMetrics.detailInset),
       child: Row(
         children: [
           Opacity(
@@ -167,7 +229,6 @@ class _Header extends StatelessWidget {
             onTap: onEdit,
             icon: const SheetIcon(SheetIconKind.pencil, label: 'Edit task'),
           ),
-          const SizedBox(width: TaskaraMetrics.detailHeaderButtonGap),
           SheetIconButton(
             onTap: onDelete,
             icon: const SheetIcon(SheetIconKind.bin, label: 'Delete task'),
