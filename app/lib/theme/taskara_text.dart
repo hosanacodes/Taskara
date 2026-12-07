@@ -421,6 +421,30 @@ abstract class TaskaraText {
 
   static const TextStyle tagPill = authDivider;
 
+  /// The first line of an empty block in the sheet, and the line under it for
+  /// a task with a title alone and for one with no sub-tasks.
+  static const TextStyle detailEmptyTitle = authLink;
+  static const TextStyle detailBareLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.45,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle detailNoSubtasksLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle sheetPill = authLink;
+
   static const TextStyle sheetAction = rowTitle;
 
   static const TextStyle sectionTitle = TextStyle(

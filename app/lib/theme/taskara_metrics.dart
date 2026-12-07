@@ -1144,6 +1144,23 @@ abstract class TaskaraMetrics {
   static const double sheetActionTickSize = 16;
   static const double sheetActionTickStroke = 3;
 
+  /// The indigo pill: a plus before a label.
+  static const double sheetPillHeight = 44;
+  static const double sheetPillRadius = 22;
+  static const EdgeInsets sheetPillPadding = EdgeInsets.fromLTRB(16, 0, 20, 0);
+  static const double sheetPillIconGap = 7;
+  static const double sheetPillIconSize = 16;
+  static const double sheetPillIconStroke = 2.6;
+
+  /// The same in light and dark.
+  static const List<BoxShadow> sheetPillShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 8),
+      blurRadius: 18,
+    ),
+  ];
+
   // ── Task detail sheet ─────────────────────────────────────────────────────
 
   /// Extra side inset of the header, the title and the tags.
@@ -1211,6 +1228,40 @@ abstract class TaskaraMetrics {
   /// font's own: 1.5 px at this size.
   static const double detailSubtaskDoneOpacity = 0.55;
   static const double detailSubtaskStrike = 2;
+
+  /// The plus of the quiet "Add a sub-task" row, in the circle's column. Not
+  /// mockup values.
+  static const double detailAddIconSize = 16;
+  static const double detailAddIconStroke = 2;
+
+  /// The open circle before the field a new sub-task is typed in.
+  static const double detailInputCircleOpacity = 0.5;
+
+  /// The longest sub-task title the field takes.
+  static const int detailSubtaskMaxLength = 120;
+
+  /// Between the field and the keyboard, once the sheet has scrolled to show
+  /// it. Not a mockup value.
+  static const double detailInputKeyboardGap = 20;
+
+  /// "Nothing else added yet" and what is under it, for a task with a title
+  /// alone: round the block, under its first line, and above the pill. The
+  /// mockup has 4 and 16 for the last two, but the browser draws the second
+  /// line 1 higher in its box than Flutter does, so these follow the render.
+  static const EdgeInsets detailBarePadding = EdgeInsets.fromLTRB(24, 26, 24, 0);
+  static const double detailBareLineTop = 3;
+  static const double detailBarePillTop = 17;
+
+  /// "No sub-tasks yet" and what is under it, in the Sub-tasks card: round the
+  /// block, under its first line, and above the pill. The mockup has 10 and
+  /// 14, 2 and 14: the browser's rows of text are whole pixels high and come
+  /// out half a pixel shorter each, so these follow the render.
+  static const EdgeInsets detailNoSubtasksPadding = EdgeInsets.only(
+    top: 9.5,
+    bottom: 14.5,
+  );
+  static const double detailNoSubtasksLineTop = 1.5;
+  static const double detailNoSubtasksPillTop = 13.5;
 
   /// Between two tags, and between two lines of them. The mockup has one line.
   static const double detailTagGap = 8;

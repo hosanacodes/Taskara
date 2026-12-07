@@ -26,6 +26,7 @@ enum SheetIconKind {
     '<path d="M10.5 8.5l5 3.5-5 3.5z" fill="currentColor"/>',
   ),
   tick('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  plus('<path d="M12 5v14M5 12h14"/>'),
   reopen('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>');
 
   const SheetIconKind(this.shapes);
@@ -251,6 +252,73 @@ class TagPill extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TaskaraText.tagPill.copyWith(color: tokens.mut),
+        ),
+      ),
+    );
+  }
+}
+
+/// The indigo pill of a sheet's empty states: a plus before [label].
+class SheetPill extends StatelessWidget {
+  const SheetPill({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final radius = BorderRadius.circular(TaskaraMetrics.sheetPillRadius);
+
+    return Semantics(
+      button: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            for (final shadow in TaskaraMetrics.sheetPillShadow)
+              taskaraShadow(
+                x: shadow.offset.dx,
+                y: shadow.offset.dy,
+                blur: shadow.blurRadius, // the metrics hold the CSS blur value
+                color: shadow.color,
+              ),
+          ],
+        ),
+        child: Material(
+          color: tokens.sheetAction,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: TaskaraMetrics.sheetPillHeight,
+              padding: TaskaraMetrics.sheetPillPadding,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const IconTheme(
+                    data: IconThemeData(
+                      color: TaskaraAccents.primaryButtonText,
+                    ),
+                    child: SheetIcon(
+                      SheetIconKind.plus,
+                      size: TaskaraMetrics.sheetPillIconSize,
+                      strokeWidth: TaskaraMetrics.sheetPillIconStroke,
+                    ),
+                  ),
+                  const SizedBox(width: TaskaraMetrics.sheetPillIconGap),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: TaskaraText.sheetPill.copyWith(
+                      color: TaskaraAccents.primaryButtonText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

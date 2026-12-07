@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:taskara/models/category.dart';
@@ -81,6 +82,11 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
             .firstOrNull;
     final notes = task.description?.trim() ?? '';
     final notifier = ref.read(taskNotifierProvider.notifier);
+    void edit() => openTaskEditFromSheet(context, task.id);
+
+    // A done task is only shown: nothing in it invites adding.
+    final open = !task.isDone;
+    final bare = notes.isEmpty && task.subtasks.isEmpty && task.tags.isEmpty;
 
     return TaskaraSheet(
       bottomBar: _Actions(
@@ -98,7 +104,7 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
             _Header(
               task: task,
               category: category,
-              onEdit: () => openTaskEditFromSheet(context, task.id),
+              onEdit: edit,
               onDelete: () => showTaskDeleteSheet(context, ref, task),
             ),
             Padding(
@@ -116,12 +122,16 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
                     const SizedBox(height: TaskaraMetrics.detailCardGap),
                     _NotesCard(notes: notes),
                   ],
-                  if (task.subtasks.isNotEmpty) ...[
+                  if (open && bare)
+                    _BareBlock(onAdd: edit)
+                  else if (task.subtasks.isNotEmpty || open) ...[
                     const SizedBox(height: TaskaraMetrics.detailCardGap),
                     _SubtasksCard(
                       task: task,
+                      canAdd: open,
                       onToggle: (subtask) =>
                           notifier.setSubtaskDone(subtask.id, !subtask.isDone),
+                      onAdd: (title) => notifier.addSubtask(task.id, title),
                     ),
                   ],
                   if (task.tags.isNotEmpty)
@@ -136,10 +146,13 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
                         spacing: TaskaraMetrics.detailTagGap,
                         runSpacing: TaskaraMetrics.detailTagGap,
                         children: [
-                          for (final tag in task.tags) TagPill(label: '#${tag.name}'),
+                          for (final tag in task.tags)
+                            TagPill(label: '#${tag.name}'),
                         ],
                       ),
                     ),
+                  // Room to scroll the sub-task field clear of the keyboard.
+                  SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
                 ],
               ),
             ),
@@ -324,7 +337,10 @@ class _DetailsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final time = detailTimeLabel(task);
-    final when = TaskaraText.detailWhen.copyWith(color: tokens.ink);
+    // "No date set" is drawn weaker than a date.
+    final when = TaskaraText.detailWhen.copyWith(
+      color: task.dueAt == null ? tokens.mut2 : tokens.ink,
+    );
 
     return FrostedCard(
       radius: TaskaraMetrics.detailCardRadius,
@@ -506,16 +522,165 @@ class _NotesCard extends StatelessWidget {
   }
 }
 
-/// How many sub-tasks are done, over one row for each.
-class _SubtasksCard extends StatelessWidget {
-  const _SubtasksCard({required this.task, required this.onToggle});
+/// What a task with a title alone shows under its details: two lines and the
+/// way to add the rest.
+class _BareBlock extends StatelessWidget {
+  const _BareBlock({required this.onAdd});
 
-  final Task task;
-  final ValueChanged<Subtask> onToggle;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Padding(
+      padding: TaskaraMetrics.detailBarePadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Nothing else added yet',
+            textAlign: TextAlign.center,
+            style: TaskaraText.detailEmptyTitle.copyWith(color: tokens.mut),
+          ),
+          const SizedBox(height: TaskaraMetrics.detailBareLineTop),
+          Text(
+            'Notes, sub-tasks and tags show here once you add them.',
+            textAlign: TextAlign.center,
+            style: TaskaraText.detailBareLine.copyWith(color: tokens.mut2),
+          ),
+          const SizedBox(height: TaskaraMetrics.detailBarePillTop),
+          SheetPill(label: 'Add details', onTap: onAdd),
+        ],
+      ),
+    );
+  }
+}
+
+/// How many sub-tasks are done, over one row for each, and the way to add
+/// one. With none, two lines and the pill that adds the first.
+class _SubtasksCard extends StatefulWidget {
+  const _SubtasksCard({
+    required this.task,
+    required this.canAdd,
+    required this.onToggle,
+    required this.onAdd,
+  });
+
+  final Task task;
+
+  /// False for a done task, which shows its sub-tasks and no more.
+  final bool canAdd;
+
+  final ValueChanged<Subtask> onToggle;
+  final ValueChanged<String> onAdd;
+
+  @override
+  State<_SubtasksCard> createState() => _SubtasksCardState();
+}
+
+class _SubtasksCardState extends State<_SubtasksCard> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+
+  /// Keeps the field, and the keyboard with it, as the first sub-task turns
+  /// the empty card into a list.
+  final _field = GlobalKey();
+
+  /// True while the field shows in place of the pill or the add row.
+  bool _adding = false;
+
+  /// True once the keyboard has come up for the field.
+  bool _keyboardUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+  }
+
+  @override
+  void dispose() {
+    _focus
+      ..removeListener(_onFocus)
+      ..dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_SubtasksCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A sub-task just added pushes the field down, towards the keyboard.
+    if (_adding &&
+        widget.task.subtasks.length != oldWidget.task.subtasks.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
+  }
+
+  /// Scrolls the sheet until the field is clear of the keyboard.
+  void _reveal() {
+    final box = _field.currentContext?.findRenderObject();
+    if (!mounted || box is! RenderBox || !box.hasSize) return;
+    const gap = TaskaraMetrics.detailInputKeyboardGap;
+    box.showOnScreen(
+      rect: Rect.fromLTRB(
+        0,
+        -gap,
+        box.size.width,
+        box.size.height + MediaQuery.viewInsetsOf(context).bottom + gap,
+      ),
+    );
+  }
+
+  void _onFocus() {
+    if (_focus.hasFocus || !_adding) return;
+    setState(() => _adding = false);
+    _text.clear();
+  }
+
+  void _open() {
+    setState(() {
+      _adding = true;
+      _keyboardUp = false;
+    });
+    _focus.requestFocus();
+  }
+
+  /// The keyboard's Done: adds what was typed and stays for the next one, or
+  /// closes on nothing.
+  void _submit() {
+    final title = _text.text.trim();
+    if (title.isEmpty) {
+      _focus.unfocus();
+      return;
+    }
+    widget.onAdd(title);
+    _text.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final task = widget.task;
+    final adding = _adding && widget.canAdd;
+
+    // The keyboard put away by hand leaves the field its focus: close it.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (adding && keyboard > 0) {
+      _keyboardUp = true;
+    } else if (adding && _keyboardUp) {
+      _keyboardUp = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focus.unfocus());
+    }
+
+    final field = _SubtaskField(
+      key: _field,
+      controller: _text,
+      focusNode: _focus,
+      keyboard: keyboard,
+      onSubmit: _submit,
+    );
 
     return FrostedCard(
       radius: TaskaraMetrics.detailCardRadius,
@@ -533,17 +698,90 @@ class _SubtasksCard extends StatelessWidget {
                   color: tokens.mut,
                 ),
               ),
-              Text(
-                detailSubtaskCount(task),
-                style: TaskaraText.detailCardCount.copyWith(
-                  color: tokens.mut2,
+              if (task.subtasks.isNotEmpty)
+                Text(
+                  detailSubtaskCount(task),
+                  style: TaskaraText.detailCardCount.copyWith(
+                    color: tokens.mut2,
+                  ),
                 ),
-              ),
             ],
           ),
-          const SizedBox(height: TaskaraMetrics.detailSubtaskRowsTop),
-          for (final subtask in task.subtasks)
-            _SubtaskRow(subtask: subtask, onTap: () => onToggle(subtask)),
+          if (task.subtasks.isEmpty)
+            Padding(
+              padding: TaskaraMetrics.detailNoSubtasksPadding,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'No sub-tasks yet',
+                    textAlign: TextAlign.center,
+                    style: TaskaraText.detailEmptyTitle.copyWith(
+                      color: tokens.mut,
+                    ),
+                  ),
+                  const SizedBox(
+                    height: TaskaraMetrics.detailNoSubtasksLineTop,
+                  ),
+                  Text(
+                    'Break this task into smaller steps',
+                    textAlign: TextAlign.center,
+                    style: TaskaraText.detailNoSubtasksLine.copyWith(
+                      color: tokens.mut2,
+                    ),
+                  ),
+                  const SizedBox(
+                    height: TaskaraMetrics.detailNoSubtasksPillTop,
+                  ),
+                  // The field takes the pill's place, and its height.
+                  SizedBox(
+                    height: TaskaraMetrics.sheetPillHeight,
+                    child: adding
+                        ? Center(child: field)
+                        : SheetPill(label: 'Add a sub-task', onTap: _open),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            const SizedBox(height: TaskaraMetrics.detailSubtaskRowsTop),
+            for (final subtask in task.subtasks)
+              _SubtaskRow(
+                subtask: subtask,
+                onTap: () => widget.onToggle(subtask),
+              ),
+            if (adding)
+              field
+            else if (widget.canAdd)
+              _AddSubtaskRow(onTap: _open),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A sub-task's row: what comes first, in the circle's column, then the rest.
+class _SubtaskLine extends StatelessWidget {
+  const _SubtaskLine({required this.leading, required this.child});
+
+  final Widget leading;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: TaskaraMetrics.detailSubtaskRowPadding,
+      ),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: TaskaraMetrics.subtaskCircleSize,
+            child: Center(child: leading),
+          ),
+          const SizedBox(width: TaskaraMetrics.detailSubtaskGap),
+          Expanded(child: child),
         ],
       ),
     );
@@ -566,31 +804,114 @@ class _SubtaskRow extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: TaskaraMetrics.detailSubtaskRowPadding,
-          ),
-          child: Row(
-            children: [
-              SubtaskCircle(done: done),
-              const SizedBox(width: TaskaraMetrics.detailSubtaskGap),
-              Expanded(
-                child: Opacity(
-                  opacity: done ? TaskaraMetrics.detailSubtaskDoneOpacity : 1,
-                  child: Text(
-                    subtask.title,
-                    style: TaskaraText.detailSubtask.copyWith(
-                      color: tokens.ink,
-                      decoration: done ? TextDecoration.lineThrough : null,
-                      decorationColor: tokens.ink,
-                      decorationThickness: TaskaraMetrics.detailSubtaskStrike,
-                    ),
-                  ),
-                ),
+        child: _SubtaskLine(
+          leading: SubtaskCircle(done: done),
+          child: Opacity(
+            opacity: done ? TaskaraMetrics.detailSubtaskDoneOpacity : 1,
+            child: Text(
+              subtask.title,
+              style: TaskaraText.detailSubtask.copyWith(
+                color: tokens.ink,
+                decoration: done ? TextDecoration.lineThrough : null,
+                decorationColor: tokens.ink,
+                decorationThickness: TaskaraMetrics.detailSubtaskStrike,
               ),
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The quiet last row of the list: a plus and "Add a sub-task".
+class _AddSubtaskRow extends StatelessWidget {
+  const _AddSubtaskRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: _SubtaskLine(
+          leading: IconTheme(
+            data: IconThemeData(color: tokens.mut2),
+            child: const SheetIcon(
+              SheetIconKind.plus,
+              size: TaskaraMetrics.detailAddIconSize,
+              strokeWidth: TaskaraMetrics.detailAddIconStroke,
+            ),
+          ),
+          child: Text(
+            'Add a sub-task',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TaskaraText.detailSubtask.copyWith(color: tokens.mut2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The row a new sub-task is typed in: a faint open circle and the field.
+class _SubtaskField extends StatelessWidget {
+  const _SubtaskField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.keyboard,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+
+  /// How high the keyboard stands over the bottom of the screen.
+  final double keyboard;
+
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return _SubtaskLine(
+      leading: const Opacity(
+        opacity: TaskaraMetrics.detailInputCircleOpacity,
+        child: SubtaskCircle(done: false),
+      ),
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        style: TaskaraText.detailSubtask.copyWith(color: tokens.ink),
+        cursorColor: tokens.indt,
+        decoration: InputDecoration.collapsed(
+          hintText: 'Sub-task name',
+          hintStyle: TaskaraText.detailSubtask.copyWith(color: tokens.mut2),
+        ),
+        maxLines: 1,
+        textInputAction: TextInputAction.done,
+        textCapitalization: TextCapitalization.sentences,
+        inputFormatters: [
+          LengthLimitingTextInputFormatter(
+            TaskaraMetrics.detailSubtaskMaxLength,
+          ),
+        ],
+        // The sheet does not move for the keyboard, so the field asks for
+        // room down to the keyboard's top when it scrolls into view.
+        scrollPadding: EdgeInsets.only(
+          top: TaskaraMetrics.detailInputKeyboardGap,
+          bottom: keyboard + TaskaraMetrics.detailInputKeyboardGap,
+        ),
+        // Done adds and keeps the field; the default would drop its focus.
+        onEditingComplete: onSubmit,
       ),
     );
   }
