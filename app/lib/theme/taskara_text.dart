@@ -480,6 +480,18 @@ abstract class TaskaraText {
 
   static const TextStyle taskPickerWeekday = navLabelInactive;
 
+  /// "Every", "Ends" and "Times" in the repeat picker, and their values.
+  static const TextStyle taskRepeatLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle taskRepeatValue = authLink;
+
   /// A category's name under its tile. The chosen one's, and "New", are
   /// heavier.
   static const TextStyle taskFormCategoryName = navLabelInactive;

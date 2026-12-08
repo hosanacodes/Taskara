@@ -1449,6 +1449,43 @@ abstract class TaskaraMetrics {
   static const double taskPickerFooterHeight = 39;
   static const double taskPickerTimeBottom = 4;
 
+  // ── Add task repeat picker ────────────────────────────────────────────────
+
+  /// Round the picker, under its hairline. The lines at its foot have room of
+  /// their own below their text, so less is left under them.
+  static const EdgeInsets taskRepeatPadding = EdgeInsets.fromLTRB(0, 14, 0, 6);
+
+  /// Added under what ends in pills or the month grid instead, which gives the
+  /// other pickers' 16. Not a mockup value.
+  static const double taskRepeatBottomRoom = 10;
+
+  /// The frequency pills, and the two monthly ones. Their height is the other
+  /// pickers' [taskPickerChoiceHeight]. The mockup has 13 and 14: a label here
+  /// is rounded up to a whole width, which adds up along a row, so these follow
+  /// the render.
+  static const double taskRepeatPillSidePadding = 12.75;
+  static const double taskRepeatMonthlySidePadding = 13.75;
+
+  /// Above the weekdays or the monthly pills, and above the "Every" line.
+  static const double taskRepeatChoiceTop = 14;
+  static const double taskRepeatLinesTop = 8;
+
+  /// A weekday's circle.
+  static const double taskRepeatWeekdaySize = 36;
+
+  /// The "Every", "Ends" and "Times" lines.
+  static const double taskRepeatLineHeight = 44;
+
+  /// A minus or plus button, and the room between it and the value.
+  static const double taskRepeatStepSize = 30;
+  static const double taskRepeatStepRadius = 10;
+  static const double taskRepeatStepIconSize = 14;
+  static const double taskRepeatStepIconStroke = 2.6;
+  static const double taskRepeatStepGap = 12;
+
+  /// Between the "Ends" value and its chevron.
+  static const double taskRepeatChevronGap = 6;
+
   // ── Add task category picker ──────────────────────────────────────────────
 
   /// Above the card of category tiles that opens under the header, and round

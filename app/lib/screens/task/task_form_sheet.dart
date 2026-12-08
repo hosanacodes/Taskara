@@ -33,7 +33,7 @@ Future<void> showTaskFormSheet(
 }
 
 /// What opens a picker: the header's category, and cells of the details card.
-enum _Picker { category, date, time, duration, priority }
+enum _Picker { category, date, time, duration, priority, repeat }
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
   const _TaskFormSheet({this.initialDueDate});
@@ -57,10 +57,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
 
   String? _categoryId;
 
-  // The pickers and the entry rows that change these are not built yet.
+  TaskRepeat _repeat = TaskRepeat.never;
+
+  // The entry rows that change these are not built yet.
   final List<String> _tagNames = const [];
   final List<String> _subtaskTitles = const [];
-  final RecurrenceSettings? _repeat = null;
 
   /// The open picker, if any.
   _Picker? _open;
@@ -102,6 +103,25 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         _open = null;
       });
 
+  /// Moves the task to [day], and its repeat with it.
+  void _setDate(DateTime day) {
+    _date = day;
+    _repeat = _repeat.movedTo(day);
+  }
+
+  /// Takes what the repeat picker reports. "Never" closes it; any other repeat
+  /// needs a day.
+  void _setRepeat(TaskRepeat repeat) {
+    if (repeat.frequency == null) {
+      _choose(() => _repeat = repeat);
+      return;
+    }
+    setState(() {
+      _date ??= DateUtils.dateOnly(DateTime.now());
+      _repeat = repeat;
+    });
+  }
+
   /// Asks for a new category on a sheet of its own, and chooses what comes
   /// back. Closed without one, the form stays as it was.
   Future<void> _newCategory() async {
@@ -134,13 +154,13 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       categoryId: _categoryId,
       tagNames: _tagNames,
       subtaskTitles: _subtaskTitles,
-      repeat: _repeat,
+      repeat: _repeat.settingsFor(_date),
     );
   }
 
   /// The form as a task, to be put into the words the detail sheet uses.
   Task _preview(DateTime now) {
-    final repeat = _repeat;
+    final repeat = _repeat.settingsFor(_date);
     return Task(
       id: '',
       userId: '',
@@ -349,11 +369,12 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
               (_) => TaskDatePicker(
                 selected: _date,
                 today: DateUtils.dateOnly(now),
-                onPick: (day) => _choose(() => _date = day),
-                // A time needs a day, so it goes with the date.
+                onPick: (day) => _choose(() => _setDate(day)),
+                // A time and a repeat need a day, so they go with the date.
                 onClear: () => _choose(() {
                   _date = null;
                   _startMinutes = null;
+                  _repeat = TaskRepeat.never;
                 }),
               ),
             ),
@@ -404,11 +425,23 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
           left: cell(
             'Repeats',
             detailRepeatLabel(task),
-            _repeat == null ? tokens.mut : tokens.ink,
+            _repeat.frequency == null ? tokens.mut : tokens.ink,
+            _Picker.repeat,
           ),
           // A task holds no reminder yet.
           right: cell('Reminder', 'None', tokens.mut),
-          pickers: const [],
+          pickers: [
+            reveal(
+              _Picker.repeat,
+              (_) => TaskRepeatPicker(
+                repeat: _repeat,
+                date: _date ?? DateUtils.dateOnly(now),
+                today: DateUtils.dateOnly(now),
+                open: _open == _Picker.repeat,
+                onChanged: _setRepeat,
+              ),
+            ),
+          ],
         ),
       ],
     );

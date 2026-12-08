@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../models/category.dart';
 import '../../models/task_form_values.dart';
+import '../../providers/task_providers.dart' show RecurrenceSettings;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
@@ -30,6 +31,8 @@ final List<int> _starts = [
 final List<int> _ends = [
   for (var minutes = 0; minutes < _minutesInDay; minutes += _step) minutes,
 ];
+
+const List<String> _weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /// How long Ends is shown after the start of a task that has no duration.
 const int taskDefaultDurationMins = 60;
@@ -60,10 +63,19 @@ List<DateTime> monthGridDays(DateTime month) {
 /// sheet until an opened one is all in view. The picker is built only while
 /// some of it shows.
 class PickerReveal extends StatefulWidget {
-  const PickerReveal({super.key, required this.open, required this.builder});
+  const PickerReveal({
+    super.key,
+    required this.open,
+    required this.builder,
+    this.content,
+  });
 
   final bool open;
   final WidgetBuilder builder;
+
+  /// Which of its layouts the picker shows. A change while it is open may make
+  /// it taller, so the sheet scrolls to it again.
+  final Object? content;
 
   @override
   State<PickerReveal> createState() => _PickerRevealState();
@@ -88,7 +100,17 @@ class _PickerRevealState extends State<PickerReveal>
   @override
   void didUpdateWidget(PickerReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.open == oldWidget.open) return;
+    if (widget.open == oldWidget.open) {
+      // One still opening is scrolled to when it has opened.
+      if (widget.open &&
+          widget.content != oldWidget.content &&
+          _controller.isCompleted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollIntoView();
+        });
+      }
+      return;
+    }
     _controller.duration = _duration;
     if (widget.open) {
       _controller.forward();
@@ -636,9 +658,8 @@ class _ClearButton extends StatelessWidget {
   }
 }
 
-/// Day shortcuts over a month to choose a day from. It opens on the month of
-/// the chosen day, or of today.
-class TaskDatePicker extends StatefulWidget {
+/// Day shortcuts over a month to choose a day from.
+class TaskDatePicker extends StatelessWidget {
   const TaskDatePicker({
     super.key,
     required this.selected,
@@ -653,60 +674,14 @@ class TaskDatePicker extends StatefulWidget {
   final VoidCallback onClear;
 
   @override
-  State<TaskDatePicker> createState() => _TaskDatePickerState();
-}
-
-class _TaskDatePickerState extends State<TaskDatePicker> {
-  late DateTime _month = _monthOf(widget.selected ?? widget.today);
-
-  static DateTime _monthOf(DateTime day) => DateTime(day.year, day.month);
-
-  void _turn(int months) => setState(
-        () => _month = DateTime(_month.year, _month.month + months),
-      );
-
-  @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final days = monthGridDays(_month);
-
     return _PickerBlock(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _shortcuts(),
-          _monthRow(tokens),
-          ExcludeSemantics(
-            child: Row(
-              children: [
-                for (final letter in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                  Expanded(
-                    child: Text(
-                      letter,
-                      textAlign: TextAlign.center,
-                      style: TaskaraText.taskPickerWeekday.copyWith(
-                        color: tokens.mut2,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: TaskaraMetrics.taskPickerGridTop),
-          for (var week = 0; week < days.length; week += DateTime.daysPerWeek)
-            Padding(
-              padding: EdgeInsets.only(
-                top: week == 0 ? 0 : TaskaraMetrics.taskPickerWeekTop,
-              ),
-              child: Row(
-                children: [
-                  for (final day
-                      in days.sublist(week, week + DateTime.daysPerWeek))
-                    Expanded(child: _day(tokens, day)),
-                ],
-              ),
-            ),
+          _MonthCalendar(selected: selected, today: today, onPick: onPick),
         ],
       ),
     );
@@ -715,13 +690,12 @@ class _TaskDatePickerState extends State<TaskDatePicker> {
   /// Today, tomorrow and a week from today, with "No date" across from them.
   /// All are made smaller when the row is too narrow for them.
   Widget _shortcuts() {
-    final today = widget.today;
     Widget shortcut(String label, int days) => _Pill(
           label: label,
           height: TaskaraMetrics.taskPickerShortcutHeight,
           sidePadding: TaskaraMetrics.taskPickerShortcutSidePadding,
           style: TaskaraText.taskPickerShortcut,
-          onTap: () => widget.onPick(
+          onTap: () => onPick(
             DateTime(today.year, today.month, today.day + days),
           ),
         );
@@ -746,13 +720,88 @@ class _TaskDatePickerState extends State<TaskDatePicker> {
                 _ClearButton(
                   label: 'No date',
                   height: TaskaraMetrics.taskPickerShortcutHeight,
-                  onTap: widget.onClear,
+                  onTap: onClear,
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A month's name and arrows over its days, in weeks from Monday. It opens on
+/// the month of the chosen day, or of today.
+class _MonthCalendar extends StatefulWidget {
+  const _MonthCalendar({
+    required this.selected,
+    required this.today,
+    required this.onPick,
+    this.firstDay,
+  });
+
+  final DateTime? selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onPick;
+
+  /// The days before this one are dimmed and cannot be chosen.
+  final DateTime? firstDay;
+
+  @override
+  State<_MonthCalendar> createState() => _MonthCalendarState();
+}
+
+class _MonthCalendarState extends State<_MonthCalendar> {
+  late DateTime _month = _monthOf(widget.selected ?? widget.today);
+
+  static DateTime _monthOf(DateTime day) => DateTime(day.year, day.month);
+
+  void _turn(int months) => setState(
+        () => _month = DateTime(_month.year, _month.month + months),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final days = monthGridDays(_month);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _monthRow(tokens),
+        ExcludeSemantics(
+          child: Row(
+            children: [
+              for (final letter in _weekdayLetters)
+                Expanded(
+                  child: Text(
+                    letter,
+                    textAlign: TextAlign.center,
+                    style: TaskaraText.taskPickerWeekday.copyWith(
+                      color: tokens.mut2,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: TaskaraMetrics.taskPickerGridTop),
+        for (var week = 0; week < days.length; week += DateTime.daysPerWeek)
+          Padding(
+            padding: EdgeInsets.only(
+              top: week == 0 ? 0 : TaskaraMetrics.taskPickerWeekTop,
+            ),
+            child: Row(
+              children: [
+                for (final day
+                    in days.sublist(week, week + DateTime.daysPerWeek))
+                  Expanded(child: _day(tokens, day)),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -814,23 +863,25 @@ class _TaskDatePickerState extends State<TaskDatePicker> {
   }
 
   /// The chosen day is filled; today, when not chosen, is ringed; days of the
-  /// months either side are dimmed.
+  /// months either side, and those that cannot be chosen, are dimmed.
   Widget _day(TaskaraTokens tokens, DateTime day) {
-    final chosen = DateUtils.isSameDay(day, widget.selected);
-    final today = DateUtils.isSameDay(day, widget.today);
+    final off = widget.firstDay?.isAfter(day) ?? false;
+    final chosen = !off && DateUtils.isSameDay(day, widget.selected);
+    final today = !off && DateUtils.isSameDay(day, widget.today);
     final color = chosen
         ? TaskaraAccents.primaryButtonText
         : today
             ? tokens.indt
-            : day.month == _month.month
+            : !off && day.month == _month.month
                 ? tokens.ink
                 : tokens.mut2.withValues(
                     alpha: TaskaraMetrics.taskPickerOtherMonthOpacity,
                   );
-    void pick() => widget.onPick(day);
+    final pick = off ? null : () => widget.onPick(day);
 
     return Semantics(
       button: true,
+      enabled: !off,
       selected: chosen,
       label: DateFormat('EEEE d MMMM y').format(day),
       onTap: pick,
@@ -1271,6 +1322,655 @@ class TaskPriorityPicker extends StatelessWidget {
               onTap: () => onPick(value),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// How a task repeats and when that stops: what the repeat picker shows and
+/// reports.
+@immutable
+class TaskRepeat {
+  const TaskRepeat({
+    this.frequency,
+    this.interval = 1,
+    this.weekdays = const {},
+    this.byWeekday = false,
+    this.endDate,
+    this.maxCount,
+  });
+
+  static const TaskRepeat never = TaskRepeat();
+
+  /// 'daily' | 'weekly' | 'monthly', or null for a task that does not repeat.
+  final String? frequency;
+
+  /// So many days, weeks or months from one task to the next.
+  final int interval;
+
+  /// Weekly only: [DateTime.monday] to [DateTime.sunday].
+  final Set<int> weekdays;
+
+  /// Monthly only: on the date's weekday in its week of the month, rather than
+  /// on its day of the month.
+  final bool byWeekday;
+
+  /// At most one of these two is set. With neither, the repeat never ends.
+  final DateTime? endDate;
+  final int? maxCount;
+
+  TaskRepeat copyWith({
+    String? frequency,
+    int? interval,
+    Set<int>? weekdays,
+    bool? byWeekday,
+  }) =>
+      TaskRepeat(
+        frequency: frequency ?? this.frequency,
+        interval: interval ?? this.interval,
+        weekdays: weekdays ?? this.weekdays,
+        byWeekday: byWeekday ?? this.byWeekday,
+        endDate: endDate,
+        maxCount: maxCount,
+      );
+
+  /// This repeat, ending [on] a day, [after] a number of times, or never.
+  TaskRepeat ending({DateTime? on, int? after}) {
+    assert(on == null || after == null);
+    return TaskRepeat(
+      frequency: frequency,
+      interval: interval,
+      weekdays: weekdays,
+      byWeekday: byWeekday,
+      endDate: on,
+      maxCount: after,
+    );
+  }
+
+  /// This repeat at [frequency], for a task due on [date]. A weekly one with no
+  /// weekday yet takes that date's.
+  TaskRepeat every(String frequency, DateTime date) => copyWith(
+        frequency: frequency,
+        weekdays: frequency == 'weekly' && weekdays.isEmpty
+            ? {date.weekday}
+            : null,
+      );
+
+  /// This repeat after its task moved to [date]: an end date before it is gone.
+  TaskRepeat movedTo(DateTime date) =>
+      endDate?.isBefore(date) ?? false ? ending() : this;
+
+  /// What is saved for a task due on [date]. Null when it does not repeat.
+  RecurrenceSettings? settingsFor(DateTime? date) {
+    final frequency = this.frequency;
+    if (frequency == null || date == null) return null;
+    const names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    return RecurrenceSettings(
+      frequency: frequency,
+      interval: interval,
+      daysOfWeek: frequency == 'weekly'
+          ? [for (final day in weekdays.toList()..sort()) names[day - 1]]
+          : null,
+      weekOfMonth:
+          frequency == 'monthly' && byWeekday ? monthlyWeekOf(date) : null,
+      endDate: endDate,
+      maxCount: maxCount,
+    );
+  }
+}
+
+/// The furthest apart two tasks of a repeat can be.
+const int _maxInterval = 30;
+
+/// The fewest and the most times a repeat can end after, and where it starts.
+const int _minTimes = 2;
+const int _maxTimes = 99;
+const int _defaultTimes = 10;
+
+/// The same day a month after [date], or that month's last day if it is short.
+DateTime _monthAfter(DateTime date) {
+  final days = DateTime(date.year, date.month + 2, 0).day;
+  return DateTime(date.year, date.month + 1, math.min(date.day, days));
+}
+
+/// "Fri 1 Jan". The year is added once the end is a year or more after the
+/// task's [date], when day and month alone would not place it.
+String _endDateLabel(DateTime end, DateTime date) {
+  final far = !end.isBefore(DateTime(date.year + 1, date.month, date.day));
+  return DateFormat(far ? 'EEE d MMM y' : 'EEE d MMM').format(end);
+}
+
+/// How often a task repeats: the frequency, then the weekdays or the day of the
+/// month, the interval and the end.
+class TaskRepeatPicker extends StatefulWidget {
+  const TaskRepeatPicker({
+    super.key,
+    required this.repeat,
+    required this.date,
+    required this.today,
+    required this.open,
+    required this.onChanged,
+  });
+
+  final TaskRepeat repeat;
+
+  /// The task's date, or the one it gets when a repeat is chosen.
+  final DateTime date;
+  final DateTime today;
+
+  /// False while the picker closes.
+  final bool open;
+
+  final ValueChanged<TaskRepeat> onChanged;
+
+  @override
+  State<TaskRepeatPicker> createState() => _TaskRepeatPickerState();
+}
+
+class _TaskRepeatPickerState extends State<TaskRepeatPicker> {
+  static const List<(String?, String)> _frequencies = [
+    (null, 'Never'),
+    ('daily', 'Daily'),
+    ('weekly', 'Weekly'),
+    ('monthly', 'Monthly'),
+  ];
+
+  static const List<String> _weekdayNames = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  static const Map<int, String> _weekNames = {
+    1: 'first',
+    2: 'second',
+    3: 'third',
+    4: 'fourth',
+    -1: 'last',
+  };
+
+  /// Whether the choices of how the repeat ends show under "Ends".
+  bool _endsOpen = false;
+
+  /// What is shown under the pills. It stays while the picker closes after
+  /// "Never", so that nothing jumps.
+  late TaskRepeat _shown = widget.repeat;
+
+  @override
+  void didUpdateWidget(TaskRepeatPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open || widget.repeat.frequency != null) _shown = widget.repeat;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repeat = _shown;
+    final frequency = repeat.frequency;
+
+    return _PickerBlock(
+      padding: TaskaraMetrics.taskRepeatPadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: TaskaraMetrics.taskPickerPillGap,
+            runSpacing: TaskaraMetrics.taskPickerPillGap,
+            children: [
+              for (final (value, label) in _frequencies)
+                _choice(
+                  label,
+                  selected: widget.repeat.frequency == value,
+                  onTap: () => widget.onChanged(
+                    value == null
+                        ? TaskRepeat.never
+                        : widget.repeat.every(value, widget.date),
+                  ),
+                ),
+            ],
+          ),
+          AnimatedPadding(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(
+                    milliseconds: TaskaraMetrics.taskPickerRevealMs,
+                  ),
+            padding: EdgeInsets.only(
+              bottom: frequency == null
+                  ? TaskaraMetrics.taskRepeatBottomRoom
+                  : 0,
+            ),
+            child: const SizedBox.shrink(),
+          ),
+          PickerReveal(
+            open: frequency != null,
+            content: frequency,
+            builder: (context) => _details(context, repeat),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _choice(
+    String label, {
+    required bool selected,
+    required VoidCallback onTap,
+    double sidePadding = TaskaraMetrics.taskRepeatPillSidePadding,
+  }) =>
+      _Pill(
+        label: label,
+        height: TaskaraMetrics.taskPickerChoiceHeight,
+        sidePadding: sidePadding,
+        style: TaskaraText.taskPickerChoice,
+        selected: selected,
+        onTap: onTap,
+      );
+
+  /// Everything under the pills of a task that repeats.
+  Widget _details(BuildContext context, TaskRepeat repeat) {
+    final unit = switch (repeat.frequency) {
+      'daily' => 'day',
+      'weekly' => 'week',
+      _ => 'month',
+    };
+    final every = repeat.interval;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (repeat.frequency == 'weekly') _weekdays(repeat),
+        if (repeat.frequency == 'monthly') _monthDays(repeat),
+        const SizedBox(height: TaskaraMetrics.taskRepeatLinesTop),
+        _StepperLine(
+          label: 'Every',
+          value: every == 1 ? '1 $unit' : '$every ${unit}s',
+          onLess: every > 1
+              ? () => widget.onChanged(repeat.copyWith(interval: every - 1))
+              : null,
+          onMore: every < _maxInterval
+              ? () => widget.onChanged(repeat.copyWith(interval: every + 1))
+              : null,
+        ),
+        _endsLine(context, repeat),
+        PickerReveal(
+          open: _endsOpen,
+          content: (repeat.endDate == null, repeat.maxCount == null),
+          builder: (_) => _ends(repeat),
+        ),
+      ],
+    );
+  }
+
+  /// Several days can be on. The last one on cannot be turned off.
+  Widget _weekdays(TaskRepeat repeat) {
+    final days = repeat.weekdays;
+    return Padding(
+      padding: const EdgeInsets.only(top: TaskaraMetrics.taskRepeatChoiceTop),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+            _WeekdayCircle(
+              letter: _weekdayLetters[day - 1],
+              name: _weekdayNames[day - 1],
+              selected: days.contains(day),
+              onTap: () {
+                final on = days.contains(day);
+                if (on && days.length == 1) return;
+                widget.onChanged(
+                  repeat.copyWith(
+                    weekdays: on ? days.difference({day}) : {...days, day},
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The day of the month of the task's date, or its weekday in that week.
+  Widget _monthDays(TaskRepeat repeat) {
+    final date = widget.date;
+    final weekday = _weekdayNames[date.weekday - 1];
+    Widget choice(String label, {required bool byWeekday}) => _choice(
+          label,
+          sidePadding: TaskaraMetrics.taskRepeatMonthlySidePadding,
+          selected: repeat.byWeekday == byWeekday,
+          onTap: () => widget.onChanged(repeat.copyWith(byWeekday: byWeekday)),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: TaskaraMetrics.taskRepeatChoiceTop),
+      child: Wrap(
+        spacing: TaskaraMetrics.taskPickerPillGap,
+        runSpacing: TaskaraMetrics.taskPickerPillGap,
+        children: [
+          choice('On day ${date.day}', byWeekday: false),
+          choice(
+            'On the ${_weekNames[monthlyWeekOf(date)]} $weekday',
+            byWeekday: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "Ends" and its value, which opens and closes the choices under it.
+  Widget _endsLine(BuildContext context, TaskRepeat repeat) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final end = repeat.endDate;
+    final times = repeat.maxCount;
+    final value = end != null
+        ? _endDateLabel(end, widget.date)
+        : times != null
+            ? 'After $times times'
+            : 'Never';
+
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        expanded: _endsOpen,
+        child: InkWell(
+          onTap: () => setState(() => _endsOpen = !_endsOpen),
+          borderRadius: BorderRadius.circular(
+            TaskaraMetrics.taskPickerCellInkRadius,
+          ),
+          child: SizedBox(
+            height: TaskaraMetrics.taskRepeatLineHeight,
+            child: Row(
+              children: [
+                Text(
+                  'Ends',
+                  style: TaskaraText.taskRepeatLabel.copyWith(
+                    color: tokens.mut,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TaskaraText.taskRepeatValue.copyWith(
+                      color: tokens.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: TaskaraMetrics.taskRepeatChevronGap),
+                IconTheme(
+                  data: IconThemeData(
+                    color: _endsOpen ? tokens.indt : tokens.mut2,
+                  ),
+                  // Half a turn of the down chevron is the up one.
+                  child: RotatedBox(
+                    quarterTurns: _endsOpen ? 2 : 0,
+                    child: const SheetIcon(
+                      SheetIconKind.chevronDown,
+                      size: TaskaraMetrics.taskFormChevronSize,
+                      strokeWidth: TaskaraMetrics.taskFormChevronStroke,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Never, a day picked from a month, or a number of times.
+  Widget _ends(TaskRepeat repeat) {
+    final end = repeat.endDate;
+    final times = repeat.maxCount;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: TaskaraMetrics.taskPickerPillGap,
+          runSpacing: TaskaraMetrics.taskPickerPillGap,
+          children: [
+            _choice(
+              'Never',
+              selected: end == null && times == null,
+              onTap: () => widget.onChanged(repeat.ending()),
+            ),
+            _choice(
+              'On a date',
+              selected: end != null,
+              onTap: () => widget.onChanged(
+                repeat.ending(on: end ?? _monthAfter(widget.date)),
+              ),
+            ),
+            _choice(
+              'After',
+              selected: times != null,
+              onTap: () => widget.onChanged(
+                repeat.ending(after: times ?? _defaultTimes),
+              ),
+            ),
+          ],
+        ),
+        if (end != null)
+          _MonthCalendar(
+            selected: end,
+            today: widget.today,
+            firstDay: widget.date,
+            onPick: (day) {
+              setState(() => _endsOpen = false);
+              widget.onChanged(repeat.ending(on: day));
+            },
+          ),
+        if (times != null) ...[
+          const SizedBox(height: TaskaraMetrics.taskRepeatLinesTop),
+          _StepperLine(
+            label: 'Times',
+            value: '$times',
+            onLess: times > _minTimes
+                ? () => widget.onChanged(repeat.ending(after: times - 1))
+                : null,
+            onMore: times < _maxTimes
+                ? () => widget.onChanged(repeat.ending(after: times + 1))
+                : null,
+          ),
+        ] else
+          // The line of times has room of its own below it.
+          const SizedBox(height: TaskaraMetrics.taskRepeatBottomRoom),
+      ],
+    );
+  }
+}
+
+/// A weekday's letter in a circle, filled while the day is on.
+class _WeekdayCircle extends StatelessWidget {
+  const _WeekdayCircle({
+    required this.letter,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String letter;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: name,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Container(
+        width: TaskaraMetrics.taskRepeatWeekdaySize,
+        height: TaskaraMetrics.taskRepeatWeekdaySize,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: selected ? tokens.sheetAction : tokens.btn,
+          border: selected
+              ? null
+              : Border.all(
+                  color: tokens.btnline,
+                  width: TaskaraMetrics.buttonBorderWidth,
+                ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Center(
+              child: Text(
+                letter,
+                style: TaskaraText.taskPickerChoice.copyWith(
+                  color: selected
+                      ? TaskaraAccents.primaryButtonText
+                      : tokens.mut,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A label, with a value between minus and plus buttons across from it. A
+/// button with nothing to do, at its limit, is dimmed.
+class _StepperLine extends StatelessWidget {
+  const _StepperLine({
+    required this.label,
+    required this.value,
+    required this.onLess,
+    required this.onMore,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onLess;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    const gap = TaskaraMetrics.taskRepeatStepGap;
+    final name = label.toLowerCase();
+
+    return SizedBox(
+      height: TaskaraMetrics.taskRepeatLineHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                style: TaskaraText.taskRepeatLabel.copyWith(color: tokens.mut),
+              ),
+            ),
+          ),
+          // The room round a button can be pressed too.
+          _StepButton(
+            label: 'Decrease $name',
+            path: 'M5 12h14',
+            padding: const EdgeInsets.symmetric(horizontal: gap),
+            onTap: onLess,
+          ),
+          Center(
+            widthFactor: 1,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TaskaraText.taskRepeatValue.copyWith(color: tokens.ink),
+            ),
+          ),
+          _StepButton(
+            label: 'Increase $name',
+            path: 'M12 5v14M5 12h14',
+            padding: const EdgeInsets.only(left: gap),
+            onTap: onMore,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A minus or plus on its small square.
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.label,
+    required this.path,
+    required this.padding,
+    required this.onTap,
+  });
+
+  final String label;
+  final String path;
+  final EdgeInsets padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: padding,
+          child: Center(
+            widthFactor: 1,
+            child: Opacity(
+              opacity:
+                  onTap == null ? TaskaraMetrics.taskFormDisabledOpacity : 1,
+              child: Container(
+                width: TaskaraMetrics.taskRepeatStepSize,
+                height: TaskaraMetrics.taskRepeatStepSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.btn,
+                  borderRadius: BorderRadius.circular(
+                    TaskaraMetrics.taskRepeatStepRadius,
+                  ),
+                  border: Border.all(
+                    color: tokens.btnline,
+                    width: TaskaraMetrics.buttonBorderWidth,
+                  ),
+                ),
+                child: SvgPicture.string(
+                  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                  'stroke-width="${TaskaraMetrics.taskRepeatStepIconStroke}" '
+                  'stroke-linecap="round" stroke-linejoin="round">'
+                  '<path d="$path"/></svg>',
+                  width: TaskaraMetrics.taskRepeatStepIconSize,
+                  height: TaskaraMetrics.taskRepeatStepIconSize,
+                  theme: SvgTheme(currentColor: tokens.ink),
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
