@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/database/tables/tasks_table.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/models/tag.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/recurrence_rule.dart';
@@ -352,6 +353,150 @@ class TaskRepository {
     });
   }
 
+  // ── Task form ─────────────────────────────────────────────────────────────
+
+  /// The user's tags named in [names], in order, each found or created. Names
+  /// are cleaned first; empty ones and repeats are left out. Nothing is
+  /// queued for tags.
+  Future<List<Tag>> _tagsNamed(List<String> names, String userId) async {
+    final tags = <Tag>[];
+    final seen = <String>{};
+    for (final raw in names) {
+      final name = cleanTagName(raw);
+      if (name == null || !seen.add(name)) continue;
+      tags.add(Tag.fromRow(await _db.tagsDao.findOrCreateTag(name, userId)));
+    }
+    return tags;
+  }
+
+  /// Creates the task the form holds, pending and with no start, in one
+  /// transaction with its recurrence rule, its tags and one sub-task for each
+  /// title that is not blank. Queues the rule, the task and each sub-task for
+  /// sync. A repeating task needs a date.
+  Future<Task> createTaskFromForm({
+    required String userId,
+    required TaskFormValues values,
+  }) async {
+    final dueAt = values.dueAt;
+    final repeat = values.repeat;
+    if (repeat != null && dueAt == null) {
+      throw ArgumentError('A repeating task needs a due date.');
+    }
+    final id = _uuid.v4();
+    final now = _now;
+
+    return _db.transaction(() async {
+      String? recurrenceId;
+      if (repeat != null) {
+        final rule = await _rules.createRule(
+          userId: userId,
+          settings: _withDueDay(repeat, dueAt!),
+          now: DateTime.fromMillisecondsSinceEpoch(now),
+        );
+        recurrenceId = rule.id;
+      }
+
+      await _db.tasksDao.insertTask(TasksTableCompanion(
+        id: Value(id),
+        userId: Value(userId),
+        title: Value(values.title),
+        description: Value(values.description),
+        status: const Value('pending'),
+        priority: Value(values.priority),
+        startAt: const Value(null),
+        dueAt: Value(dueAt?.millisecondsSinceEpoch),
+        durationMins: Value(values.durationMins),
+        categoryId: Value(values.categoryId),
+        isRecurring: Value(repeat != null),
+        recurrenceId: Value(recurrenceId),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+
+      final tags = await _tagsNamed(values.tagNames, userId);
+      if (tags.isNotEmpty) {
+        await _db.tasksDao
+            .setTagsForTask(id, tags.map((t) => t.id).toList());
+      }
+
+      var position = 0;
+      for (final raw in values.subtaskTitles) {
+        final title = raw.trim();
+        if (title.isEmpty) continue;
+        await _db.subtasksDao.insertSubtask(SubtasksTableCompanion(
+          id: Value(_uuid.v4()),
+          taskId: Value(id),
+          title: Value(title),
+          isDone: const Value(false),
+          position: Value(position++),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+        ));
+      }
+
+      // The task first, then its sub-tasks, so the server knows the task.
+      final task = await _hydrate((await _db.tasksDao.getTaskById(id))!);
+      await _enqueue(id, 'create', task.toJson());
+      var queuedAt = _now;
+      for (final row in await _db.subtasksDao.getSubtasksForTask(id)) {
+        await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);
+      }
+      return task;
+    });
+  }
+
+  /// Saves the form's values over task [taskId] exactly as given: a null
+  /// value clears what was stored, and the tags become the ones named.
+  ///
+  /// Status, completion time and sub-tasks are left alone. The start is
+  /// cleared only when the due date changed. A null repeat stops the series
+  /// at this task, which keeps its rule; otherwise repeat is saved as
+  /// [updateTask] does. Queues the task for sync.
+  Future<Task> updateTaskFromForm({
+    required String taskId,
+    required TaskFormValues values,
+  }) async {
+    final dueAt = values.dueAt;
+    final repeat = values.repeat;
+    if (repeat != null && dueAt == null) {
+      throw ArgumentError('A repeating task needs a due date.');
+    }
+    final now = _now;
+
+    return _db.transaction(() async {
+      final row = await _db.tasksDao.getTaskById(taskId);
+      if (row == null) throw StateError('No task $taskId to update.');
+      final before = await _hydrate(row);
+      final dueChanged = before.dueAt?.millisecondsSinceEpoch !=
+          dueAt?.millisecondsSinceEpoch;
+
+      // Built with the constructor because copyWith cannot clear a value.
+      final edited = Task(
+        id: before.id,
+        userId: before.userId,
+        title: values.title,
+        description: values.description,
+        status: before.status,
+        priority: values.priority,
+        startAt: dueChanged ? null : before.startAt,
+        dueAt: dueAt,
+        durationMins: values.durationMins,
+        categoryId: values.categoryId,
+        recurrenceId: before.recurrenceId,
+        isRecurring: before.isRecurring,
+        completedAt: before.completedAt,
+        createdAt: before.createdAt,
+        updatedAt: before.updatedAt,
+        deletedAt: before.deletedAt,
+        tags: await _tagsNamed(values.tagNames, before.userId),
+        subtasks: before.subtasks,
+        recurrence: before.recurrence,
+      );
+      final saved = await _applyRepeat(edited, repeat != null, repeat, now);
+      return _writeTask(saved, now);
+    });
+  }
+
   /// Update an existing task and enqueue for sync.
   ///
   /// [repeatOn] null leaves the repeat settings as they are on [task]. False
@@ -503,16 +648,27 @@ class TaskRepository {
   // ── Recurring series ──────────────────────────────────────────────────────
 
   /// The settings as saved: weekdays for weekly only, and a monthly rule
-  /// repeats on the day of the task's due date.
+  /// repeats on the day of the task's due date, or with a week of the month
+  /// on that date's weekday in that week.
   static RecurrenceSettings _withDueDay(
     RecurrenceSettings settings,
     DateTime dueAt,
   ) {
+    const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    final monthly = settings.frequency == 'monthly';
+    // A relative day, such as the last Friday: the due date's weekday in the
+    // given week of the month, and no day of the month.
+    final relative = monthly && settings.weekOfMonth != null;
     return RecurrenceSettings(
       frequency: settings.frequency,
       interval: settings.interval,
-      daysOfWeek: settings.frequency == 'weekly' ? settings.daysOfWeek : null,
-      dayOfMonth: settings.frequency == 'monthly' ? dueAt.day : null,
+      daysOfWeek: settings.frequency == 'weekly'
+          ? settings.daysOfWeek
+          : relative
+              ? [weekdays[dueAt.weekday - 1]]
+              : null,
+      dayOfMonth: monthly && !relative ? dueAt.day : null,
+      weekOfMonth: relative ? settings.weekOfMonth : null,
       endDate: settings.endDate,
       maxCount: settings.maxCount,
     );

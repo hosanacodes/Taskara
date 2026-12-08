@@ -7,6 +7,7 @@ import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_detail_data.dart';
+import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
@@ -280,6 +281,20 @@ class TaskNotifier extends AsyncNotifier<void> {
     RecurrenceSettings? repeat,
   }) =>
       _repo.updateTask(task, repeatOn: repeatOn, repeat: repeat);
+
+  /// Create the task the form holds, with its tags, sub-tasks and repeat.
+  Future<Task> createTaskFromForm({
+    required String userId,
+    required TaskFormValues values,
+  }) =>
+      _repo.createTaskFromForm(userId: userId, values: values);
+
+  /// Save the form's values over a task; a null value clears what was stored.
+  Future<Task> updateTaskFromForm({
+    required String taskId,
+    required TaskFormValues values,
+  }) =>
+      _repo.updateTaskFromForm(taskId: taskId, values: values);
 
   /// Change a task's status — handles side effects (timestamps).
   Future<void> updateStatus(String taskId, String newStatus) =>
