@@ -342,6 +342,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.sheetScrim,
     required this.sheetShadow,
     required this.sheetFade,
+    required this.taskFormFillTop,
+    required this.taskFormFillBottom,
     required this.sheetAction,
     required this.auth,
   });
@@ -463,6 +465,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   /// starts from this colour at zero alpha.
   final Color sheetFade;
 
+  /// The add-task sheet's fill, which lets less through than [sheetFillTop].
+  final Color taskFormFillTop;
+  final Color taskFormFillBottom;
+
   /// The fill of the sheet's indigo action button. Its shadow is
   /// [TaskaraAuth.primaryShadow].
   final Color sheetAction;
@@ -574,6 +580,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       ),
     ],
     sheetFade: Color.fromRGBO(240, 242, 252, 0.96),
+    taskFormFillTop: Color.fromRGBO(250, 250, 255, 0.95),
+    taskFormFillBottom: Color.fromRGBO(240, 242, 252, 0.93),
     sheetAction: Color(0xFF4F52E8),
     auth: TaskaraAuth(
       muted: Color(0xFF626883),
@@ -708,6 +716,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       ),
     ],
     sheetFade: Color.fromRGBO(22, 26, 54, 0.96),
+    taskFormFillTop: Color.fromRGBO(32, 36, 74, 0.96),
+    taskFormFillBottom: Color.fromRGBO(22, 26, 54, 0.96),
     sheetAction: Color(0xFF4F46E5),
     auth: TaskaraAuth(
       muted: Color(0xFFAEB4D0),
@@ -782,6 +792,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? sheetScrim,
     List<BoxShadow>? sheetShadow,
     Color? sheetFade,
+    Color? taskFormFillTop,
+    Color? taskFormFillBottom,
     Color? sheetAction,
     TaskaraAuth? auth,
   }) {
@@ -821,6 +833,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       sheetScrim: sheetScrim ?? this.sheetScrim,
       sheetShadow: sheetShadow ?? this.sheetShadow,
       sheetFade: sheetFade ?? this.sheetFade,
+      taskFormFillTop: taskFormFillTop ?? this.taskFormFillTop,
+      taskFormFillBottom: taskFormFillBottom ?? this.taskFormFillBottom,
       sheetAction: sheetAction ?? this.sheetAction,
       auth: auth ?? this.auth,
     );
@@ -869,6 +883,8 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       sheetScrim: Color.lerp(sheetScrim, other.sheetScrim, t)!,
       sheetShadow: BoxShadow.lerpList(sheetShadow, other.sheetShadow, t)!,
       sheetFade: Color.lerp(sheetFade, other.sheetFade, t)!,
+      taskFormFillTop: Color.lerp(taskFormFillTop, other.taskFormFillTop, t)!,
+      taskFormFillBottom: Color.lerp(taskFormFillBottom, other.taskFormFillBottom, t)!,
       sheetAction: Color.lerp(sheetAction, other.sheetAction, t)!,
       auth: TaskaraAuth.lerp(auth, other.auth, t),
     );

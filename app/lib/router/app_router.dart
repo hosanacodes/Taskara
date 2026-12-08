@@ -22,6 +22,7 @@ import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_screen.dart';
+import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
@@ -459,12 +460,11 @@ class MainShell extends ConsumerWidget {
       floatingActionButton: _showFab(currentIndex)
           ? TaskaraFab(
               // On the Calendar the new task is due on the selected day.
-              onTap: () => context.push(
-                currentIndex == 1
-                    ? AppRoutes.taskNewDuePath(
-                        ref.read(calendarSelectedDayProvider),
-                      )
-                    : AppRoutes.taskNew,
+              onTap: () => showTaskFormSheet(
+                context,
+                initialDueDate: currentIndex == 1
+                    ? ref.read(calendarSelectedDayProvider)
+                    : null,
               ),
             )
           : null,

@@ -19,6 +19,7 @@ import '../../widgets/taskara/calendar/calendar_morph.dart';
 import '../../widgets/taskara/calendar/month_day_card.dart';
 import '../../widgets/taskara/calendar/month_grid.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
+import '../task/task_form_sheet.dart';
 
 /// The Calendar's Month view: an indigo grid of the selected day's month and,
 /// under it, a frosted card with that day's tasks. The two scroll as one page,
@@ -130,10 +131,10 @@ class _CalendarMonthViewState extends ConsumerState<CalendarMonthView> {
                             line: 'Nothing planned in '
                                 '${DateFormat('MMMM').format(shown)}. Add '
                                 'a task and it shows up on its day.',
-                            onAdd: () => context.push(
-                              AppRoutes.taskNewDuePath(
-                                ref.read(calendarSelectedDayProvider),
-                              ),
+                            onAdd: () => showTaskFormSheet(
+                              context,
+                              initialDueDate:
+                                  ref.read(calendarSelectedDayProvider),
                             ),
                           )
                         : null,

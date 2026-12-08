@@ -452,6 +452,22 @@ abstract class TaskaraText {
 
   static const TextStyle sheetAction = rowTitle;
 
+  // ── Add task sheet ────────────────────────────────────────────────────────
+
+  /// The title, and its hint in the same style.
+  static const TextStyle taskFormTitle = detailTitle;
+
+  /// "Category" and the labels of the details card, and their values.
+  static const TextStyle taskFormLabel = navLabelInactive;
+  static const TextStyle taskFormValue = rowTitle;
+
+  /// A card's heading, and the count across from it.
+  static const TextStyle taskFormCardHeading = fieldLabel;
+  static const TextStyle taskFormCardCount = authDivider;
+
+  static const TextStyle taskFormNotes = body;
+  static const TextStyle taskFormSubtask = detailSubtask;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

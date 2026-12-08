@@ -1061,6 +1061,10 @@ abstract class TaskaraMetrics {
   /// Between the sheet's sides and its content.
   static const double sheetSidePadding = 16;
 
+  /// From the sheet's top line to where a sheet in keyboard mode cuts off the
+  /// content that scrolls up, clear of the handle.
+  static const double sheetScrollTop = 24;
+
   static const double sheetHandleWidth = 40;
   static const double sheetHandleHeight = 5;
   static const double sheetHandleRadius = 3;
@@ -1279,10 +1283,88 @@ abstract class TaskaraMetrics {
   /// 2 px at this size.
   static const double detailTitleStrike = 5 / 3;
 
+  // ── Add task sheet ────────────────────────────────────────────────────────
+
+  // What the sheet shares with the task detail sheet it takes from the
+  // `detail` values above.
+
+  /// Between the art tile and the category, between "Category" and its value,
+  /// and between the value and its chevron.
+  static const double taskFormHeaderGap = 12;
+  static const double taskFormCategoryValueTop = 3;
+  static const double taskFormCategoryChevronGap = 6;
+
+  /// The down chevron after a value that can be changed.
+  static const double taskFormChevronSize = 13;
+  static const double taskFormChevronStroke = 2.6;
+
+  /// How far the close X's tap area reaches past the content's right edge, so
+  /// that its strokes end 20 in from the screen's, as the bin's do. Its
+  /// strokes end 5 of its 24 units in from its box. Not a mockup value: the
+  /// mockup draws the X in a square.
+  static const double taskFormCloseBleed =
+      (sheetIconTapSize - sheetIconSize) / 2 +
+          sheetIconSize * 5 / 24 -
+          detailInset;
+
+  /// The opacities of the grey art shown before a category is chosen.
+  static const double taskFormArtStrongOpacity = 0.2;
+  static const double taskFormArtFaintOpacity = 0.12;
+
+  /// Above the title; its cursor; and its hint, which starts past the cursor.
+  static const double taskFormTitleTop = 16;
+  static const double taskFormCursorWidth = 2;
+  static const double taskFormCursorRadius = 1;
+  static const double taskFormCursorHeightFactor = 1.05;
+  static const double taskFormHintInset = 4;
+  static const double taskFormHintOpacity = 0.75;
+
+  /// Above the details card.
+  static const double taskFormDetailsTop = 14;
+
+  /// Above and below a cell of the details card, and right of a left cell's
+  /// chevron.
+  static const double taskFormCellPadding = 13;
+  static const double taskFormCellEnd = 14;
+
+  /// Under a card's 13 px heading. The mockup has 6 under "Notes" and 4 under
+  /// "Sub-tasks"; a row of that text is 16 high here and 15 in the browser, so
+  /// each gap is 1 short.
+  static const double taskFormNotesTextTop = 5;
+
+  static const EdgeInsets taskFormSubtasksPadding = EdgeInsets.fromLTRB(
+    detailCardSidePadding,
+    13,
+    detailCardSidePadding,
+    6,
+  );
+  static const double taskFormSubtaskRowsTop = 3;
+
+  /// The plus in the "Add a sub-task" circle.
+  static const double taskFormAddIconSize = 13;
+  static const double taskFormAddIconStroke = 2.8;
+
+  /// Above the tags; the height of a pill, border included; and the "+ Tag"
+  /// pill's plus.
+  static const double taskFormTagsTop = 12;
+  static const double taskFormTagHeight = 30;
+  static const double taskFormAddTagStart = 9;
+  static const double taskFormAddTagGap = 5;
+  static const double taskFormAddTagIconSize = 12;
+  static const double taskFormAddTagIconStroke = 2.8;
+
+  /// Where the fade behind the button reaches the sheet's fade colour, and
+  /// where it turns solid.
+  static const double taskFormBarFadeStop = 0.3;
+  static const double taskFormBarSolidStop = 0.6;
+
+  /// "Add task" with no title yet.
+  static const double taskFormDisabledOpacity = 0.4;
+
   // ── Delete confirmation ───────────────────────────────────────────────────
 
   /// Round the confirmation, under the handle. The system's bottom inset is
-  /// added below.
+  /// added below. The add-task sheet's discard question is laid out the same.
   static const EdgeInsets deleteSheetPadding = EdgeInsets.fromLTRB(24, 22, 24, 26);
 
   /// Under the title, under the body, and between the two actions.

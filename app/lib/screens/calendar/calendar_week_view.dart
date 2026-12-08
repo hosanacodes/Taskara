@@ -20,6 +20,7 @@ import '../../widgets/taskara/calendar/week_rows.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../../widgets/taskara/motion/taskara_motion.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
+import '../task/task_form_sheet.dart';
 
 /// The Calendar's Week view: a hero with the week's totals and a bar for each
 /// day, and under it a frosted sheet with a row of tasks for each day. A week
@@ -84,8 +85,9 @@ class _CalendarWeekViewState extends ConsumerState<CalendarWeekView> {
               selected.day + weeks * DateTime.daysPerWeek,
             ),
           ),
-          onAdd: () => context.push(
-            AppRoutes.taskNewDuePath(ref.read(calendarSelectedDayProvider)),
+          onAdd: () => showTaskFormSheet(
+            context,
+            initialDueDate: ref.read(calendarSelectedDayProvider),
           ),
         ),
       );

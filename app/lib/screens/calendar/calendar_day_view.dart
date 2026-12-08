@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../models/calendar_data.dart';
 import '../../models/category.dart';
 import '../../providers/calendar_providers.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/task_providers.dart';
-import '../../router/app_router.dart' show AppRoutes;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/calendar/calendar_empty.dart';
@@ -16,6 +14,7 @@ import '../../widgets/taskara/calendar/day_timeline.dart';
 import '../../widgets/taskara/calendar/week_strip.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../dashboard/dashboard_screen.dart' show TasksErrorCard;
+import '../task/task_form_sheet.dart';
 
 /// The Calendar's Day view: the selected day's week as a strip, and under it a
 /// frosted sheet with that day's tasks along a timeline, or an indigo block
@@ -111,10 +110,10 @@ class _CalendarDayViewState extends ConsumerState<CalendarDayView> {
                     : day.entries.isEmpty
                         ? _Empty(
                             isToday: day.date == DateUtils.dateOnly(now),
-                            onAdd: () => context.push(
-                              AppRoutes.taskNewDuePath(
-                                ref.read(calendarSelectedDayProvider),
-                              ),
+                            onAdd: () => showTaskFormSheet(
+                              context,
+                              initialDueDate:
+                                  ref.read(calendarSelectedDayProvider),
                             ),
                           )
                         : CalendarMorphBelow(
