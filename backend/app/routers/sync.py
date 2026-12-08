@@ -1,9 +1,10 @@
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.services.database import get_db
 from app.services.ownership import (
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 # Returned for unexpected failures, so database details never reach the client.
 GENERIC_SYNC_ERROR = "Could not apply change"
+
+# A longer tag name sent with a task is dropped.
+TAG_NAME_MAX_LENGTH = 50
 
 
 class SyncItemError(Exception):
@@ -73,8 +77,9 @@ def delta_sync(
     """
     since = _as_utc(since)
 
-    # Tasks updated or deleted since last sync (soft-deleted tasks carry deleted_at)
-    tasks = db.query(Task).filter(
+    # Tasks updated or deleted since last sync (soft-deleted tasks carry deleted_at).
+    # Their tags are loaded together, not with one query for each task.
+    tasks = db.query(Task).options(selectinload(Task.tags)).filter(
         Task.user_id == current_user.id,
         Task.updated_at > since,
     ).all()
@@ -196,9 +201,13 @@ def _require_id(entity_id) -> str:
 
 
 def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Session):
-    """Apply a single task change using last-write-wins."""
+    """
+    Apply a single task change using last-write-wins. A change that is stored
+    also sets the task's tags when the payload names them: see _set_task_tags.
+    """
     entity_id = _require_id(entity_id)
-    existing = db.query(Task).filter(
+    # With its tags, which every returned copy of the task carries.
+    existing = db.query(Task).options(selectinload(Task.tags)).filter(
         Task.id == entity_id,
         Task.user_id == user_id,
     ).first()
@@ -239,6 +248,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             updated_at=incoming_updated_at or datetime.now(timezone.utc),
         )
         db.add(task)
+        _set_task_tags(task, data, user_id, db)
         db.flush()
         return _task_out(task), False
 
@@ -264,8 +274,50 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             setattr(existing, dt_field, _parse_datetime(data[dt_field]))
 
     existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
+    _set_task_tags(existing, data, user_id, db)
     db.flush()
     return _task_out(existing), False
+
+
+def _set_task_tags(task: Task, data: dict, user_id: str, db: Session) -> None:
+    """
+    Link the task to exactly the tags the payload's "tag_names" names. Without
+    a list of strings under that key its links stay as they are. A name means
+    the user's tag of that exact name, the one with the smallest id when several
+    share it, or else a new tag.
+    """
+    names = _tag_names_in(data)
+    if names is None:
+        return
+
+    found = {}
+    if names:
+        for tag in db.query(Tag).filter(
+            Tag.user_id == user_id,
+            Tag.name.in_(names),
+        ).order_by(Tag.id):
+            found.setdefault(tag.name, tag)
+
+    task.tags = [
+        found.get(name) or Tag(id=str(uuid.uuid4()), user_id=user_id, name=name)
+        for name in names
+    ]
+
+
+def _tag_names_in(data: dict) -> Optional[list[str]]:
+    """
+    The payload's "tag_names", cleaned and without repeats, or None when the key
+    is absent or its value is not a list of strings.
+    """
+    value = data.get("tag_names")
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        return None
+    # As the app cleans them: no spaces round the name, no leading "#", lower case.
+    cleaned = (name.strip().lstrip("#").strip().lower() for name in value)
+    # A dict keeps the first of each name, in order.
+    return list(dict.fromkeys(
+        name for name in cleaned if 0 < len(name) <= TAG_NAME_MAX_LENGTH
+    ))
 
 
 def _sync_category(operation: str, entity_id: str, data: dict, user_id: str, db: Session):
