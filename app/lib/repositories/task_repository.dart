@@ -451,7 +451,9 @@ class TaskRepository {
   /// Status, completion time and sub-tasks are left alone. The start is
   /// cleared only when the due date changed. A null repeat stops the series
   /// at this task, which keeps its rule; otherwise repeat is saved as
-  /// [updateTask] does. Queues the task for sync.
+  /// [updateTask] does, except that a monthly rule on a day of the month is
+  /// left alone when neither the date nor the repeat changed. Queues the task
+  /// for sync.
   Future<Task> updateTaskFromForm({
     required String taskId,
     required TaskFormValues values,
@@ -492,7 +494,32 @@ class TaskRepository {
         subtasks: before.subtasks,
         recurrence: before.recurrence,
       );
-      final saved = await _applyRepeat(edited, repeat != null, repeat, now);
+
+      // A series on day 31 has its February task on the 28th. Taking the day
+      // from that date would move the whole series, so while the date and the
+      // repeat stay as they were, so does the rule.
+      final rule = before.recurrence;
+      final wasDue = before.dueAt;
+      final keepsRule = before.isRecurring &&
+          rule != null &&
+          rule.frequency == 'monthly' &&
+          rule.weekOfMonth == null &&
+          rule.dayOfMonth != null &&
+          repeat != null &&
+          repeat.frequency == 'monthly' &&
+          repeat.weekOfMonth == null &&
+          (repeat.dayOfMonth == null || repeat.dayOfMonth == rule.dayOfMonth) &&
+          repeat.interval == rule.interval &&
+          repeat.endDate == rule.endDate &&
+          repeat.maxCount == rule.maxCount &&
+          wasDue != null &&
+          dueAt != null &&
+          wasDue.year == dueAt.year &&
+          wasDue.month == dueAt.month &&
+          wasDue.day == dueAt.day;
+      final saved = keepsRule
+          ? edited
+          : await _applyRepeat(edited, repeat != null, repeat, now);
       return _writeTask(saved, now);
     });
   }

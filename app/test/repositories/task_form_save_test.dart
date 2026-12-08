@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -384,6 +385,101 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+  });
+
+  group('updateTaskFromForm on a monthly day 31 series', () {
+    late String taskId;
+    late String ruleId;
+
+    // The series' task for February 2027, which falls on the 28th.
+    setUp(() async {
+      final task = await repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'Pay rent',
+          date: DateTime(2027, 1, 31),
+          startMinutes: 9 * 60,
+          repeat: const RecurrenceSettings(frequency: 'monthly'),
+        ),
+      );
+      taskId = task.id;
+      ruleId = task.recurrenceId!;
+      await (db.update(db.tasksTable)..where((t) => t.id.equals(taskId))).write(
+        TasksTableCompanion(
+          dueAt: Value(DateTime(2027, 2, 28, 9).millisecondsSinceEpoch),
+        ),
+      );
+      await db.delete(db.syncQueueTable).go();
+    });
+
+    Future<RecurrenceRuleRow> rule() async =>
+        (await db.recurrenceRulesDao.getRuleById(ruleId))!;
+
+    /// Saves the task as the edit form does, which sends the repeat back with
+    /// the rule's day until the user changes it.
+    Future<void> save({
+      String title = 'Pay rent',
+      DateTime? date,
+      int startMinutes = 9 * 60,
+      int interval = 1,
+      int? dayOfMonth = 31,
+    }) =>
+        repo.updateTaskFromForm(
+          taskId: taskId,
+          values: TaskFormValues(
+            title: title,
+            date: date ?? DateTime(2027, 2, 28),
+            startMinutes: startMinutes,
+            repeat: RecurrenceSettings(
+              frequency: 'monthly',
+              interval: interval,
+              dayOfMonth: dayOfMonth,
+            ),
+          ),
+        );
+
+    test('a title change leaves the rule as it was', () async {
+      final before = await rule();
+      expect(before.dayOfMonth, 31);
+
+      await save(title: 'Pay the rent');
+      // The same, with a repeat that names no day.
+      await save(title: 'Rent', dayOfMonth: null);
+
+      expect(await rule(), before);
+      expect(await queued(recurrenceRuleEntity), isEmpty);
+      final row = (await db.tasksDao.getTaskById(taskId))!;
+      expect(row.title, 'Rent');
+      expect(row.isRecurring, isTrue);
+      expect(row.recurrenceId, ruleId);
+    });
+
+    test('a change of the time of day keeps the day 31', () async {
+      final before = await rule();
+
+      await save(startMinutes: 14 * 60 + 30);
+
+      expect(await rule(), before);
+      expect(await queued(recurrenceRuleEntity), isEmpty);
+      expect((await db.tasksDao.getTaskById(taskId))!.dueAt,
+          DateTime(2027, 2, 28, 14, 30).millisecondsSinceEpoch);
+    });
+
+    test('a moved date gives the rule the new day', () async {
+      await save(date: DateTime(2027, 3, 15));
+
+      expect((await rule()).dayOfMonth, 15);
+      expect((await queued(recurrenceRuleEntity)).single.operation, 'update');
+    });
+
+    test('a changed interval rewrites the rule with the due day', () async {
+      await save(interval: 2);
+
+      final after = await rule();
+      expect(after.interval, 2);
+      expect(after.dayOfMonth, 28);
+      expect((await queued(recurrenceRuleEntity)).single.operation, 'update');
     });
   });
 }
