@@ -1353,6 +1353,13 @@ abstract class TaskaraMetrics {
   static const double taskFormAddTagIconSize = 12;
   static const double taskFormAddTagIconStroke = 2.8;
 
+  /// The longest tag name the field takes.
+  static const int taskFormTagMaxLength = 24;
+
+  /// When a sub-task or tag field is scrolled to again, after it opens: by
+  /// then a picker that was open has closed. Not a mockup value.
+  static const int taskFormEntryRevealMs = 300;
+
   /// Where the fade behind the button reaches the sheet's fade colour, and
   /// where it turns solid.
   static const double taskFormBarFadeStop = 0.3;

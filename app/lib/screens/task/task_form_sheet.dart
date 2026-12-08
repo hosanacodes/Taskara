@@ -18,6 +18,7 @@ import '../../widgets/taskara/frosted_card.dart';
 import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/sheet/taskara_sheet.dart';
 import 'new_category_sheet.dart';
+import 'task_form_entries.dart';
 import 'task_form_pickers.dart';
 
 /// Opens the sheet that adds a task. The day of [initialDueDate] fills in its
@@ -59,9 +60,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
 
   TaskRepeat _repeat = TaskRepeat.never;
 
-  // The entry rows that change these are not built yet.
-  final List<String> _tagNames = const [];
-  final List<String> _subtaskTitles = const [];
+  final TaskFormEntries _subtasks = TaskFormEntries.subtasks();
+  final TaskFormEntries _tags = TaskFormEntries.tags();
 
   /// The open picker, if any.
   _Picker? _open;
@@ -73,6 +73,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     _title.dispose();
     _notes.dispose();
     _notesFocus.dispose();
+    _subtasks.dispose();
+    _tags.dispose();
     super.dispose();
   }
 
@@ -130,6 +132,17 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     _choose(() => _categoryId = id);
   }
 
+  /// Before a sub-task or a tag is typed in, any picker closes. The other
+  /// list's field closes itself as the focus moves from it to the new one.
+  /// Closing it first would leave no field focused, and drop the keyboard.
+  void _startEntry() => setState(() => _open = null);
+
+  /// Takes what is still being typed into its list.
+  void _keepEntries() {
+    _subtasks.close();
+    _tags.close();
+  }
+
   // A wheel may still be spinning after its picker was told to close.
   void _moveStart(int minutes) {
     if (_open != _Picker.time) return;
@@ -152,8 +165,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       startMinutes: _startMinutes,
       durationMins: _durationMins,
       categoryId: _categoryId,
-      tagNames: _tagNames,
-      subtaskTitles: _subtaskTitles,
+      tagNames: _tags.items,
+      subtaskTitles: _subtasks.items,
       repeat: _repeat.settingsFor(_date),
     );
   }
@@ -187,6 +200,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   Future<void> _save() async {
     if (_saving || _title.text.trim().isEmpty) return;
     _saving = true;
+    _keepEntries();
     try {
       await ref.read(taskNotifierProvider.notifier).createTaskFromForm(
             userId: ref.read(currentUserIdProvider) ?? 'guest',
@@ -217,11 +231,18 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  /// Whether the sheet may close now. It asks first if something was typed.
+  /// Whether the sheet may close now. It asks first if something was typed, in
+  /// the title or notes, or as a sub-task or tag.
   Future<bool> _mayClose() async {
     // The save closes the sheet itself.
     if (_saving) return false;
-    if (_title.text.trim().isEmpty && _notes.text.trim().isEmpty) return true;
+    _keepEntries();
+    if (_title.text.trim().isEmpty &&
+        _notes.text.trim().isEmpty &&
+        _subtasks.items.isEmpty &&
+        _tags.items.isEmpty) {
+      return true;
+    }
     final discard = await showTaskaraSheet<bool>(
       context,
       builder: (_) => const _DiscardSheet(),
@@ -323,8 +344,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 const SizedBox(height: TaskaraMetrics.detailCardGap),
                 _NotesCard(controller: _notes, focusNode: _notesFocus),
                 const SizedBox(height: TaskaraMetrics.detailCardGap),
-                _SubtasksCard(titles: _subtaskTitles),
-                _Tags(names: _tagNames),
+                TaskFormSubtasks(entries: _subtasks, onStart: _startEntry),
+                TaskFormTags(entries: _tags, onStart: _startEntry),
               ],
             ),
           ),
@@ -836,167 +857,6 @@ class _NotesCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// The sub-tasks to be made with the task, and the quiet row that will add
-/// one.
-class _SubtasksCard extends StatelessWidget {
-  const _SubtasksCard({required this.titles});
-
-  final List<String> titles;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-
-    return FrostedCard(
-      radius: TaskaraMetrics.detailCardRadius,
-      padding: TaskaraMetrics.taskFormSubtasksPadding,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Sub-tasks',
-                style: TaskaraText.taskFormCardHeading.copyWith(color: tokens.mut),
-              ),
-              if (titles.isNotEmpty)
-                Text(
-                  '${titles.length}',
-                  style: TaskaraText.taskFormCardCount.copyWith(color: tokens.mut2),
-                ),
-            ],
-          ),
-          const SizedBox(height: TaskaraMetrics.taskFormSubtaskRowsTop),
-          for (final title in titles)
-            _SubtaskLine(
-              leading: const SubtaskCircle(done: false),
-              title: title,
-              color: tokens.ink,
-            ),
-          _SubtaskLine(
-            leading: Container(
-              width: TaskaraMetrics.subtaskCircleSize,
-              height: TaskaraMetrics.subtaskCircleSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tokens.chipind,
-                shape: BoxShape.circle,
-              ),
-              child: IconTheme(
-                data: IconThemeData(color: tokens.indt),
-                child: const SheetIcon(
-                  SheetIconKind.plus,
-                  size: TaskaraMetrics.taskFormAddIconSize,
-                  strokeWidth: TaskaraMetrics.taskFormAddIconStroke,
-                ),
-              ),
-            ),
-            title: 'Add a sub-task',
-            color: tokens.indt,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SubtaskLine extends StatelessWidget {
-  const _SubtaskLine({
-    required this.leading,
-    required this.title,
-    required this.color,
-  });
-
-  final Widget leading;
-  final String title;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: TaskaraMetrics.detailSubtaskRowPadding,
-      ),
-      child: Row(
-        children: [
-          leading,
-          const SizedBox(width: TaskaraMetrics.detailSubtaskGap),
-          Expanded(
-            child: Text(
-              title,
-              style: TaskaraText.taskFormSubtask.copyWith(color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The task's tags, and the quiet pill that will add one.
-class _Tags extends StatelessWidget {
-  const _Tags({required this.names});
-
-  final List<String> names;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        TaskaraMetrics.detailInset,
-        TaskaraMetrics.taskFormTagsTop,
-        TaskaraMetrics.detailInset,
-        0,
-      ),
-      child: Wrap(
-        spacing: TaskaraMetrics.detailTagGap,
-        runSpacing: TaskaraMetrics.detailTagGap,
-        children: [
-          for (final name in names)
-            TagPill(label: '#$name', height: TaskaraMetrics.taskFormTagHeight),
-          Container(
-            height: TaskaraMetrics.taskFormTagHeight,
-            padding: const EdgeInsets.only(
-              left: TaskaraMetrics.taskFormAddTagStart,
-              right: TaskaraMetrics.tagPillSidePadding,
-            ),
-            decoration: BoxDecoration(
-              color: tokens.btn,
-              borderRadius: BorderRadius.circular(TaskaraMetrics.tagPillRadius),
-              border: Border.all(
-                color: tokens.btnline,
-                width: TaskaraMetrics.buttonBorderWidth,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconTheme(
-                  data: IconThemeData(color: tokens.indt),
-                  child: const SheetIcon(
-                    SheetIconKind.plus,
-                    size: TaskaraMetrics.taskFormAddTagIconSize,
-                    strokeWidth: TaskaraMetrics.taskFormAddTagIconStroke,
-                  ),
-                ),
-                const SizedBox(width: TaskaraMetrics.taskFormAddTagGap),
-                Text(
-                  'Tag',
-                  style: TaskaraText.tagPill.copyWith(color: tokens.indt),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
