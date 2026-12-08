@@ -316,9 +316,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
-      // Task detail is primarily opened via TaskDetailScreen.show(context, id)
-      // as a draggable bottom sheet. This route is kept only as a deep-link
-      // fallback — it renders the full-screen variant.
+      // Task detail is mostly opened as a sheet via
+      // TaskDetailScreen.show(context, id). Search opens this route instead,
+      // which renders the full page.
       GoRoute(
         path: AppRoutes.taskDetail,
         pageBuilder: (context, state) {

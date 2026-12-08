@@ -1,6 +1,5 @@
 // lib/screens/task/task_detail_screen.dart
 
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,26 +31,18 @@ import 'package:taskara/widgets/taskara/sheet/taskara_sheet.dart';
 class TaskDetailScreen extends ConsumerStatefulWidget {
   final String taskId;
 
-  /// When true the widget renders as a bottom sheet panel (no Scaffold/AppBar).
-  /// Pass [scrollController] from DraggableScrollableSheet so scroll and drag
-  /// work together seamlessly.
-  final bool asSheet;
-  final ScrollController? scrollController;
-
   const TaskDetailScreen({
     super.key,
     required this.taskId,
-    this.asSheet = false,
-    this.scrollController,
   });
 
-  // ── Static helper — open as a draggable bottom sheet ─────────────────────
+  // ── Static helper — open the task detail sheet ───────────────────────────
   //
   // Usage (in any widget):
   //   TaskDetailScreen.show(context, task.id);
   //
-  // Replace every: context.push(AppRoutes.taskDetailPath(task.id))
-  // With:          TaskDetailScreen.show(context, task.id)
+  // This opens TaskDetailSheet. The widget itself is the full page that
+  // search opens through the /task/:id route.
 
   static Future<void> show(BuildContext context, String taskId) {
     return TaskDetailSheet.show(context, taskId);
@@ -69,28 +60,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     final taskAsync = ref.watch(taskByIdProvider(widget.taskId));
 
     return taskAsync.when(
-      loading: () => widget.asSheet
-          ? const _SheetLoadingState()
-          : const _LoadingScaffold(),
-      error: (_, __) => widget.asSheet
-          ? _SheetErrorState(onClose: () => Navigator.pop(context))
-          : _ErrorScaffold(onBack: () => context.pop()),
+      loading: () => const _LoadingScaffold(),
+      error: (_, __) => _ErrorScaffold(onBack: () => context.pop()),
       data: (task) {
         if (task == null) {
-          return widget.asSheet
-              ? _SheetErrorState(onClose: () => Navigator.pop(context))
-              : _ErrorScaffold(onBack: () => context.pop());
-        }
-
-        if (widget.asSheet) {
-          return _DetailSheet(
-            task: task,
-            scrollController: widget.scrollController,
-            isChangingStatus: _isChangingStatus,
-            onStatusChange: _changeStatus,
-            onDelete: () => _showDeleteSheet(task),
-            onEdit: () => openTaskEditFromSheet(context, task.id),
-          );
+          return _ErrorScaffold(onBack: () => context.pop());
         }
 
         return _DetailScaffold(
@@ -141,178 +115,11 @@ void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Bottom sheet variant — glass container with drag handle
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _DetailSheet extends StatelessWidget {
-  final Task task;
-  final ScrollController? scrollController;
-  final bool isChangingStatus;
-  final void Function(Task, String) onStatusChange;
-  final VoidCallback onDelete;
-  final VoidCallback onEdit;
-
-  const _DetailSheet({
-    required this.task,
-    required this.scrollController,
-    required this.isChangingStatus,
-    required this.onStatusChange,
-    required this.onDelete,
-    required this.onEdit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withOpacity(0.08)
-                : Colors.white.withOpacity(0.75),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withOpacity(isDark ? 0.14 : 0.55),
-                width: 1.5,
-              ),
-            ),
-          ),
-          child: Column(
-            children: [
-              // ── Drag handle + top bar ─────────────────────────────────────
-              _SheetTopBar(
-                primary: primary,
-                secondary: secondary,
-                onEdit: onEdit,
-                onClose: () => Navigator.pop(context),
-              ),
-
-              // ── Scrollable content ────────────────────────────────────────
-              Expanded(
-                child: _DetailContent(
-                  task: task,
-                  scrollController: scrollController,
-                  isChangingStatus: isChangingStatus,
-                  onStatusChange: onStatusChange,
-                  onDelete: onDelete,
-                  isDark: isDark,
-                  primary: primary,
-                  secondary: secondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Sheet top bar — drag handle + title row + edit/close actions
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SheetTopBar extends StatelessWidget {
-  final Color primary;
-  final Color secondary;
-  final VoidCallback onEdit;
-  final VoidCallback onClose;
-
-  const _SheetTopBar({
-    required this.primary,
-    required this.secondary,
-    required this.onEdit,
-    required this.onClose,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
-      child: Column(
-        children: [
-          // Drag handle
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: primary.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          // Edit / close row
-          Row(
-            children: [
-              Text(
-                'Task',
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: secondary,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const Spacer(),
-              TextButton(
-                onPressed: onEdit,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accent,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'Edit',
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              GestureDetector(
-                onTap: onClose,
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: primary.withOpacity(0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: secondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Shared scrollable content — used by both sheet and full-screen variants
+// Scrollable content of the full page
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DetailContent extends ConsumerWidget {
   final Task task;
-  final ScrollController? scrollController;
   final bool isChangingStatus;
   final void Function(Task, String) onStatusChange;
   final VoidCallback onDelete;
@@ -322,7 +129,6 @@ class _DetailContent extends ConsumerWidget {
 
   const _DetailContent({
     required this.task,
-    required this.scrollController,
     required this.isChangingStatus,
     required this.onStatusChange,
     required this.onDelete,
@@ -339,7 +145,6 @@ class _DetailContent extends ConsumerWidget {
     final category = categoryAsync.value;
 
     return SingleChildScrollView(
-      controller: scrollController,
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
       child: Column(
@@ -391,7 +196,7 @@ class _DetailContent extends ConsumerWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Full-screen scaffold variant (kept for router deep-link fallback)
+// Full page scaffold (opened by search through the /task/:id route)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DetailScaffold extends ConsumerWidget {
@@ -424,7 +229,6 @@ class _DetailScaffold extends ConsumerWidget {
       ),
       body: _DetailContent(
         task: task,
-        scrollController: null,
         isChangingStatus: isChangingStatus,
         onStatusChange: onStatusChange,
         onDelete: onDelete,
@@ -1131,53 +935,6 @@ class _DeleteSheet extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Sheet loading / error states
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SheetLoadingState extends StatelessWidget {
-  const _SheetLoadingState();
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: Container(
-        color: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0E8FD),
-        child: const Center(
-          child: CircularProgressIndicator(color: AppColors.accent),
-        ),
-      ),
-    );
-  }
-}
-
-class _SheetErrorState extends StatelessWidget {
-  final VoidCallback onClose;
-  const _SheetErrorState({required this.onClose});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark   = Theme.of(context).brightness == Brightness.dark;
-    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: Container(
-        color: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0E8FD),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text('Task not found', style: TextStyle(fontFamily: 'Nunito', color: secondary)),
-            const SizedBox(height: 16),
-            TextButton(onPressed: onClose, child: const Text('Close')),
           ],
         ),
       ),

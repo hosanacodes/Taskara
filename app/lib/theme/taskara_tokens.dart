@@ -291,11 +291,6 @@ abstract class TaskaraAccents {
   /// The 1 px light edge along the tile's top.
   static const Color logoTileRim = Color.fromRGBO(255, 255, 255, 0.3);
 
-  // ── Back button over a photo ──────────────────────────────────────────────
-
-  static const Color photoButtonFill = Color.fromRGBO(255, 255, 255, 0.22);
-  static const Color photoButtonBorder = Color.fromRGBO(255, 255, 255, 0.45);
-
   // ── Continue with Google ──────────────────────────────────────────────────
 
   /// The button is white with dark text in light and dark alike.
