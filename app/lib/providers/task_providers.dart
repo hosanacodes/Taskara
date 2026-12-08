@@ -4,7 +4,9 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/dashboard_data.dart';
+import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_detail_data.dart';
 import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
@@ -160,6 +162,15 @@ final taskByIdProvider =
   return ref.watch(taskRepositoryProvider).watchTaskById(taskId);
 });
 
+/// Task by ID that notifies on every emission; [Task] equality by id hides some.
+final taskDetailProvider =
+    StreamProvider.family<TaskDetailSnapshot?, String>((ref, taskId) {
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchTaskById(taskId)
+      .map((task) => task == null ? null : TaskDetailSnapshot(task));
+});
+
 // ── Search providers ──────────────────────────────────────────────────────────
 
 /// Holds the current search query string.
@@ -276,6 +287,18 @@ class TaskNotifier extends AsyncNotifier<void> {
 
   /// Soft-delete a task.
   Future<void> deleteTask(String taskId) => _repo.deleteTask(taskId);
+
+  /// Add a sub-task to a task; null when the title is blank.
+  Future<Subtask?> addSubtask(String taskId, String title) =>
+      _repo.addSubtask(taskId, title);
+
+  /// Mark a sub-task done or not done.
+  Future<void> setSubtaskDone(String subtaskId, bool isDone) =>
+      _repo.setSubtaskDone(subtaskId, isDone);
+
+  /// Delete a sub-task.
+  Future<void> deleteSubtask(String subtaskId) =>
+      _repo.deleteSubtask(subtaskId);
 }
 
 /// The task notifier — screens use this to create, update, delete tasks.

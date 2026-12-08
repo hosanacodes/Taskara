@@ -11,6 +11,7 @@ from app.services.ownership import (
     RecurrenceRuleNotAllowed,
     check_task_category,
     check_task_recurrence,
+    find_task_for_user,
 )
 from app.core.dependencies import get_current_user
 from app.models.user import User
@@ -18,10 +19,12 @@ from app.models.task import Task
 from app.models.category import Category
 from app.models.tag import Tag
 from app.models.recurrence import RecurrenceRule
+from app.models.subtask import Subtask
 from app.schemas.task import TaskResponse
 from app.schemas.category import ICON_MAX_LENGTH, CategoryResponse
 from app.schemas.tag import TagResponse
 from app.schemas.recurrence import RecurrenceRuleResponse, RecurrenceRuleSyncIn
+from app.schemas.subtask import SubtaskResponse, SubtaskSyncIn
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -48,6 +51,11 @@ def _category_out(category: Category) -> dict:
 def _rule_out(rule: RecurrenceRule) -> dict:
     """Serialise a recurrence rule the same way for every sync response (datetimes carry a zone)."""
     return RecurrenceRuleResponse.model_validate(rule).model_dump(mode="json")
+
+
+def _subtask_out(subtask: Subtask) -> dict:
+    """Serialise a sub-task the same way for every sync response (datetimes carry a zone)."""
+    return SubtaskResponse.model_validate(subtask).model_dump(mode="json")
 
 
 # ── Delta Sync ────────────────────────────────────────────────────────────────
@@ -87,12 +95,21 @@ def delta_sync(
         RecurrenceRule.user_id == current_user.id,
     ).all()
 
+    # Sub-tasks updated or deleted since last sync (soft-deleted ones carry
+    # deleted_at). They have no owner of their own: the task's owner counts,
+    # whether or not the task is deleted.
+    subtasks = db.query(Subtask).join(Task, Subtask.task_id == Task.id).filter(
+        Task.user_id == current_user.id,
+        Subtask.updated_at > since,
+    ).all()
+
     return {
         "server_time": datetime.now(timezone.utc).isoformat(),
         "tasks": [_task_out(t) for t in tasks],
         "categories": [_category_out(c) for c in categories],
         "tags": [TagResponse.model_validate(t) for t in tags],
         "recurrence_rules": [_rule_out(r) for r in rules],
+        "subtasks": [_subtask_out(s) for s in subtasks],
     }
 
 
@@ -114,7 +131,7 @@ def batch_sync(
     results = []
 
     for change in changes:
-        entity_type = change.get("entity_type")   # 'task' | 'category' | 'tag' | 'recurrence_rule'
+        entity_type = change.get("entity_type")   # 'task' | 'category' | 'tag' | 'recurrence_rule' | 'subtask'
         operation   = change.get("operation")     # 'create' | 'update' | 'delete'
         data        = change.get("payload") or {}
         entity_id   = change.get("entity_id")
@@ -129,6 +146,8 @@ def batch_sync(
                     result, server_newer = _sync_tag(operation, entity_id, data, current_user.id, db)
                 elif entity_type == "recurrence_rule":
                     result, server_newer = _sync_recurrence_rule(operation, entity_id, data, current_user.id, db)
+                elif entity_type == "subtask":
+                    result, server_newer = _sync_subtask(operation, entity_id, data, current_user.id, db)
                 else:
                     raise SyncItemError(f"Unknown entity type: {entity_type}")
 
@@ -390,6 +409,84 @@ def _sync_recurrence_rule(operation: str, entity_id: str, data: dict, user_id: s
 
     db.flush()
     return _rule_out(rule), False
+
+
+def _sync_subtask(operation: str, entity_id: str, data: dict, user_id: str, db: Session):
+    """
+    Apply a single sub-task change using last-write-wins. A sub-task has no
+    owner of its own: its task's owner counts. The task's updated_at is never
+    changed here.
+    """
+    entity_id = _require_id(entity_id)
+    # Looked up without the user, so an id already used elsewhere is seen.
+    existing = db.query(Subtask).filter(Subtask.id == entity_id).first()
+    owned = existing is not None and db.query(Task.id).filter(
+        Task.id == existing.task_id,
+        Task.user_id == user_id,
+    ).first() is not None
+
+    if operation == "delete":
+        # A sub-task that is absent, already deleted or not the caller's
+        # counts as deleted; nothing is written.
+        if owned and existing.deleted_at is None:
+            now = datetime.now(timezone.utc)
+            existing.deleted_at = now
+            existing.updated_at = now
+            db.flush()
+        return {"id": entity_id, "deleted": True}, False
+
+    if operation not in ("create", "update"):
+        raise SyncItemError(f"Unknown operation: {operation}")
+
+    try:
+        subtask_in = SubtaskSyncIn.model_validate(data)
+    except ValidationError as e:
+        first = e.errors()[0]
+        field = ".".join(str(part) for part in first["loc"]) or "subtask"
+        raise SyncItemError(f"Invalid subtask: {field}: {first['msg']}")
+    if subtask_in.id is not None and subtask_in.id != entity_id:
+        raise SyncItemError("Invalid subtask: id does not match entity_id")
+
+    task, task_deleted = find_task_for_user(db, user_id, subtask_in.task_id)
+    if task is None:
+        # The app retries once the task itself has reached the server.
+        raise SyncItemError("Task not found")
+    if task_deleted:
+        # Nothing is stored under a deleted task; the change is done with.
+        return {"id": entity_id, "task_id": task.id, "task_deleted": True}, False
+
+    if existing is not None and (not owned or existing.task_id != task.id):
+        # Same answer for another user's sub-task and for one of the caller's
+        # other tasks: nothing about it leaks, and it never moves.
+        raise SyncItemError("Subtask belongs to another task")
+
+    incoming_updated_at = _parse_datetime(subtask_in.updated_at)
+
+    if existing is None:
+        subtask = Subtask(
+            id=entity_id,
+            task_id=task.id,
+            title=subtask_in.title,
+            is_done=subtask_in.is_done,
+            position=subtask_in.position,
+            created_at=_parse_datetime(subtask_in.created_at) or datetime.now(timezone.utc),
+            updated_at=incoming_updated_at or datetime.now(timezone.utc),
+        )
+        db.add(subtask)
+        db.flush()
+        return _subtask_out(subtask), False
+
+    # Last-write-wins — only update if incoming is newer.
+    if incoming_updated_at and existing.updated_at and incoming_updated_at <= existing.updated_at:
+        return _subtask_out(existing), True
+
+    # A deleted sub-task takes the change and stays deleted.
+    existing.title = subtask_in.title
+    existing.is_done = subtask_in.is_done
+    existing.position = subtask_in.position
+    existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
+    db.flush()
+    return _subtask_out(existing), False
 
 
 def _as_utc(value: datetime) -> datetime:

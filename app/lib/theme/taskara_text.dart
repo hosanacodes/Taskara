@@ -377,6 +377,81 @@ abstract class TaskaraText {
   static const TextStyle calendarEmptyLetter = navLabelInactive;
   static const TextStyle calendarEmptyLetterMarked = calendarNowLabel;
 
+  // ── Task detail sheet ─────────────────────────────────────────────────────
+
+  static const TextStyle detailTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 24,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.24, // -0.01em
+    height: 1.2,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// The status under the title, and the category name across from it.
+  static const TextStyle detailStatus = authSwitchAction;
+  static const TextStyle detailCategory = greetingDate;
+
+  /// "When", "Duration", "Priority" and "Repeats".
+  static const TextStyle detailLabel = navLabelInactive;
+
+  /// "Overdue" across from "When".
+  static const TextStyle detailOverdue = fieldLabel;
+
+  /// The date and the time, and the three values under them.
+  static const TextStyle detailWhen = calendarDayNumber;
+  static const TextStyle detailFact = authLink;
+
+  /// A card's heading, and the count across from it.
+  static const TextStyle detailCardHeading = fieldLabel;
+  static const TextStyle detailCardCount = authDivider;
+
+  static const TextStyle detailNotes = authLine;
+
+  static const TextStyle detailSubtask = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle tagPill = authDivider;
+
+  /// The first line of an empty block in the sheet, and the line under it for
+  /// a task with a title alone and for one with no sub-tasks.
+  static const TextStyle detailEmptyTitle = authLink;
+  static const TextStyle detailBareLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.45,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle detailNoSubtasksLine = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle sheetPill = authLink;
+
+  /// A short sheet's title, the line under it, and its text action.
+  static const TextStyle sheetTitle = greeting;
+  static const TextStyle sheetBody = authLine;
+  static const TextStyle sheetTextAction = authLink;
+
+  static const TextStyle sheetAction = rowTitle;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

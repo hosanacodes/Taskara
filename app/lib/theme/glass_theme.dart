@@ -107,13 +107,11 @@ class GlassContainer extends StatelessWidget {
 /// Spacing and radius constants — used throughout the app.
 abstract class AppSpacing {
   static const double spaceXS  = 4.0;
-  static const double spaceSM  = 8.0;
   static const double spaceMD  = 16.0;
   static const double spaceLG  = 24.0;
   static const double spaceXL  = 32.0;
   static const double spaceXXL = 48.0;
 
-  static const double radiusSM   = 8.0;
   static const double radiusMD   = 12.0;
   static const double radiusLG   = 20.0;
   static const double radiusXL   = 28.0;

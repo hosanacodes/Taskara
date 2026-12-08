@@ -28,6 +28,13 @@ class Task(Base):
     # Relationships
     user       = relationship("User", back_populates="tasks")
     category   = relationship("Category", back_populates="tasks")
-    subtasks   = relationship("Subtask", back_populates="task", cascade="all, delete-orphan", order_by="Subtask.position")
+    # Live sub-tasks only: soft-deleted ones never appear in this list.
+    subtasks   = relationship(
+        "Subtask",
+        primaryjoin="and_(Subtask.task_id == Task.id, Subtask.deleted_at.is_(None))",
+        back_populates="task",
+        cascade="all, delete-orphan",
+        order_by="Subtask.position",
+    )
     tags       = relationship("Tag", secondary=task_tags, back_populates="tasks")
     recurrence = relationship("RecurrenceRule", back_populates="tasks")

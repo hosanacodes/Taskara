@@ -1703,9 +1703,15 @@ class $SubtasksTableTable extends SubtasksTable
   late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
       'updated_at', aliasedName, false,
       type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _deletedAtMeta =
+      const VerificationMeta('deletedAt');
+  @override
+  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
+      'deleted_at', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns =>
-      [id, taskId, title, isDone, position, createdAt, updatedAt];
+      [id, taskId, title, isDone, position, createdAt, updatedAt, deletedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1753,6 +1759,10 @@ class $SubtasksTableTable extends SubtasksTable
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('deleted_at')) {
+      context.handle(_deletedAtMeta,
+          deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta));
+    }
     return context;
   }
 
@@ -1776,6 +1786,8 @@ class $SubtasksTableTable extends SubtasksTable
           .read(DriftSqlType.int, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}updated_at'])!,
+      deletedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}deleted_at']),
     );
   }
 
@@ -1793,6 +1805,7 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
   final int position;
   final int createdAt;
   final int updatedAt;
+  final int? deletedAt;
   const SubtaskRow(
       {required this.id,
       required this.taskId,
@@ -1800,7 +1813,8 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
       required this.isDone,
       required this.position,
       required this.createdAt,
-      required this.updatedAt});
+      required this.updatedAt,
+      this.deletedAt});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1811,6 +1825,9 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
     map['position'] = Variable<int>(position);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<int>(deletedAt);
+    }
     return map;
   }
 
@@ -1823,6 +1840,9 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
       position: Value(position),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
     );
   }
 
@@ -1837,6 +1857,7 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
       position: serializer.fromJson<int>(json['position']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
     );
   }
   @override
@@ -1850,6 +1871,7 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
       'position': serializer.toJson<int>(position),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
+      'deletedAt': serializer.toJson<int?>(deletedAt),
     };
   }
 
@@ -1860,7 +1882,8 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
           bool? isDone,
           int? position,
           int? createdAt,
-          int? updatedAt}) =>
+          int? updatedAt,
+          Value<int?> deletedAt = const Value.absent()}) =>
       SubtaskRow(
         id: id ?? this.id,
         taskId: taskId ?? this.taskId,
@@ -1869,6 +1892,7 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
         position: position ?? this.position,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
+        deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
       );
   SubtaskRow copyWithCompanion(SubtasksTableCompanion data) {
     return SubtaskRow(
@@ -1879,6 +1903,7 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
       position: data.position.present ? data.position.value : this.position,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
   }
 
@@ -1891,14 +1916,15 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
           ..write('isDone: $isDone, ')
           ..write('position: $position, ')
           ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, taskId, title, isDone, position, createdAt, updatedAt);
+  int get hashCode => Object.hash(
+      id, taskId, title, isDone, position, createdAt, updatedAt, deletedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1909,7 +1935,8 @@ class SubtaskRow extends DataClass implements Insertable<SubtaskRow> {
           other.isDone == this.isDone &&
           other.position == this.position &&
           other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt);
 }
 
 class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
@@ -1920,6 +1947,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
   final Value<int> position;
   final Value<int> createdAt;
   final Value<int> updatedAt;
+  final Value<int?> deletedAt;
   final Value<int> rowid;
   const SubtasksTableCompanion({
     this.id = const Value.absent(),
@@ -1929,6 +1957,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
     this.position = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SubtasksTableCompanion.insert({
@@ -1939,6 +1968,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
     this.position = const Value.absent(),
     required int createdAt,
     required int updatedAt,
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         taskId = Value(taskId),
@@ -1953,6 +1983,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
     Expression<int>? position,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
+    Expression<int>? deletedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1963,6 +1994,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
       if (position != null) 'position': position,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1975,6 +2007,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
       Value<int>? position,
       Value<int>? createdAt,
       Value<int>? updatedAt,
+      Value<int?>? deletedAt,
       Value<int>? rowid}) {
     return SubtasksTableCompanion(
       id: id ?? this.id,
@@ -1984,6 +2017,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
       position: position ?? this.position,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2012,6 +2046,9 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<int>(updatedAt.value);
     }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(deletedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2028,6 +2065,7 @@ class SubtasksTableCompanion extends UpdateCompanion<SubtaskRow> {
           ..write('position: $position, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4120,6 +4158,7 @@ typedef $$SubtasksTableTableCreateCompanionBuilder = SubtasksTableCompanion
   Value<int> position,
   required int createdAt,
   required int updatedAt,
+  Value<int?> deletedAt,
   Value<int> rowid,
 });
 typedef $$SubtasksTableTableUpdateCompanionBuilder = SubtasksTableCompanion
@@ -4131,6 +4170,7 @@ typedef $$SubtasksTableTableUpdateCompanionBuilder = SubtasksTableCompanion
   Value<int> position,
   Value<int> createdAt,
   Value<int> updatedAt,
+  Value<int?> deletedAt,
   Value<int> rowid,
 });
 
@@ -4182,6 +4222,9 @@ class $$SubtasksTableTableFilterComposer
   ColumnFilters<int> get updatedAt => $composableBuilder(
       column: $table.updatedAt, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<int> get deletedAt => $composableBuilder(
+      column: $table.deletedAt, builder: (column) => ColumnFilters(column));
+
   $$TasksTableTableFilterComposer get taskId {
     final $$TasksTableTableFilterComposer composer = $composerBuilder(
         composer: this,
@@ -4230,6 +4273,9 @@ class $$SubtasksTableTableOrderingComposer
   ColumnOrderings<int> get updatedAt => $composableBuilder(
       column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+      column: $table.deletedAt, builder: (column) => ColumnOrderings(column));
+
   $$TasksTableTableOrderingComposer get taskId {
     final $$TasksTableTableOrderingComposer composer = $composerBuilder(
         composer: this,
@@ -4277,6 +4323,9 @@ class $$SubtasksTableTableAnnotationComposer
 
   GeneratedColumn<int> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 
   $$TasksTableTableAnnotationComposer get taskId {
     final $$TasksTableTableAnnotationComposer composer = $composerBuilder(
@@ -4329,6 +4378,7 @@ class $$SubtasksTableTableTableManager extends RootTableManager<
             Value<int> position = const Value.absent(),
             Value<int> createdAt = const Value.absent(),
             Value<int> updatedAt = const Value.absent(),
+            Value<int?> deletedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               SubtasksTableCompanion(
@@ -4339,6 +4389,7 @@ class $$SubtasksTableTableTableManager extends RootTableManager<
             position: position,
             createdAt: createdAt,
             updatedAt: updatedAt,
+            deletedAt: deletedAt,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -4349,6 +4400,7 @@ class $$SubtasksTableTableTableManager extends RootTableManager<
             Value<int> position = const Value.absent(),
             required int createdAt,
             required int updatedAt,
+            Value<int?> deletedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               SubtasksTableCompanion.insert(
@@ -4359,6 +4411,7 @@ class $$SubtasksTableTableTableManager extends RootTableManager<
             position: position,
             createdAt: createdAt,
             updatedAt: updatedAt,
+            deletedAt: deletedAt,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0

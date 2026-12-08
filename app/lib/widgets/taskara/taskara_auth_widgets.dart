@@ -116,7 +116,7 @@ class _PhotoShape {
 ///
 /// The photo is the one for the current theme, as wide as the space it is
 /// given. [fade] is how strong the indigo fade along its bottom edge is, and
-/// [button] sits [TaskaraMetrics.photoButtonInset] from its top left corner.
+/// [button] sits [TaskaraMetrics.photoBackTapInset] from its top left corner.
 class _AuthPhoto extends StatelessWidget {
   const _AuthPhoto({required this.shape, this.fade = 0, this.button});
 
@@ -200,8 +200,8 @@ class _AuthPhoto extends StatelessWidget {
                 ),
               if (button != null)
                 Positioned(
-                  left: TaskaraMetrics.photoButtonInset,
-                  top: TaskaraMetrics.photoButtonInset,
+                  left: TaskaraMetrics.photoBackTapInset,
+                  top: TaskaraMetrics.photoBackTapInset,
                   child: button!,
                 ),
             ],
@@ -356,7 +356,8 @@ class _CssAngleGradient extends LinearGradient {
   }
 }
 
-/// The frosted back button over a photo.
+/// The back arrow over a photo: the arrow alone, in a square tap area with
+/// round press feedback.
 class TaskaraPhotoBackButton extends StatelessWidget {
   const TaskaraPhotoBackButton({
     super.key,
@@ -366,72 +367,32 @@ class TaskaraPhotoBackButton extends StatelessWidget {
 
   final VoidCallback onTap;
 
-  /// How far the button has faded in, 0 to 1.
+  /// How far the arrow has faded in, 0 to 1.
   final double visibility;
 
   @override
   Widget build(BuildContext context) {
-    final corners = BorderRadius.circular(TaskaraMetrics.radiusHeaderIconButton);
-    final blur = ui.ImageFilter.blur(
-      sigmaX: TaskaraMetrics.photoButtonBlurSigma,
-      sigmaY: TaskaraMetrics.photoButtonBlurSigma,
-      tileMode: TileMode.mirror,
-    );
-
     return Semantics(
       button: true,
       label: 'Back',
       onTap: onTap,
       excludeSemantics: true,
-      child: ClipRRect(
-        borderRadius: corners,
-        child: BackdropFilter(
-          // Part way in, the blurred backdrop is laid faintly over the sharp
-          // one: the blur itself is not animated.
-          filter: visibility < 1
-              ? ui.ImageFilter.compose(
-                  outer: ColorFilter.matrix([
-                    1, 0, 0, 0, 0, //
-                    0, 1, 0, 0, 0, //
-                    0, 0, 1, 0, 0, //
-                    0, 0, 0, visibility, 0,
-                  ]),
-                  inner: blur,
-                )
-              : blur,
-          child: _Faded(
-            opacity: visibility,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: TaskaraAccents.photoButtonFill,
-                borderRadius: corners,
-                border: Border.all(
-                  color: TaskaraAccents.photoButtonBorder,
-                  width: TaskaraMetrics.buttonBorderWidth,
-                ),
-              ),
-              child: SizedBox.square(
-                dimension: TaskaraMetrics.headerIconButtonSize,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    onTap: onTap,
-                    borderRadius: corners,
-                    child: Center(
-                      child: SvgPicture.string(
-                        _lineIcon(
-                          _backShapes,
-                          TaskaraMetrics.photoButtonIconStroke,
-                        ),
-                        width: TaskaraMetrics.backIconSize,
-                        height: TaskaraMetrics.backIconSize,
-                        // White in both themes.
-                        theme: const SvgTheme(
-                          currentColor: TaskaraAccents.heroText,
-                        ),
-                      ),
-                    ),
-                  ),
+      child: _Faded(
+        opacity: visibility,
+        child: SizedBox.square(
+          dimension: TaskaraMetrics.photoBackTapSize,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Center(
+                child: SvgPicture.string(
+                  _lineIcon(_backShapes, TaskaraMetrics.photoButtonIconStroke),
+                  width: TaskaraMetrics.backIconSize,
+                  height: TaskaraMetrics.backIconSize,
+                  // White in both themes.
+                  theme: const SvgTheme(currentColor: TaskaraAccents.heroText),
                 ),
               ),
             ),

@@ -23,7 +23,7 @@ part 'app_database.g.dart';
 
 /// Current schema version. Increment this whenever tables change
 /// and add a migration step in [migration] below.
-const int _kSchemaVersion = 2;
+const int _kSchemaVersion = 3;
 
 /// The single Drift database instance for the app.
 ///
@@ -73,6 +73,11 @@ class AppDatabase extends _$AppDatabase {
           // Categories gain an icon. Existing rows keep everything and have
           // none.
           await m.addColumn(categoriesTable, categoriesTable.icon);
+        }
+        if (from < 3) {
+          // Sub-tasks gain a soft delete. Existing rows keep everything and
+          // are not deleted.
+          await m.addColumn(subtasksTable, subtasksTable.deletedAt);
         }
       },
       beforeOpen: (details) async {

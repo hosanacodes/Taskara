@@ -105,9 +105,17 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .map((rows) => rows.isNotEmpty);
   }
 
+  /// The task row, emitted again on every write to tasks, subtasks or
+  /// task_tags, so a watcher that loads the task's sub-tasks and tags stays
+  /// current. The row itself may be unchanged between two emissions.
   Stream<TaskRow?> watchTaskById(String id) {
-    return (select(tasksTable)..where((t) => t.id.equals(id)))
-        .watchSingleOrNull();
+    return customSelect(
+      'SELECT * FROM ${tasksTable.actualTableName} WHERE id = ?',
+      variables: [Variable.withString(id)],
+      readsFrom: {tasksTable, taskTagsTable, attachedDatabase.subtasksTable},
+    )
+        .watchSingleOrNull()
+        .map((row) => row == null ? null : tasksTable.map(row.data));
   }
 
   /// Non-deleted tasks of [userId] due at or after [fromTs] and before [toTs],
