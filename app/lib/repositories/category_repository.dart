@@ -109,10 +109,21 @@ class CategoryRepository {
     return category;
   }
 
-  /// Create the categories a guest starts with, all or none of them.
+  /// Create the categories a guest starts with that [userId] does not have
+  /// yet, all or none of them. A name is taken, ignoring case and surrounding
+  /// spaces, even by a deleted category, so running this again adds nothing.
   Future<void> createDefaultCategories(String userId) {
+    String nameKey(String name) => name.trim().toLowerCase();
+
+    // The read is inside the transaction: a second call started meanwhile
+    // waits, then sees what the first one created.
     return _db.transaction(() async {
+      final taken = {
+        for (final row in await _db.categoriesDao.getCategoriesOwnedBy(userId))
+          nameKey(row.name),
+      };
       for (final (:name, :colour, :icon) in defaultCategories) {
+        if (taken.contains(nameKey(name))) continue;
         await createCategory(
           userId: userId,
           name: name,
