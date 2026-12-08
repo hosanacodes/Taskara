@@ -17,6 +17,7 @@ import '../../widgets/taskara/calendar/category_art.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/sheet/taskara_sheet.dart';
+import 'new_category_sheet.dart';
 import 'task_form_pickers.dart';
 
 /// Opens the sheet that adds a task. The day of [initialDueDate] fills in its
@@ -100,6 +101,14 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         change();
         _open = null;
       });
+
+  /// Asks for a new category on a sheet of its own, and chooses what comes
+  /// back. Closed without one, the form stays as it was.
+  Future<void> _newCategory() async {
+    final id = await showNewCategorySheet(context);
+    if (id == null || !mounted) return;
+    _choose(() => _categoryId = id);
+  }
 
   // A wheel may still be spinning after its picker was told to close.
   void _moveStart(int minutes) {
@@ -284,6 +293,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                       categories: categories,
                       selectedId: _categoryId,
                       onPick: (id) => _choose(() => _categoryId = id),
+                      onNew: _newCategory,
                     ),
                   ),
                 ),

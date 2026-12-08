@@ -299,6 +299,25 @@ abstract class TaskaraAccents {
 
   /// Text and spinner on the indigo primary button, in light and dark.
   static const Color primaryButtonText = Color(0xFFFFFFFF);
+
+  // ── Category colours ──────────────────────────────────────────────────────
+
+  /// The colour a category made with each art takes, in the order of the art
+  /// kinds. The first five are the default categories' colours.
+  static const List<Color> categoryColours = [
+    Color(0xFF4F52E8), // checklist
+    Color(0xFF34C27A), // ring
+    Color(0xFFF59E0B), // cards
+    Color(0xFF14B8A6), // columns
+    Color(0xFFA855F7), // grid
+    Color(0xFF42A5F5), // book
+    Color(0xFFF06292), // bag
+    Color(0xFFFF7043), // trip
+    Color(0xFFAB47BC), // people
+    Color(0xFFEF5350), // heart
+    Color(0xFFFFA726), // idea
+    Color(0xFF26C6DA), // fitness
+  ];
 }
 
 /// Redesign colours, gradients and surface recipes that change with the theme.

@@ -1476,6 +1476,34 @@ abstract class TaskaraMetrics {
   static const double taskFormCategoryPlusSize = 18;
   static const double taskFormCategoryPlusStroke = 2.6;
 
+  // ── New category sheet ────────────────────────────────────────────────────
+
+  // The title's inset, the cards' radius and the gap between them, the tiles
+  // and the dimmed button are the add-task sheet's.
+
+  /// Round the content: 22 under the handle, the sheet's sides, and under the
+  /// button.
+  static const EdgeInsets newCategoryPadding =
+      EdgeInsets.fromLTRB(sheetSidePadding, 22, sheetSidePadding, 24);
+
+  /// Above the name card; inside it; and between "Name" and its field.
+  static const double newCategoryNameCardTop = 16;
+  static const EdgeInsets newCategoryNameCardPadding =
+      EdgeInsets.fromLTRB(18, 12, 18, 13);
+  static const double newCategoryFieldTop = 4;
+  static const int newCategoryNameMaxLength = 20;
+
+  /// Inside the icon card; above its grid; and the grid's shape.
+  static const EdgeInsets newCategoryIconCardPadding =
+      EdgeInsets.fromLTRB(12, 12, 12, 16);
+  static const double newCategoryGridTop = 10;
+  static const int newCategoryGridColumns = 6;
+  static const double newCategoryGridRowGap = 12;
+
+  /// Above the button, and between it and a message shown over it.
+  static const double newCategoryButtonTop = 18;
+  static const double newCategoryMessageGap = 8;
+
   // ── Delete confirmation ───────────────────────────────────────────────────
 
   /// Round the confirmation, under the handle. The system's bottom inset is

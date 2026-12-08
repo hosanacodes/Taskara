@@ -186,6 +186,7 @@ class TaskCategoryPicker extends StatefulWidget {
     required this.categories,
     required this.selectedId,
     required this.onPick,
+    required this.onNew,
   });
 
   final List<Category> categories;
@@ -193,6 +194,9 @@ class TaskCategoryPicker extends StatefulWidget {
 
   /// Called with a category's id, or with null when the chosen one is tapped.
   final ValueChanged<String?> onPick;
+
+  /// Called by the "New" tile.
+  final VoidCallback onNew;
 
   @override
   State<TaskCategoryPicker> createState() => _TaskCategoryPickerState();
@@ -280,7 +284,7 @@ class _TaskCategoryPickerState extends State<TaskCategoryPicker> {
             category.id == widget.selectedId ? null : category.id,
           ),
         ),
-      _NewCategoryTile(width: slot),
+      _NewCategoryTile(width: slot, onTap: widget.onNew),
     ];
 
     if (spread) {
@@ -345,8 +349,48 @@ class _TileColumn extends StatelessWidget {
   }
 }
 
-/// A category's art and name. The chosen one has an indigo ring in place of
-/// the tile's shadow.
+/// A category's art on its solid square. The chosen one has an indigo ring in
+/// place of the square's shadow.
+class CategoryTileFace extends StatelessWidget {
+  const CategoryTileFace({
+    super.key,
+    required this.kind,
+    required this.color,
+    required this.selected,
+  });
+
+  final CategoryArtKind kind;
+  final Color color;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Container(
+      width: TaskaraMetrics.taskFormCategoryTileSize,
+      height: TaskaraMetrics.taskFormCategoryTileSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tokens.thumbSolid,
+        borderRadius: BorderRadius.circular(
+          TaskaraMetrics.taskFormCategoryTileRadius,
+        ),
+        border: selected
+            ? Border.all(
+                color: tokens.indt,
+                width: TaskaraMetrics.taskFormCategoryRingWidth,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              )
+            : null,
+        boxShadow: selected ? null : taskaraTileShadows(tokens),
+      ),
+      child: CategoryArt(kind: kind, color: color),
+    );
+  }
+}
+
+/// A category's tile and name.
 class _CategoryTile extends StatelessWidget {
   const _CategoryTile({
     super.key,
@@ -365,9 +409,6 @@ class _CategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final art = categoryArtFor(category, fallback: tokens.indt);
-    final corners = BorderRadius.circular(
-      TaskaraMetrics.taskFormCategoryTileRadius,
-    );
 
     return MergeSemantics(
       child: Semantics(
@@ -375,26 +416,15 @@ class _CategoryTile extends StatelessWidget {
         selected: selected,
         child: InkWell(
           onTap: onTap,
-          borderRadius: corners,
+          borderRadius: BorderRadius.circular(
+            TaskaraMetrics.taskFormCategoryTileRadius,
+          ),
           child: _TileColumn(
             width: width,
-            face: Container(
-              width: TaskaraMetrics.taskFormCategoryTileSize,
-              height: TaskaraMetrics.taskFormCategoryTileSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tokens.thumbSolid,
-                borderRadius: corners,
-                border: selected
-                    ? Border.all(
-                        color: tokens.indt,
-                        width: TaskaraMetrics.taskFormCategoryRingWidth,
-                        strokeAlign: BorderSide.strokeAlignOutside,
-                      )
-                    : null,
-                boxShadow: selected ? null : taskaraTileShadows(tokens),
-              ),
-              child: CategoryArt(kind: art.kind, color: art.color),
+            face: CategoryTileFace(
+              kind: art.kind,
+              color: art.color,
+              selected: selected,
             ),
             name: category.name,
             style: selected
@@ -409,41 +439,50 @@ class _CategoryTile extends StatelessWidget {
   }
 }
 
-/// The tile that will make a category. It does nothing yet.
+/// The tile that makes a category.
 class _NewCategoryTile extends StatelessWidget {
-  const _NewCategoryTile({required this.width});
+  const _NewCategoryTile({required this.width, required this.onTap});
 
   final double width;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final corners = BorderRadius.circular(
+      TaskaraMetrics.taskFormCategoryTileRadius,
+    );
 
     return MergeSemantics(
-      child: _TileColumn(
-        width: width,
-        face: Container(
-          width: TaskaraMetrics.taskFormCategoryTileSize,
-          height: TaskaraMetrics.taskFormCategoryTileSize,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tokens.chipind,
-            borderRadius: BorderRadius.circular(
-              TaskaraMetrics.taskFormCategoryTileRadius,
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: corners,
+          child: _TileColumn(
+            width: width,
+            face: Container(
+              width: TaskaraMetrics.taskFormCategoryTileSize,
+              height: TaskaraMetrics.taskFormCategoryTileSize,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tokens.chipind,
+                borderRadius: corners,
+              ),
+              child: IconTheme(
+                data: IconThemeData(color: tokens.indt),
+                child: const SheetIcon(
+                  SheetIconKind.plus,
+                  size: TaskaraMetrics.taskFormCategoryPlusSize,
+                  strokeWidth: TaskaraMetrics.taskFormCategoryPlusStroke,
+                ),
+              ),
+            ),
+            name: 'New',
+            style: TaskaraText.taskFormCategoryNameStrong.copyWith(
+              color: tokens.indt,
             ),
           ),
-          child: IconTheme(
-            data: IconThemeData(color: tokens.indt),
-            child: const SheetIcon(
-              SheetIconKind.plus,
-              size: TaskaraMetrics.taskFormCategoryPlusSize,
-              strokeWidth: TaskaraMetrics.taskFormCategoryPlusStroke,
-            ),
-          ),
-        ),
-        name: 'New',
-        style: TaskaraText.taskFormCategoryNameStrong.copyWith(
-          color: tokens.indt,
         ),
       ),
     );

@@ -485,6 +485,13 @@ abstract class TaskaraText {
   static const TextStyle taskFormCategoryName = navLabelInactive;
   static const TextStyle taskFormCategoryNameStrong = navLabelActive;
 
+  // ── New category sheet ────────────────────────────────────────────────────
+
+  /// The title, "Name" and "Icon", and the name as it is typed.
+  static const TextStyle newCategoryTitle = sheetTitle;
+  static const TextStyle newCategoryLabel = taskFormLabel;
+  static const TextStyle newCategoryField = calendarDayNumber;
+
   static const TextStyle taskPickerMonth = TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,
