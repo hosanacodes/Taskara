@@ -480,6 +480,11 @@ abstract class TaskaraText {
 
   static const TextStyle taskPickerWeekday = navLabelInactive;
 
+  /// A category's name under its tile. The chosen one's, and "New", are
+  /// heavier.
+  static const TextStyle taskFormCategoryName = navLabelInactive;
+  static const TextStyle taskFormCategoryNameStrong = navLabelActive;
+
   static const TextStyle taskPickerMonth = TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,

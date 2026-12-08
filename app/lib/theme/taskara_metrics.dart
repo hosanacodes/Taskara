@@ -1449,6 +1449,33 @@ abstract class TaskaraMetrics {
   static const double taskPickerFooterHeight = 39;
   static const double taskPickerTimeBottom = 4;
 
+  // ── Add task category picker ──────────────────────────────────────────────
+
+  /// Above the card of category tiles that opens under the header, and round
+  /// the tiles inside it.
+  static const double taskFormCategoryCardTop = 14;
+  static const EdgeInsets taskFormCategoryCardPadding =
+      EdgeInsets.fromLTRB(14, 14, 14, 12);
+
+  /// A tile, the ring round the chosen one, and the room over its name.
+  static const double taskFormCategoryTileSize = 48;
+  static const double taskFormCategoryTileRadius = 16;
+  static const double taskFormCategoryRingWidth = 2;
+  static const double taskFormCategoryNameTop = 6;
+
+  /// Between the tiles of a row that scrolls. Up to five categories and "New"
+  /// are spread across the card instead, which at the mockup's width gives the
+  /// same.
+  static const double taskFormCategoryTileGap = 8;
+
+  /// How far a name may reach past each side of its tile before it is cut. Not
+  /// a mockup value: it keeps neighbouring names apart.
+  static const double taskFormCategoryNameOverhang = 3;
+
+  /// The plus on the "New" tile.
+  static const double taskFormCategoryPlusSize = 18;
+  static const double taskFormCategoryPlusStroke = 2.6;
+
   // ── Delete confirmation ───────────────────────────────────────────────────
 
   /// Round the confirmation, under the handle. The system's bottom inset is

@@ -31,8 +31,8 @@ Future<void> showTaskFormSheet(
   );
 }
 
-/// The cells of the details card that open a picker.
-enum _Picker { date, time, duration, priority }
+/// What opens a picker: the header's category, and cells of the details card.
+enum _Picker { category, date, time, duration, priority }
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
   const _TaskFormSheet({this.initialDueDate});
@@ -54,13 +54,14 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   int? _startMinutes;
   int? _durationMins;
 
+  String? _categoryId;
+
   // The pickers and the entry rows that change these are not built yet.
-  final String? _categoryId = null;
   final List<String> _tagNames = const [];
   final List<String> _subtaskTitles = const [];
   final RecurrenceSettings? _repeat = null;
 
-  /// The picker open in the details card, if any.
+  /// The open picker, if any.
   _Picker? _open;
 
   bool _saving = false;
@@ -202,11 +203,9 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final category = _categoryId == null
-        ? null
-        : (ref.watch(categoriesProvider).value ?? const <Category>[])
-            .where((category) => category.id == _categoryId)
-            .firstOrNull;
+    // Read from the start, so that they are there when the card opens.
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
 
     // The fade is drawn over the bar as the mockup has it, which has no system
     // inset under it.
@@ -238,7 +237,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
               ],
             ),
             bottomBar: _AddButton(title: _title, onAdd: _save),
-            child: _content(tokens, category),
+            child: _content(tokens, categories),
           ),
           // Holds this sheet's snack bar, as one of the screen's would show
           // behind the sheet. It takes no taps.
@@ -248,7 +247,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     );
   }
 
-  Widget _content(TaskaraTokens tokens, Category? category) {
+  Widget _content(TaskaraTokens tokens, List<Category> categories) {
+    final category = categories
+        .where((category) => category.id == _categoryId)
+        .firstOrNull;
+
     // The header is wider than the rest: the X's tap area reaches into the
     // sheet's side padding.
     return SheetBleed(
@@ -259,6 +262,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         children: [
           _Header(
             category: category,
+            open: _open == _Picker.category,
+            onCategory: () => _toggle(_Picker.category),
             onClose: () => Navigator.of(context).maybePop(),
           ),
           Padding(
@@ -269,6 +274,19 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                PickerReveal(
+                  open: _open == _Picker.category,
+                  builder: (_) => Padding(
+                    padding: const EdgeInsets.only(
+                      top: TaskaraMetrics.taskFormCategoryCardTop,
+                    ),
+                    child: TaskCategoryPicker(
+                      categories: categories,
+                      selectedId: _categoryId,
+                      onPick: (id) => _choose(() => _categoryId = id),
+                    ),
+                  ),
+                ),
                 _TitleField(controller: _title),
                 const SizedBox(height: TaskaraMetrics.taskFormDetailsTop),
                 _detailsCard(tokens),
@@ -387,11 +405,19 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   }
 }
 
-/// The art tile and the category, and the close X across from them.
+/// The art tile and the category, which open the category card, and the close
+/// X across from them.
 class _Header extends StatelessWidget {
-  const _Header({required this.category, required this.onClose});
+  const _Header({
+    required this.category,
+    required this.open,
+    required this.onCategory,
+    required this.onClose,
+  });
 
   final Category? category;
+  final bool open;
+  final VoidCallback onCategory;
   final VoidCallback onClose;
 
   @override
@@ -400,45 +426,71 @@ class _Header extends StatelessWidget {
     final category = this.category;
     final art = categoryArtFor(category, fallback: tokens.indt);
 
+    final tile = category == null
+        ? const SheetArtTile.empty()
+        : SheetArtTile(kind: art.kind, color: art.color);
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Category',
+          style: TaskaraText.taskFormLabel.copyWith(color: tokens.mut2),
+        ),
+        const SizedBox(height: TaskaraMetrics.taskFormCategoryValueTop),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                category?.name ?? 'Choose',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TaskaraText.taskFormValue.copyWith(
+                  color: category == null ? tokens.indt : tokens.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: TaskaraMetrics.taskFormCategoryChevronGap),
+            _Chevron(open: open),
+          ],
+        ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.only(left: TaskaraMetrics.detailInset),
       child: Row(
         children: [
-          category == null
-              ? const SheetArtTile.empty()
-              : SheetArtTile(kind: art.kind, color: art.color),
-          const SizedBox(width: TaskaraMetrics.taskFormHeaderGap),
           Expanded(
-            child: MergeSemantics(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Category',
-                    style: TaskaraText.taskFormLabel.copyWith(color: tokens.mut2),
-                  ),
-                  const SizedBox(height: TaskaraMetrics.taskFormCategoryValueTop),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          category?.name ?? 'Choose',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TaskaraText.taskFormValue.copyWith(
-                            color: category == null ? tokens.indt : tokens.ink,
+            // The tap area ends with the words, short of the X.
+            child: Align(
+              alignment: Alignment.centerLeft,
+              heightFactor: 1,
+              child: MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  expanded: open,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onCategory,
+                      borderRadius: BorderRadius.circular(
+                        TaskaraMetrics.sheetTileRadius,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          tile,
+                          const SizedBox(
+                            width: TaskaraMetrics.taskFormHeaderGap,
                           ),
-                        ),
+                          Flexible(child: words),
+                        ],
                       ),
-                      const SizedBox(
-                        width: TaskaraMetrics.taskFormCategoryChevronGap,
-                      ),
-                      const _Chevron(),
-                    ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

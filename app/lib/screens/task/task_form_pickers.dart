@@ -4,14 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
+import '../../models/category.dart';
 import '../../models/task_form_values.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
+import '../../widgets/taskara/calendar/category_art.dart';
+import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/sheet/sheet_pieces.dart';
+import '../../widgets/taskara/task_tiles.dart' show taskaraTileShadows;
 import '../../widgets/taskara/taskara_shadow.dart';
 
-// The pickers that open inside the add-task sheet's details card. Each shows
-// what the form holds and reports what is chosen; the form keeps the values.
+// The add-task sheet's pickers: the category card under its header, and those
+// that open inside its details card. Each shows what the form holds and
+// reports what is chosen; the form keeps the values.
 
 /// The times the wheels offer are this many minutes apart.
 const int _step = 15;
@@ -165,6 +171,279 @@ class _PickerRevealState extends State<PickerReveal>
           alignment: Alignment.topCenter,
           heightFactor: _shown.value,
           child: FadeTransition(opacity: _shown, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// The card of category tiles under the sheet's header, with "New" last. Up to
+/// five categories are spread across it. More scroll sideways, and the row
+/// opens where the chosen one shows.
+class TaskCategoryPicker extends StatefulWidget {
+  const TaskCategoryPicker({
+    super.key,
+    required this.categories,
+    required this.selectedId,
+    required this.onPick,
+  });
+
+  final List<Category> categories;
+  final String? selectedId;
+
+  /// Called with a category's id, or with null when the chosen one is tapped.
+  final ValueChanged<String?> onPick;
+
+  @override
+  State<TaskCategoryPicker> createState() => _TaskCategoryPickerState();
+}
+
+class _TaskCategoryPickerState extends State<TaskCategoryPicker> {
+  /// The most tiles that are spread: five categories and "New".
+  static const int _spreadLimit = 6;
+
+  static const double _tile = TaskaraMetrics.taskFormCategoryTileSize;
+  static const EdgeInsets _padding = TaskaraMetrics.taskFormCategoryCardPadding;
+
+  /// Made with the row that first scrolls, which sets where it opens.
+  ScrollController? _scroll;
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  /// Where a scrolling row opens: at its start, or, with the chosen tile out of
+  /// sight there, with that tile in the middle. [pitch] is from one tile to the
+  /// next.
+  double _openingOffset(double viewport, double pitch) {
+    final index = widget.categories.indexWhere(
+      (category) => category.id == widget.selectedId,
+    );
+    if (index < 0) return 0;
+    final left = _padding.left + index * pitch;
+    if (left + _tile + _padding.right <= viewport) return 0;
+    // "New" is one more tile after the categories.
+    final row = _padding.horizontal + widget.categories.length * pitch + _tile;
+    return (left + _tile / 2 - viewport / 2)
+        .clamp(0.0, math.max(0.0, row - viewport))
+        .toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // As wide as it may be: what reveals it would let it be narrower.
+    return SizedBox(
+      width: double.infinity,
+      child: FrostedCard(
+        radius: TaskaraMetrics.detailCardRadius,
+        // Press feedback shows over the card's fill.
+        child: Material(
+          type: MaterialType.transparency,
+          child: LayoutBuilder(builder: (_, box) => _row(box.maxWidth)),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(double width) {
+    final count = widget.categories.length + 1;
+    final room = width - _padding.horizontal - count * _tile;
+    final between = count > 1 ? room / (count - 1) : room;
+    // Spread only while a chosen tile's ring stays clear of its neighbour.
+    final spread = count <= _spreadLimit &&
+        between >= TaskaraMetrics.taskFormCategoryRingWidth;
+    final pitch =
+        _tile + (spread ? between : TaskaraMetrics.taskFormCategoryTileGap);
+    // Each tile's slot is a little wider than the tile, for its name; the
+    // row's padding gives that back, so the tiles stay where they are drawn.
+    final slot = math.min(
+      _tile + 2 * TaskaraMetrics.taskFormCategoryNameOverhang,
+      pitch,
+    );
+    final padding = EdgeInsets.fromLTRB(
+      _padding.left - (slot - _tile) / 2,
+      _padding.top,
+      _padding.right - (slot - _tile) / 2,
+      _padding.bottom,
+    );
+
+    final tiles = [
+      for (final category in widget.categories)
+        _CategoryTile(
+          key: ValueKey(category.id),
+          category: category,
+          width: slot,
+          selected: category.id == widget.selectedId,
+          onTap: () => widget.onPick(
+            category.id == widget.selectedId ? null : category.id,
+          ),
+        ),
+      _NewCategoryTile(width: slot),
+    ];
+
+    if (spread) {
+      return Padding(
+        padding: padding,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: tiles,
+        ),
+      );
+    }
+    // The padding scrolls with the tiles, so no ring or shadow is cut off.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      controller: _scroll ??= ScrollController(
+        initialScrollOffset: _openingOffset(width, pitch),
+      ),
+      padding: padding,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: pitch - slot,
+        children: tiles,
+      ),
+    );
+  }
+}
+
+/// A square over a name on one line.
+class _TileColumn extends StatelessWidget {
+  const _TileColumn({
+    required this.width,
+    required this.face,
+    required this.name,
+    required this.style,
+  });
+
+  final double width;
+  final Widget face;
+  final String name;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          face,
+          const SizedBox(height: TaskaraMetrics.taskFormCategoryNameTop),
+          Text(
+            name,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A category's art and name. The chosen one has an indigo ring in place of
+/// the tile's shadow.
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
+    super.key,
+    required this.category,
+    required this.width,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Category category;
+  final double width;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final art = categoryArtFor(category, fallback: tokens.indt);
+    final corners = BorderRadius.circular(
+      TaskaraMetrics.taskFormCategoryTileRadius,
+    );
+
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: corners,
+          child: _TileColumn(
+            width: width,
+            face: Container(
+              width: TaskaraMetrics.taskFormCategoryTileSize,
+              height: TaskaraMetrics.taskFormCategoryTileSize,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tokens.thumbSolid,
+                borderRadius: corners,
+                border: selected
+                    ? Border.all(
+                        color: tokens.indt,
+                        width: TaskaraMetrics.taskFormCategoryRingWidth,
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      )
+                    : null,
+                boxShadow: selected ? null : taskaraTileShadows(tokens),
+              ),
+              child: CategoryArt(kind: art.kind, color: art.color),
+            ),
+            name: category.name,
+            style: selected
+                ? TaskaraText.taskFormCategoryNameStrong.copyWith(
+                    color: tokens.ink,
+                  )
+                : TaskaraText.taskFormCategoryName.copyWith(color: tokens.mut),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The tile that will make a category. It does nothing yet.
+class _NewCategoryTile extends StatelessWidget {
+  const _NewCategoryTile({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return MergeSemantics(
+      child: _TileColumn(
+        width: width,
+        face: Container(
+          width: TaskaraMetrics.taskFormCategoryTileSize,
+          height: TaskaraMetrics.taskFormCategoryTileSize,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: tokens.chipind,
+            borderRadius: BorderRadius.circular(
+              TaskaraMetrics.taskFormCategoryTileRadius,
+            ),
+          ),
+          child: IconTheme(
+            data: IconThemeData(color: tokens.indt),
+            child: const SheetIcon(
+              SheetIconKind.plus,
+              size: TaskaraMetrics.taskFormCategoryPlusSize,
+              strokeWidth: TaskaraMetrics.taskFormCategoryPlusStroke,
+            ),
+          ),
+        ),
+        name: 'New',
+        style: TaskaraText.taskFormCategoryNameStrong.copyWith(
+          color: tokens.indt,
         ),
       ),
     );
