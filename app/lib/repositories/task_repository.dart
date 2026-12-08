@@ -811,6 +811,21 @@ class TaskRepository {
     });
   }
 
+  /// Renames a sub-task to [title], trimmed. Does nothing when the trimmed
+  /// title is empty, or for a sub-task that does not exist or was deleted.
+  Future<void> renameSubtask(String subtaskId, String title) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+    final now = _now;
+    await _db.transaction(() async {
+      final before = await _db.subtasksDao.getSubtaskById(subtaskId);
+      if (before == null || before.deletedAt != null) return;
+      await _db.subtasksDao.updateSubtaskTitle(subtaskId, trimmed, now);
+      final row = (await _db.subtasksDao.getSubtaskById(subtaskId))!;
+      await _enqueueSubtask(row, 'update');
+    });
+  }
+
   /// Removes a sub-task: its row stays, marked deleted, until the deletion
   /// has synced. Does nothing for a sub-task that does not exist or was
   /// already deleted.

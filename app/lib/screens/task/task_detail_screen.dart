@@ -14,8 +14,8 @@ import 'package:taskara/theme/app_colors.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
-import 'package:taskara/router/app_router.dart';
 import 'package:taskara/screens/task/task_detail_sheet.dart';
+import 'package:taskara/screens/task/task_form_sheet.dart';
 import 'package:taskara/widgets/status_badge.dart';
 import 'package:taskara/widgets/priority_badge.dart';
 import 'package:taskara/widgets/category_chip.dart';
@@ -72,10 +72,17 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           isChangingStatus: _isChangingStatus,
           onStatusChange: _changeStatus,
           onDelete: () => _showDeleteSheet(task),
-          onEdit: () => context.push(AppRoutes.taskEditPath(task.id)),
+          onEdit: () => _edit(task.id),
         );
       },
     );
+  }
+
+  Future<void> _edit(String taskId) async {
+    await showTaskEditSheet(context, taskId);
+    // The page's provider takes two tasks with one id for the same task, so it
+    // is read again for what was saved.
+    if (mounted) ref.invalidate(taskByIdProvider(taskId));
   }
 
   Future<void> _changeStatus(Task task, String newStatus) async {
@@ -91,11 +98,19 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   void _showDeleteSheet(Task task) => showTaskDeleteSheet(context, ref, task);
 }
 
-/// Closes the task sheet [context] is in, then opens the task's edit form.
-void openTaskEditFromSheet(BuildContext context, String taskId) {
-  // Dismiss the sheet first, then open the full-screen edit form
-  Navigator.pop(context);
-  context.push(AppRoutes.taskEditPath(taskId));
+/// Closes the task sheet [context] is in and edits the task in the form sheet.
+/// Once that is saved or closed, the task's sheet opens again, unless the task
+/// no longer exists.
+Future<void> openTaskEditFromSheet(BuildContext context, String taskId) async {
+  // The sheet's own context goes with it; the navigator's stays.
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final root = navigator.context;
+  navigator.pop();
+  await showTaskEditSheet(root, taskId);
+  if (!root.mounted) return;
+  final task = await readTaskNow(root, taskId);
+  if (task == null || !root.mounted) return;
+  await TaskDetailSheet.show(root, taskId);
 }
 
 /// Asks whether to delete [task]. On yes it closes the confirmation and the

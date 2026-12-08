@@ -164,6 +164,53 @@ void main() {
       expect(parentRow.updatedAt, parent.updatedAt.millisecondsSinceEpoch);
     });
 
+    test('rename trims the title, moves its time and queues an update',
+        () async {
+      final parent = await task();
+      final added = (await repo.addSubtask(parent.id, 'Passport'))!;
+      await tick();
+
+      await repo.renameSubtask(added.id, '  Visa  ');
+
+      final row = (await db.subtasksDao.getSubtaskById(added.id))!;
+      expect(row.title, 'Visa');
+      expect(row.updatedAt, greaterThan(added.updatedAt.millisecondsSinceEpoch));
+
+      final items = await queued(added.id);
+      expect(items.map((q) => q.operation), ['create', 'update']);
+      expect(items.last.entityType, 'subtask');
+      final payload = jsonDecode(items.last.payload) as Map<String, dynamic>;
+      expect(payload['title'], 'Visa');
+      expect(
+        DateTime.parse(payload['updated_at'] as String).millisecondsSinceEpoch,
+        row.updatedAt,
+      );
+
+      final parentRow = (await db.tasksDao.getTaskById(parent.id))!;
+      expect(parentRow.updatedAt, parent.updatedAt.millisecondsSinceEpoch);
+      expect(await queued(parent.id), hasLength(1));
+    });
+
+    test('rename ignores an empty title and a sub-task that is gone',
+        () async {
+      final parent = await task();
+      final added = (await repo.addSubtask(parent.id, 'Passport'))!;
+      final gone = (await repo.addSubtask(parent.id, 'Charger'))!;
+      await repo.deleteSubtask(gone.id);
+      await clearQueue();
+      await tick();
+
+      await repo.renameSubtask(added.id, '   ');
+      await repo.renameSubtask(gone.id, 'Visa');
+      await repo.renameSubtask('no-such-id', 'Visa');
+
+      final row = (await db.subtasksDao.getSubtaskById(added.id))!;
+      expect(row.title, 'Passport');
+      expect(row.updatedAt, added.updatedAt.millisecondsSinceEpoch);
+      expect((await db.subtasksDao.getSubtaskById(gone.id))!.title, 'Charger');
+      expect(await db.select(db.syncQueueTable).get(), isEmpty);
+    });
+
     test('set and delete do nothing for a sub-task that is gone', () async {
       final parent = await task();
       final added = (await repo.addSubtask(parent.id, 'Passport'))!;

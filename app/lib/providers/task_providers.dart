@@ -311,6 +311,10 @@ class TaskNotifier extends AsyncNotifier<void> {
   Future<void> setSubtaskDone(String subtaskId, bool isDone) =>
       _repo.setSubtaskDone(subtaskId, isDone);
 
+  /// Rename a sub-task; a blank title changes nothing.
+  Future<void> renameSubtask(String subtaskId, String title) =>
+      _repo.renameSubtask(subtaskId, title);
+
   /// Delete a sub-task.
   Future<void> deleteSubtask(String subtaskId) =>
       _repo.deleteSubtask(subtaskId);

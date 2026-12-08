@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,35 +34,103 @@ Future<void> showTaskFormSheet(
   );
 }
 
+/// Task [taskId] as it is saved now, with its tags, sub-tasks and repeat rule.
+/// Null when it no longer exists.
+Future<Task?> readTaskNow(BuildContext context, String taskId) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final provider = taskDetailProvider(taskId);
+  // What was read before may be old by now.
+  container.invalidate(provider);
+  final reading = container.listen(provider.future, (_, __) {});
+  try {
+    final task = (await reading.read())?.task;
+    return task?.deletedAt == null ? task : null;
+  } finally {
+    reading.close();
+  }
+}
+
+/// Opens the sheet that edits task [taskId]. The task and the categories are
+/// read first, so that every value is there as the sheet shows. Shows nothing
+/// when the task no longer exists.
+Future<void> showTaskEditSheet(BuildContext context, String taskId) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final categories = container.listen(categoriesProvider.future, (_, __) {});
+  try {
+    final task = await readTaskNow(context, taskId);
+    await categories.read();
+    if (task == null || !context.mounted) return;
+    await showTaskaraSheet<void>(
+      context,
+      builder: (_) => _TaskFormSheet(task: task),
+    );
+  } finally {
+    categories.close();
+  }
+}
+
+/// Whether two repeats say the same.
+bool _sameRepeat(RecurrenceSettings? a, RecurrenceSettings? b) {
+  if (a == null || b == null) return a == b;
+  return a.frequency == b.frequency &&
+      a.interval == b.interval &&
+      listEquals(a.daysOfWeek, b.daysOfWeek) &&
+      a.weekOfMonth == b.weekOfMonth &&
+      a.endDate == b.endDate &&
+      a.maxCount == b.maxCount;
+}
+
+/// [text] as it is saved: trimmed, and null when nothing is left.
+String? _trimmed(String? text) {
+  final trimmed = text?.trim() ?? '';
+  return trimmed.isEmpty ? null : trimmed;
+}
+
 /// What opens a picker: the header's category, and cells of the details card.
 enum _Picker { category, date, time, duration, priority, repeat }
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
-  const _TaskFormSheet({this.initialDueDate});
+  const _TaskFormSheet({this.initialDueDate, this.task});
 
   final DateTime? initialDueDate;
+
+  /// The saved task being edited; null while one is being added.
+  final Task? task;
 
   @override
   ConsumerState<_TaskFormSheet> createState() => _TaskFormSheetState();
 }
 
 class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
-  final TextEditingController _title = TextEditingController();
-  final TextEditingController _notes = TextEditingController();
+  /// What the form opened with for a saved task; null while adding one.
+  late final TaskFormValues? _saved = switch (widget.task) {
+    null => null,
+    final task => TaskFormValues.fromTask(task, task.recurrence),
+  };
+
+  late final TextEditingController _title =
+      TextEditingController(text: _saved?.title);
+  late final TextEditingController _notes =
+      TextEditingController(text: _saved?.description);
   final FocusNode _notesFocus = FocusNode();
   final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey();
 
-  String _priority = 'medium';
-  late DateTime? _date = _dayOf(widget.initialDueDate);
-  int? _startMinutes;
-  int? _durationMins;
+  late String _priority = _saved?.priority ?? 'medium';
+  late DateTime? _date =
+      _saved == null ? _dayOf(widget.initialDueDate) : _saved.date;
+  late int? _startMinutes = _saved?.startMinutes;
+  late int? _durationMins = _saved?.durationMins;
 
-  String? _categoryId;
+  late String? _categoryId = _saved?.categoryId;
 
-  TaskRepeat _repeat = TaskRepeat.never;
+  late final TaskRepeat _openedRepeat =
+      TaskRepeat.saved(_saved?.repeat, _saved?.date);
+  late TaskRepeat _repeat = _openedRepeat;
 
-  final TaskFormEntries _subtasks = TaskFormEntries.subtasks();
-  final TaskFormEntries _tags = TaskFormEntries.tags();
+  late final TaskFormEntries _subtasks =
+      TaskFormEntries.subtasks(widget.task?.subtasks ?? const []);
+  late final TaskFormEntries _tags =
+      TaskFormEntries.tags(_saved?.tagNames ?? const []);
 
   /// The open picker, if any.
   _Picker? _open;
@@ -155,11 +224,20 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     setState(() => _durationMins = durationFromRange(start, minutes));
   }
 
+  /// The repeat to save. One that was not changed is passed on as it was
+  /// loaded, so that its rule is not written again.
+  RecurrenceSettings? get _repeatSettings {
+    final settings = _repeat.settingsFor(_date);
+    final saved = _saved;
+    if (saved == null || _date == null) return settings;
+    final opened = _openedRepeat.settingsFor(saved.date);
+    return _sameRepeat(settings, opened) ? saved.repeat : settings;
+  }
+
   TaskFormValues get _values {
-    final notes = _notes.text.trim();
     return TaskFormValues(
       title: _title.text.trim(),
-      description: notes.isEmpty ? null : notes,
+      description: _trimmed(_notes.text),
       priority: _priority,
       date: _date,
       startMinutes: _startMinutes,
@@ -167,8 +245,24 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       categoryId: _categoryId,
       tagNames: _tags.items,
       subtaskTitles: _subtasks.items,
-      repeat: _repeat.settingsFor(_date),
+      repeat: _repeatSettings,
     );
+  }
+
+  /// Whether anything differs from what the saved task was opened with.
+  bool get _changed {
+    final saved = _saved!;
+    final values = _values;
+    return values.title != saved.title.trim() ||
+        values.description != _trimmed(saved.description) ||
+        values.priority != saved.priority ||
+        values.date != saved.date ||
+        values.startMinutes != saved.startMinutes ||
+        values.durationMins != saved.durationMins ||
+        values.categoryId != saved.categoryId ||
+        !setEquals(values.tagNames.toSet(), saved.tagNames.toSet()) ||
+        !identical(values.repeat, saved.repeat) ||
+        _subtasks.changed;
   }
 
   /// The form as a task, to be put into the words the detail sheet uses.
@@ -201,13 +295,26 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     if (_saving || _title.text.trim().isEmpty) return;
     _saving = true;
     _keepEntries();
+    final notifier = ref.read(taskNotifierProvider.notifier);
+    final task = widget.task;
     try {
-      await ref.read(taskNotifierProvider.notifier).createTaskFromForm(
-            userId: ref.read(currentUserIdProvider) ?? 'guest',
-            values: _values,
-          );
+      if (task == null) {
+        await notifier.createTaskFromForm(
+          userId: ref.read(currentUserIdProvider) ?? 'guest',
+          values: _values,
+        );
+      } else if (_changed) {
+        // With nothing changed, nothing is written.
+        await notifier.updateTaskFromForm(taskId: task.id, values: _values);
+        await _subtasks.write(
+          delete: notifier.deleteSubtask,
+          rename: notifier.renameSubtask,
+          add: (title) async =>
+              (await notifier.addSubtask(task.id, title))?.id,
+        );
+      }
     } catch (error) {
-      debugPrint('Saving a new task failed: $error');
+      debugPrint('Saving a task failed: $error');
       if (!mounted) return;
       _saving = false;
       _messenger.currentState
@@ -231,21 +338,32 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  /// Whether the sheet may close now. It asks first if something was typed, in
-  /// the title or notes, or as a sub-task or tag.
+  /// Whether the sheet may close now. It asks first if something would be
+  /// lost: for a new task, what was typed in the title or notes, or as a
+  /// sub-task or tag; for a saved one, any change.
   Future<bool> _mayClose() async {
     // The save closes the sheet itself.
     if (_saving) return false;
     _keepEntries();
-    if (_title.text.trim().isEmpty &&
-        _notes.text.trim().isEmpty &&
-        _subtasks.items.isEmpty &&
-        _tags.items.isEmpty) {
-      return true;
-    }
+    final adding = widget.task == null;
+    final untouched = adding
+        ? _title.text.trim().isEmpty &&
+            _notes.text.trim().isEmpty &&
+            _subtasks.items.isEmpty &&
+            _tags.items.isEmpty
+        : !_changed;
+    if (untouched) return true;
     final discard = await showTaskaraSheet<bool>(
       context,
-      builder: (_) => const _DiscardSheet(),
+      builder: (_) => adding
+          ? const _DiscardSheet(
+              title: 'Discard this task?',
+              body: 'What you typed will be lost.',
+            )
+          : const _DiscardSheet(
+              title: 'Discard changes?',
+              body: 'Your changes will be lost.',
+            ),
     );
     return discard ?? false;
   }
@@ -286,7 +404,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 TaskaraMetrics.taskFormBarSolidStop * share,
               ],
             ),
-            bottomBar: _AddButton(title: _title, onAdd: _save),
+            bottomBar: _SaveButton(
+              label: widget.task == null ? 'Add task' : 'Save changes',
+              title: _title,
+              onTap: _save,
+            ),
             child: _content(tokens, categories),
           ),
           // Holds this sheet's snack bar, as one of the screen's would show
@@ -338,7 +460,10 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                     ),
                   ),
                 ),
-                _TitleField(controller: _title),
+                _TitleField(
+                  controller: _title,
+                  autofocus: widget.task == null,
+                ),
                 const SizedBox(height: TaskaraMetrics.taskFormDetailsTop),
                 _detailsCard(tokens),
                 const SizedBox(height: TaskaraMetrics.detailCardGap),
@@ -594,11 +719,13 @@ class _Chevron extends StatelessWidget {
   }
 }
 
-/// The title, focused as the sheet opens. It wraps, but holds no line breaks.
+/// The title, which wraps but holds no line breaks. A new task's is focused as
+/// the sheet opens.
 class _TitleField extends StatelessWidget {
-  const _TitleField({required this.controller});
+  const _TitleField({required this.controller, required this.autofocus});
 
   final TextEditingController controller;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -614,7 +741,7 @@ class _TitleField extends StatelessWidget {
       ),
       child: TextField(
         controller: controller,
-        autofocus: true,
+        autofocus: autofocus,
         minLines: 1,
         maxLines: TaskaraMetrics.detailTitleMaxLines,
         keyboardType: TextInputType.text,
@@ -862,12 +989,17 @@ class _NotesCard extends StatelessWidget {
   }
 }
 
-/// "Add task", dimmed and off until the title says something.
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.title, required this.onAdd});
+/// The button that saves, dimmed and off until the title says something.
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({
+    required this.label,
+    required this.title,
+    required this.onTap,
+  });
 
+  final String label;
   final TextEditingController title;
-  final VoidCallback onAdd;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -878,8 +1010,8 @@ class _AddButton extends StatelessWidget {
         return Opacity(
           opacity: ready ? 1 : TaskaraMetrics.taskFormDisabledOpacity,
           child: SheetActionButton.primary(
-            label: 'Add task',
-            onTap: ready ? onAdd : null,
+            label: label,
+            onTap: ready ? onTap : null,
             flat: !ready,
           ),
         );
@@ -890,7 +1022,10 @@ class _AddButton extends StatelessWidget {
 
 /// Asks before what was typed is thrown away. Pops true to discard it.
 class _DiscardSheet extends StatelessWidget {
-  const _DiscardSheet();
+  const _DiscardSheet({required this.title, required this.body});
+
+  final String title;
+  final String body;
 
   @override
   Widget build(BuildContext context) {
@@ -907,13 +1042,13 @@ class _DiscardSheet extends StatelessWidget {
             Semantics(
               header: true,
               child: Text(
-                'Discard this task?',
+                title,
                 style: TaskaraText.sheetTitle.copyWith(color: tokens.ink),
               ),
             ),
             const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
             Text(
-              'What you typed will be lost.',
+              body,
               style: TaskaraText.sheetBody.copyWith(color: tokens.mut),
             ),
             const SizedBox(height: TaskaraMetrics.deleteSheetActionsTop),

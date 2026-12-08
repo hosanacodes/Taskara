@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
@@ -16,7 +18,7 @@ import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/task_tiles.dart' show taskaraTileShadows;
 import '../../widgets/taskara/taskara_shadow.dart';
 
-// The add-task sheet's pickers: the category card under its header, and those
+// The task form's pickers: the category card under its header, and those
 // that open inside its details card. Each shows what the form holds and
 // reports what is chosen; the form keeps the values.
 
@@ -33,6 +35,17 @@ final List<int> _ends = [
 ];
 
 const List<String> _weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+/// The weekdays as a repeat rule names them, from Monday.
+const List<String> _ruleDays = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+  'sun',
+];
 
 /// How long Ends is shown after the start of a task that has no duration.
 const int taskDefaultDurationMins = 60;
@@ -1076,7 +1089,8 @@ class TaskTimePicker extends StatelessWidget {
 }
 
 /// A heading over a wheel of times that goes round, with the chosen one in the
-/// middle.
+/// middle. A time that is not one of those offered, as a saved one may be, is
+/// on the wheel in its place while it is the chosen one.
 class _TimeWheel extends StatefulWidget {
   const _TimeWheel({
     required this.label,
@@ -1101,9 +1115,12 @@ class _TimeWheel extends StatefulWidget {
 }
 
 class _TimeWheelState extends State<_TimeWheel> {
+  /// The times on the wheel now.
+  late List<int> _values = _with(widget.value);
+
   late final FixedExtentScrollController _controller =
       FixedExtentScrollController(
-    initialItem: _indexOf(widget.value ?? widget.values.first),
+    initialItem: _indexOf(widget.value ?? _values.first),
   );
 
   /// The row in the middle. The wheel goes round, so rows are not bounded.
@@ -1113,11 +1130,17 @@ class _TimeWheelState extends State<_TimeWheel> {
   /// not be reported back.
   bool _following = false;
 
+  /// The times offered, with [minutes] among them when it is not one of them.
+  List<int> _with(int? minutes) =>
+      minutes == null || widget.values.contains(minutes)
+          ? widget.values
+          : ([...widget.values, minutes]..sort());
+
   /// The last of the times that is not after [minutes].
   int _indexOf(int minutes) =>
-      math.max(0, widget.values.lastIndexWhere((value) => value <= minutes));
+      math.max(0, _values.lastIndexWhere((value) => value <= minutes));
 
-  int _valueAt(int item) => widget.values[item % widget.values.length];
+  int _valueAt(int item) => _values[item % _values.length];
 
   @override
   void didUpdateWidget(_TimeWheel oldWidget) {
@@ -1129,17 +1152,38 @@ class _TimeWheelState extends State<_TimeWheel> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
   }
 
-  /// Turns the wheel to its value by the shorter way round.
   void _follow() {
     final value = widget.value;
     if (!mounted || !_controller.hasClients || value == null) return;
-    final count = widget.values.length;
-    var by = (_indexOf(value) - _item) % count;
+    _show(value);
+  }
+
+  /// A time that was between those offered leaves the wheel once another is
+  /// chosen: when the wheel has come to rest, so as not to stop its turning.
+  void _settle() {
+    if (!mounted || !_controller.hasClients) return;
+    if (_controller.position.isScrollingNotifier.value) return;
+    _show(_valueAt(_item));
+  }
+
+  /// Turns the wheel to [minutes] by the shorter way round, with the times it
+  /// needs for that, and tells no one.
+  void _show(int minutes) {
+    final values = _with(minutes);
+    if (!listEquals(values, _values)) setState(() => _values = values);
+    final count = values.length;
+    var by = (_indexOf(minutes) - _item) % count;
     if (by > count ~/ 2) by -= count;
     if (by == 0) return;
     _following = true;
     _controller.jumpToItem(_item + by);
     _following = false;
+  }
+
+  bool _onRest(ScrollEndNotification notification) {
+    // Not from inside the notification, as the wheel may have to jump.
+    if (!_following) scheduleMicrotask(_settle);
+    return false;
   }
 
   @override
@@ -1205,33 +1249,36 @@ class _TimeWheelState extends State<_TimeWheel> {
                       ),
                     ),
                   ),
-                  ListWheelScrollView.useDelegate(
-                    controller: _controller,
-                    itemExtent: row,
-                    physics: const FixedExtentScrollPhysics(),
-                    diameterRatio: TaskaraMetrics.taskPickerWheelDiameterRatio,
-                    perspective: TaskaraMetrics.taskPickerWheelPerspective,
-                    onSelectedItemChanged: _onItem,
-                    childDelegate: ListWheelChildBuilderDelegate(
-                      builder: (context, item) {
-                        final chosen = item == _item;
-                        return Center(
-                          child: Text(
-                            _clock(_valueAt(item)),
-                            maxLines: 1,
-                            style: chosen
-                                ? TaskaraText.taskPickerWheelChosen.copyWith(
-                                    color: tokens.ink,
-                                  )
-                                : TaskaraText.taskPickerWheelRow.copyWith(
-                                    color: tokens.mut2.withValues(
-                                      alpha: TaskaraMetrics
-                                          .taskPickerWheelFaintOpacity,
+                  NotificationListener<ScrollEndNotification>(
+                    onNotification: _onRest,
+                    child: ListWheelScrollView.useDelegate(
+                      controller: _controller,
+                      itemExtent: row,
+                      physics: const FixedExtentScrollPhysics(),
+                      diameterRatio: TaskaraMetrics.taskPickerWheelDiameterRatio,
+                      perspective: TaskaraMetrics.taskPickerWheelPerspective,
+                      onSelectedItemChanged: _onItem,
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        builder: (context, item) {
+                          final chosen = item == _item;
+                          return Center(
+                            child: Text(
+                              _clock(_valueAt(item)),
+                              maxLines: 1,
+                              style: chosen
+                                  ? TaskaraText.taskPickerWheelChosen.copyWith(
+                                      color: tokens.ink,
+                                    )
+                                  : TaskaraText.taskPickerWheelRow.copyWith(
+                                      color: tokens.mut2.withValues(
+                                        alpha: TaskaraMetrics
+                                            .taskPickerWheelFaintOpacity,
+                                      ),
                                     ),
-                                  ),
-                          ),
-                        );
-                      },
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -1342,6 +1389,26 @@ class TaskRepeat {
 
   static const TaskRepeat never = TaskRepeat();
 
+  /// The repeat that [settings] holds, for a task due on [date]. Never with no
+  /// settings or no date. A weekly one with no weekday takes that date's.
+  factory TaskRepeat.saved(RecurrenceSettings? settings, DateTime? date) {
+    if (settings == null || date == null) return never;
+    final weekdays = {
+      for (final name in settings.daysOfWeek ?? const <String>[])
+        if (_ruleDays.contains(name)) _ruleDays.indexOf(name) + 1,
+    };
+    return TaskRepeat(
+      frequency: settings.frequency,
+      interval: settings.interval,
+      weekdays: settings.frequency == 'weekly' && weekdays.isEmpty
+          ? {date.weekday}
+          : weekdays,
+      byWeekday: settings.weekOfMonth != null,
+      endDate: settings.endDate,
+      maxCount: settings.maxCount,
+    );
+  }
+
   /// 'daily' | 'weekly' | 'monthly', or null for a task that does not repeat.
   final String? frequency;
 
@@ -1404,12 +1471,11 @@ class TaskRepeat {
   RecurrenceSettings? settingsFor(DateTime? date) {
     final frequency = this.frequency;
     if (frequency == null || date == null) return null;
-    const names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     return RecurrenceSettings(
       frequency: frequency,
       interval: interval,
       daysOfWeek: frequency == 'weekly'
-          ? [for (final day in weekdays.toList()..sort()) names[day - 1]]
+          ? [for (final day in weekdays.toList()..sort()) _ruleDays[day - 1]]
           : null,
       weekOfMonth:
           frequency == 'monthly' && byWeekday ? monthlyWeekOf(date) : null,

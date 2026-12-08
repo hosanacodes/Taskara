@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../models/subtask.dart';
 import '../../models/task_form_values.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
@@ -14,21 +15,45 @@ import '../../widgets/taskara/sheet/sheet_pieces.dart';
 
 final RegExp _spaces = RegExp(r'\s+');
 
+/// One item of such a list.
+class _Item {
+  _Item(this.name, {this.id, this.done = false})
+      : saved = id == null ? null : name;
+
+  String name;
+
+  /// A saved sub-task's id, and its title as saved. Both are null for what was
+  /// typed in the form and has not been written.
+  String? id;
+  String? saved;
+
+  /// Whether a saved sub-task is done. The form does not change this.
+  final bool done;
+}
+
 /// A list the form builds by typing: its items, and the one being typed.
 class TaskFormEntries extends ChangeNotifier {
-  /// Sub-task titles, trimmed. Two may be the same.
-  TaskFormEntries.subtasks()
+  /// Sub-task titles, trimmed. Two may be the same. A saved task's [saved]
+  /// sub-tasks are there from the start, in the order given.
+  TaskFormEntries.subtasks([List<Subtask> saved = const []])
       : maxLength = TaskaraMetrics.detailSubtaskMaxLength,
         _clean = _title,
-        _unique = false {
+        _unique = false,
+        _items = [
+          for (final subtask in saved)
+            _Item(subtask.title, id: subtask.id, done: subtask.isDone),
+        ],
+        _savedIds = {for (final subtask in saved) subtask.id} {
     focus.addListener(_onFocus);
   }
 
-  /// Tag names as they are saved, each once.
-  TaskFormEntries.tags()
+  /// Tag names as they are saved, each once, starting with [saved].
+  TaskFormEntries.tags([List<String> saved = const []])
       : maxLength = TaskaraMetrics.taskFormTagMaxLength,
         _clean = cleanTagName,
-        _unique = true {
+        _unique = true,
+        _items = [for (final name in saved) _Item(name)],
+        _savedIds = {} {
     focus.addListener(_onFocus);
   }
 
@@ -46,10 +71,55 @@ class TaskFormEntries extends ChangeNotifier {
   final TextEditingController text = TextEditingController();
   final FocusNode focus = FocusNode();
 
-  final List<String> _items = [];
+  final List<_Item> _items;
+
+  /// The saved sub-tasks the list started with, and those written since.
+  final Set<String> _savedIds;
 
   /// A copy, in the order the form shows them.
-  List<String> get items => List.of(_items);
+  List<String> get items => [for (final item in _items) item.name];
+
+  /// Whether the item at [index] is a done sub-task.
+  bool isDone(int index) => index < _items.length && _items[index].done;
+
+  /// The saved sub-tasks no longer in the list.
+  Set<String> get _removed =>
+      _savedIds.difference({for (final item in _items) item.id});
+
+  /// Whether a saved task's sub-tasks have been added to, renamed or removed.
+  bool get changed =>
+      _removed.isNotEmpty || _items.any((item) => item.name != item.saved);
+
+  /// Writes what was done to a saved task's sub-tasks: the removed ones first,
+  /// then the new titles, then the added ones in the order they were typed.
+  /// What has been written is not written again, so that a save that failed
+  /// part way can be tried once more.
+  Future<void> write({
+    required Future<void> Function(String id) delete,
+    required Future<void> Function(String id, String title) rename,
+    required Future<String?> Function(String title) add,
+  }) async {
+    final items = List.of(_items);
+    for (final id in _removed) {
+      await delete(id);
+      _savedIds.remove(id);
+    }
+    for (final item in items) {
+      final id = item.id;
+      if (id == null || item.name == item.saved) continue;
+      await rename(id, item.name);
+      item.saved = item.name;
+    }
+    for (final item in items) {
+      if (item.id != null) continue;
+      final id = await add(item.name);
+      if (id == null) continue;
+      item
+        ..id = id
+        ..saved = item.name;
+      _savedIds.add(id);
+    }
+  }
 
   /// The index of the item being typed, the number of [items] for a new one,
   /// or null while nothing is.
@@ -68,7 +138,7 @@ class TaskFormEntries extends ChangeNotifier {
       if (target != null && _items.length < before && left < target) target--;
     }
     _editing = target ?? _items.length;
-    _show(target == null ? '' : _items[target]);
+    _show(target == null ? '' : _items[target].name);
     focus.requestFocus();
     notifyListeners();
   }
@@ -130,25 +200,27 @@ class TaskFormEntries extends ChangeNotifier {
     );
   }
 
-  void _add(String? item) {
-    if (item == null || (_unique && _items.contains(item))) return;
-    _items.add(item);
+  int _indexOf(String name) => _items.indexWhere((item) => item.name == name);
+
+  void _add(String? name) {
+    if (name == null || (_unique && _indexOf(name) >= 0)) return;
+    _items.add(_Item(name));
   }
 
   /// Puts what is typed where it belongs. An item with its text cleared goes,
   /// and so does one typed into the same as another that must be the only one.
   void _keep() {
     final index = _editing!;
-    final item = _clean(text.text);
+    final name = _clean(text.text);
     if (index == _items.length) {
-      _add(item);
+      _add(name);
       return;
     }
-    final other = _unique && item != null ? _items.indexOf(item) : -1;
-    if (item == null || (other >= 0 && other != index)) {
+    final other = _unique && name != null ? _indexOf(name) : -1;
+    if (name == null || (other >= 0 && other != index)) {
       _items.removeAt(index);
     } else {
-      _items[index] = item;
+      _items[index].name = name;
     }
   }
 
@@ -162,8 +234,8 @@ class TaskFormEntries extends ChangeNotifier {
   }
 }
 
-/// The sub-tasks to be made with the task, and the quiet row that adds one. A
-/// tap on a row types it again; its ring does nothing.
+/// The task's sub-tasks, and the quiet row that adds one. A tap on a row types
+/// it again; its ring does nothing.
 class TaskFormSubtasks extends StatefulWidget {
   const TaskFormSubtasks({
     super.key,
@@ -202,7 +274,9 @@ class _TaskFormSubtasksState extends State<TaskFormSubtasks> {
         final editing = entries.editing;
         final field = _SubtaskLine(
           key: _entry,
-          leading: const SubtaskCircle(done: false),
+          leading: SubtaskCircle(
+            done: editing != null && entries.isDone(editing),
+          ),
           child: _EntryField(
             entries: entries,
             label: 'Sub-task',
@@ -246,7 +320,7 @@ class _TaskFormSubtasksState extends State<TaskFormSubtasks> {
                   else
                     _SubtaskButton(
                       onTap: () => _start(index),
-                      leading: const SubtaskCircle(done: false),
+                      leading: SubtaskCircle(done: entries.isDone(index)),
                       title: title,
                       color: tokens.ink,
                     ),
