@@ -42,7 +42,12 @@ class SyncService {
 
   static const _lastSyncKey = 'last_sync_timestamp';
   static const _subtaskBackfillKey = 'subtask_backfill_done';
-  static const _batchSize   = 50;
+  static const _batchSize   = 20;
+
+  /// Sync replies can be slow, and a push the app gives up on is applied by
+  /// the server anyway and then sent again. These two calls wait longer than
+  /// the client-wide timeout.
+  static const _syncReceiveTimeout = Duration(seconds: 60);
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
@@ -128,9 +133,13 @@ class SyncService {
 
   Future<ServiceSyncResult> deltaSync(String userId) async {
     try {
-      final response = await _dio.get('/sync/delta', queryParameters: {
-        'since': _lastSyncTimestamp(userId).toIso8601String(),
-      });
+      final response = await _dio.get(
+        '/sync/delta',
+        queryParameters: {
+          'since': _lastSyncTimestamp(userId).toIso8601String(),
+        },
+        options: Options(receiveTimeout: _syncReceiveTimeout),
+      );
       final data = response.data as Map<String, dynamic>;
       // Rules first, so pulled tasks find the rule they point at. The server
       // sends every rule of the user on each pull.
@@ -194,7 +203,11 @@ class SyncService {
           };
         }).toList();
 
-        final response = await _dio.post('/sync', data: {'changes': changes});
+        final response = await _dio.post(
+          '/sync',
+          data: {'changes': changes},
+          options: Options(receiveTimeout: _syncReceiveTimeout),
+        );
         final results  = (response.data['results'] as List? ?? []);
 
         for (var j = 0; j < batch.length; j++) {
