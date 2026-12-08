@@ -21,7 +21,7 @@ from app.models.category import Category
 from app.models.tag import Tag
 from app.models.recurrence import RecurrenceRule
 from app.models.subtask import Subtask
-from app.schemas.task import TaskResponse
+from app.schemas.task import TaskResponse, reminder_mins_or_none
 from app.schemas.category import ICON_MAX_LENGTH, CategoryResponse
 from app.schemas.tag import TagResponse
 from app.schemas.recurrence import RecurrenceRuleResponse, RecurrenceRuleSyncIn
@@ -240,6 +240,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             start_at=_parse_datetime(data.get("start_at")),
             due_at=_parse_datetime(data.get("due_at")),
             duration_mins=data.get("duration_mins"),
+            reminder_mins=reminder_mins_or_none(data.get("reminder_mins")),
             category_id=data.get("category_id"),
             recurrence_id=data.get("recurrence_id"),
             is_recurring=data.get("is_recurring", False),
@@ -272,6 +273,10 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
     for dt_field in ["start_at", "due_at", "completed_at"]:
         if dt_field in data:
             setattr(existing, dt_field, _parse_datetime(data[dt_field]))
+
+    # A null or invalid value clears it; a payload without the key leaves it alone.
+    if "reminder_mins" in data:
+        existing.reminder_mins = reminder_mins_or_none(data["reminder_mins"])
 
     existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
     _set_task_tags(existing, data, user_id, db)

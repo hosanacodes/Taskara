@@ -1,9 +1,28 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
 from datetime import datetime
-from typing import Optional, List
+from typing import Annotated, Optional, List
 from app.schemas.subtask import SubtaskResponse
 from app.schemas.tag import TagResponse
 from app.schemas.recurrence import RecurrenceRuleResponse
+
+# The earliest a reminder can be set before a task's due_at: one week.
+REMINDER_MINS_MAX = 10080
+
+
+def reminder_mins_or_none(value) -> Optional[int]:
+    """
+    value when it is a whole number of minutes from 1 to REMINDER_MINS_MAX,
+    otherwise None, which means no reminder.
+    """
+    # type() rather than isinstance(): true and false are not minutes.
+    if type(value) is int and 1 <= value <= REMINDER_MINS_MAX:
+        return value
+    return None
+
+
+# Minutes before due_at at which to remind. An invalid value is not an error:
+# it becomes None.
+ReminderMins = Annotated[Optional[int], BeforeValidator(reminder_mins_or_none)]
 
 
 class TaskBase(BaseModel):
@@ -14,6 +33,7 @@ class TaskBase(BaseModel):
     start_at: Optional[datetime] = None
     due_at: Optional[datetime] = None
     duration_mins: Optional[int] = None
+    reminder_mins: ReminderMins = None
     category_id: Optional[str] = None
     is_recurring: bool = False
 
@@ -31,6 +51,7 @@ class TaskUpdate(BaseModel):
     start_at: Optional[datetime] = None
     due_at: Optional[datetime] = None
     duration_mins: Optional[int] = None
+    reminder_mins: ReminderMins = None
     category_id: Optional[str] = None
     is_recurring: Optional[bool] = None
     tags: Optional[List[str]] = None
