@@ -123,3 +123,46 @@
 - Clearing a date, time, duration or category on an existing task does
   not save.
 - Cancel on an untouched new task asks "Discard changes?".
+
+# Decisions - 2026-12-08
+
+## Task detail sheet
+- Task detail is a tall bottom sheet, 78 dp below the top of the
+  screen, with Start and Complete, Complete, or Re-open pinned at the
+  bottom. It stays open after a status change.
+- The time shown runs from the due time to the due time plus the
+  duration. Midnight reads "All day". Repeats shows a short label or
+  "Never".
+- A finished task shows "Finished at HH:MM" for today, otherwise
+  "Finished on" with the date.
+- The word Overdue uses the coral accent, not the red token.
+- The edit and delete icons on the sheet and the back arrow on the
+  auth screens are bare, with no square behind them.
+- Sub-tasks are added from the sheet, including a quiet add row under
+  existing ones. Finished tasks show no add controls.
+- Deleting asks "Delete this task?" on a short sheet, says it cannot
+  be undone, and says it stops the repeat for a repeating task.
+- Re-opening a finished repeating task removes the next task that
+  finishing created, when that task is still untouched.
+- Sub-tasks sync as their own entity, "subtask", with a deleted
+  marker on both sides, last write wins per sub-task, pushed after
+  their tasks. Backend migration c4d8f2a61b93; the app database is at
+  schema version 3.
+- Sync calls wait 60 seconds and push 20 changes at a time.
+- The sheet reads its task through taskDetailProvider, because Task
+  equality compares ids only.
+
+## Known issues, not fixed
+- Search still opens the old full page; the search rebuild replaces
+  it and removes the /task/:id page.
+- A sub-task cannot be renamed or removed from the sheet.
+- Re-opening a task through the edit form does not remove the next
+  task.
+- The task form still does not save sub-tasks or tags, and tags do
+  not sync.
+- A change made offline and pushed late can be missed by another
+  device, because the delta compares client times with a server
+  marker.
+- Notification taps do not open a task.
+- Migrations a7c3e19d5b42 and c4d8f2a61b93 have not been run on
+  production.
