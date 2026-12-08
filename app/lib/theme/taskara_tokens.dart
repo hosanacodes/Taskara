@@ -162,6 +162,9 @@ abstract class TaskaraAccents {
   static const Color coralHero = Color(0xFFFF918A);
   static const Color coralDot = Color(0xFFEF6A64);
 
+  /// "Delete task" on the sheet that asks which tasks of a series to delete.
+  static const Color sheetDeleteText = coralDot;
+
   /// Day count on a coral overdue bar.
   static const Color coralLabel = Color(0xFF2B1450);
 
@@ -364,6 +367,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     required this.taskFormFillTop,
     required this.taskFormFillBottom,
     required this.sheetAction,
+    required this.sheetChoiceFill,
     required this.auth,
   });
 
@@ -492,6 +496,10 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
   /// [TaskaraAuth.primaryShadow].
   final Color sheetAction;
 
+  /// The flat fill of the short sheet that asks which tasks of a series to
+  /// delete.
+  final Color sheetChoiceFill;
+
   // ── Auth screens ──────────────────────────────────────────────────────────
 
   final TaskaraAuth auth;
@@ -602,6 +610,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     taskFormFillTop: Color.fromRGBO(250, 250, 255, 0.95),
     taskFormFillBottom: Color.fromRGBO(240, 242, 252, 0.93),
     sheetAction: Color(0xFF4F52E8),
+    sheetChoiceFill: Color(0xFFF4F5FD),
     auth: TaskaraAuth(
       muted: Color(0xFF626883),
       caption: Color(0xFF8D93AA),
@@ -738,6 +747,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     taskFormFillTop: Color.fromRGBO(32, 36, 74, 0.96),
     taskFormFillBottom: Color.fromRGBO(22, 26, 54, 0.96),
     sheetAction: Color(0xFF4F46E5),
+    sheetChoiceFill: Color(0xFF1B1F42),
     auth: TaskaraAuth(
       muted: Color(0xFFAEB4D0),
       caption: Color(0xFF8188A8),
@@ -814,6 +824,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
     Color? taskFormFillTop,
     Color? taskFormFillBottom,
     Color? sheetAction,
+    Color? sheetChoiceFill,
     TaskaraAuth? auth,
   }) {
     return TaskaraTokens(
@@ -855,6 +866,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       taskFormFillTop: taskFormFillTop ?? this.taskFormFillTop,
       taskFormFillBottom: taskFormFillBottom ?? this.taskFormFillBottom,
       sheetAction: sheetAction ?? this.sheetAction,
+      sheetChoiceFill: sheetChoiceFill ?? this.sheetChoiceFill,
       auth: auth ?? this.auth,
     );
   }
@@ -905,6 +917,7 @@ class TaskaraTokens extends ThemeExtension<TaskaraTokens> {
       taskFormFillTop: Color.lerp(taskFormFillTop, other.taskFormFillTop, t)!,
       taskFormFillBottom: Color.lerp(taskFormFillBottom, other.taskFormFillBottom, t)!,
       sheetAction: Color.lerp(sheetAction, other.sheetAction, t)!,
+      sheetChoiceFill: Color.lerp(sheetChoiceFill, other.sheetChoiceFill, t)!,
       auth: TaskaraAuth.lerp(auth, other.auth, t),
     );
   }

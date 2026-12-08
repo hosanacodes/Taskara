@@ -701,11 +701,11 @@ class TaskRepository {
     );
   }
 
-  /// Creates the task after [completedId] in its series, unless the task no
+  /// Creates the task after [taskId] in its series, unless the task no
   /// longer repeats, an open task of the series already exists, or the series
   /// has ended. Runs inside the caller's transaction.
-  Future<void> _createNextInSeries(String completedId, int nowMs) async {
-    final row = await _db.tasksDao.getTaskById(completedId);
+  Future<void> _createNextInSeries(String taskId, int nowMs) async {
+    final row = await _db.tasksDao.getTaskById(taskId);
     final ruleId = row?.recurrenceId;
     if (row == null || !row.isRecurring || ruleId == null) return;
 
@@ -872,5 +872,24 @@ class TaskRepository {
     final now = _now;
     await _db.tasksDao.softDeleteTask(id, now);
     await _enqueue(id, 'delete', {'id': id});
+  }
+
+  /// Deletes this task alone, as [deleteTask] does, and keeps its series
+  /// going: when it repeats and is not done, the next task of the series is
+  /// created as completing it would, in the same transaction. The deleted task
+  /// is not one of the rule's number of times, so the next one takes its place.
+  Future<void> deleteTaskOnly(String taskId) {
+    final now = _now;
+    return _db.transaction(() async {
+      final before = await _db.tasksDao.getTaskById(taskId);
+      await deleteTask(taskId);
+      // A done task has had its next one already, and a deleted one its turn.
+      if (before == null ||
+          before.status == 'done' ||
+          before.deletedAt != null) {
+        return;
+      }
+      await _createNextInSeries(taskId, now);
+    });
   }
 }

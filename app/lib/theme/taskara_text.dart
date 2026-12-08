@@ -452,6 +452,23 @@ abstract class TaskaraText {
 
   static const TextStyle sheetAction = rowTitle;
 
+  /// The delete sheet of a repeating task: its title, which unlike
+  /// [sheetTitle] is not tightened, the line under it, a choice and what it
+  /// does, and "Delete task".
+  static const TextStyle sheetChoiceHeading = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 22,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle sheetChoiceBody = body;
+  static const TextStyle sheetChoiceTitle = rowTitle;
+  static const TextStyle sheetChoiceLine = meta;
+  static const TextStyle sheetChoiceDelete = rowTitle;
+
   // ── Add task sheet ────────────────────────────────────────────────────────
 
   /// The title, and its hint in the same style.

@@ -303,6 +303,9 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// Soft-delete a task.
   Future<void> deleteTask(String taskId) => _repo.deleteTask(taskId);
 
+  /// Soft-delete one task of a series, which goes on with its next task.
+  Future<void> deleteTaskOnly(String taskId) => _repo.deleteTaskOnly(taskId);
+
   /// Add a sub-task to a task; null when the title is blank.
   Future<Subtask?> addSubtask(String taskId, String title) =>
       _repo.addSubtask(taskId, title);

@@ -1562,6 +1562,44 @@ abstract class TaskaraMetrics {
   /// The "Delete task" row.
   static const double deleteSheetRowHeight = 52;
 
+  // ── Delete a repeating task ───────────────────────────────────────────────
+
+  // Its "Delete task" row is [deleteSheetRowHeight] high, with no gap above.
+
+  /// Round the content, under the handle. The system's bottom inset is added
+  /// below. The title and the line under it sit [detailInset] further in.
+  static const EdgeInsets deleteChoicePadding =
+      EdgeInsets.fromLTRB(sheetSidePadding, 22, sheetSidePadding, 20);
+
+  /// Under the title, above the card of choices, and above "Keep task".
+  static const double deleteChoiceBodyTop = 6;
+  static const double deleteChoiceCardTop = 16;
+  static const double deleteChoiceActionsTop = 18;
+
+  /// Above the first choice and under the last, inside the card's border.
+  static const double sheetChoiceCardEnds = 2;
+
+  /// Round a choice. The hairline between two is as far in at its sides.
+  static const EdgeInsets sheetChoicePadding =
+      EdgeInsets.symmetric(horizontal: detailCardSidePadding, vertical: 13);
+
+  /// Between a choice's text and its circle.
+  static const double sheetChoiceGap = 14;
+
+  /// Under a choice's title. The mockup has 2; its second line is 15 high in
+  /// the browser and 16 here, so this is 1 short.
+  static const double sheetChoiceLineTop = 1;
+
+  /// The card has no backdrop blur of its own in the mockup.
+  static const double sheetChoiceBlurSigma = 0;
+
+  /// A choice's circle: the white middle of the chosen one, and the ring of
+  /// the other.
+  static const double sheetRadioSize = 22;
+  static const double sheetRadioDotSize = 8;
+  static const double sheetRadioRingWidth = 2;
+  static const double sheetRadioRingOpacity = 0.7;
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits

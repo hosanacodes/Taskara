@@ -441,6 +441,148 @@ class SheetPill extends StatelessWidget {
   }
 }
 
+/// One answer in a [SheetChoiceCard]: a title over a line that says more.
+typedef SheetChoice = ({String title, String line});
+
+/// A frosted card of answers, one of them chosen: a row each, with a circle
+/// on the right and a hairline between two.
+class SheetChoiceCard extends StatelessWidget {
+  const SheetChoiceCard({
+    super.key,
+    required this.choices,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<SheetChoice> choices;
+
+  /// The place in [choices] of the chosen one.
+  final int selected;
+
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      blurSigma: TaskaraMetrics.sheetChoiceBlurSigma,
+      padding: const EdgeInsets.symmetric(
+        vertical: TaskaraMetrics.sheetChoiceCardEnds,
+      ),
+      // Over the card's fill, so that the press feedback shows.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, choice) in choices.indexed) ...[
+              if (index > 0)
+                Container(
+                  height: TaskaraMetrics.detailHairline,
+                  margin: EdgeInsets.symmetric(
+                    horizontal: TaskaraMetrics.sheetChoicePadding.left,
+                  ),
+                  color: tokens.btnline,
+                ),
+              _row(tokens, index, choice),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(TaskaraTokens tokens, int index, SheetChoice choice) {
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: index == selected,
+        child: InkWell(
+          onTap: () => onSelect(index),
+          child: Padding(
+            padding: TaskaraMetrics.sheetChoicePadding,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        choice.title,
+                        style: TaskaraText.sheetChoiceTitle.copyWith(
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(
+                        height: TaskaraMetrics.sheetChoiceLineTop,
+                      ),
+                      Text(
+                        choice.line,
+                        style: TaskaraText.sheetChoiceLine.copyWith(
+                          color: tokens.mut2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: TaskaraMetrics.sheetChoiceGap),
+                SheetRadio(selected: index == selected),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A choice's circle: indigo round a white middle when chosen, else a grey
+/// ring. Decoration only.
+class SheetRadio extends StatelessWidget {
+  const SheetRadio({super.key, required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    // Fully rounded boxes, not BoxShape.circle, whose stroked circle comes out
+    // thin on Android.
+    final round = BorderRadius.circular(TaskaraMetrics.sheetRadioSize / 2);
+
+    return Container(
+      width: TaskaraMetrics.sheetRadioSize,
+      height: TaskaraMetrics.sheetRadioSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: round,
+        color: selected ? tokens.sheetAction : null,
+        border: selected
+            ? null
+            : Border.all(
+                color: tokens.mut2.withValues(
+                  alpha: TaskaraMetrics.sheetRadioRingOpacity,
+                ),
+                width: TaskaraMetrics.sheetRadioRingWidth,
+              ),
+      ),
+      child: selected
+          ? Container(
+              width: TaskaraMetrics.sheetRadioDotSize,
+              height: TaskaraMetrics.sheetRadioDotSize,
+              decoration: BoxDecoration(
+                color: TaskaraAccents.primaryButtonText,
+                borderRadius: round,
+              ),
+            )
+          : null,
+    );
+  }
+}
+
 /// A sheet's action button, with an icon before its label: indigo with a
 /// shadow, or frosted like a section card.
 class SheetActionButton extends StatelessWidget {
