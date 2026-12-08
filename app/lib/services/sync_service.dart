@@ -282,7 +282,8 @@ class SyncService {
     }
   }
 
-  /// Writes the server copy [r] of a task over the local row.
+  /// Writes the server copy [r] of a task over the local row, and its tags in
+  /// the same transaction: see [SyncRepository.writeRemoteTaskTags].
   /// A deleted task stays deleted, and the owner is never blanked.
   Future<void> _writeRemoteTask(
     Map<String, dynamic> r,
@@ -310,11 +311,15 @@ class SyncService {
         r['recurrence_id'] as String? ?? existing?.recurrenceId,
       ),
     );
-    if (existing == null) {
-      await _db.tasksDao.insertTask(companion);
-    } else {
-      await _db.tasksDao.updateTask(companion);
-    }
+    final isNew = existing == null;
+    await _db.transaction(() async {
+      if (isNew) {
+        await _db.tasksDao.insertTask(companion);
+      } else {
+        await _db.tasksDao.updateTask(companion);
+      }
+      await _syncRepository.writeRemoteTaskTags(id, owner, r['tags']);
+    });
   }
 
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {

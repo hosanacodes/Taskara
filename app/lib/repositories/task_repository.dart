@@ -15,6 +15,21 @@ import 'package:taskara/services/recurrence_instance.dart';
 /// The sync queue's entity type for sub-tasks.
 const String subtaskEntity = 'subtask';
 
+/// What a queued create or update of [task] sends: the task, and under
+/// "tag_names" the cleaned names of the tags it is linked to now. The names
+/// are read from the database, because [task] may not hold its tags. The
+/// server takes the list as all of the task's tags, so an empty one means it
+/// has none.
+Future<Map<String, dynamic>> taskSyncPayload(AppDatabase db, Task task) async {
+  final names = <String>{};
+  for (final row in await db.tagsDao.getTagsForTask(task.id)) {
+    final name = cleanTagName(row.name);
+    if (name != null) names.add(name);
+  }
+  final sorted = names.toList()..sort();
+  return {...task.toJson(), 'tag_names': sorted};
+}
+
 const _uuid = Uuid();
 
 /// A week's recurring tasks, and the dates the open ones' rules produce later
@@ -97,6 +112,12 @@ class TaskRepository {
         attempts: const Value(0),
       ),
     );
+  }
+
+  /// Queues a create or update of [task], with the tags it is linked to now,
+  /// so its links are written before this is called.
+  Future<void> _enqueueTask(Task task, String operation) async {
+    await _enqueue(task.id, operation, await taskSyncPayload(_db, task));
   }
 
   /// Queues the whole sub-task [row] for upload as [operation]. [queuedAt]
@@ -345,7 +366,7 @@ class TaskRepository {
 
       final row = await _db.tasksDao.getTaskById(id);
       final task = await _hydrate(row!);
-      await _enqueue(id, 'create', task.toJson());
+      await _enqueueTask(task, 'create');
 
       // A repeating task created already done starts its series at once.
       if (task.isDone) await _createNextInSeries(id, now);
@@ -436,7 +457,7 @@ class TaskRepository {
 
       // The task first, then its sub-tasks, so the server knows the task.
       final task = await _hydrate((await _db.tasksDao.getTaskById(id))!);
-      await _enqueue(id, 'create', task.toJson());
+      await _enqueueTask(task, 'create');
       var queuedAt = _now;
       for (final row in await _db.subtasksDao.getSubtasksForTask(id)) {
         await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);
@@ -636,7 +657,7 @@ class TaskRepository {
       subtasks: task.subtasks,
       recurrence: task.recurrence,
     );
-    await _enqueue(task.id, 'update', updated.toJson());
+    await _enqueueTask(updated, 'update');
     return updated;
   }
 
@@ -663,7 +684,7 @@ class TaskRepository {
       final row = await _db.tasksDao.getTaskById(id);
       if (row != null) {
         final task = await _hydrate(row);
-        await _enqueue(id, 'update', task.toJson());
+        await _enqueueTask(task, 'update');
       }
 
       if (before != null && before.status != 'done' && newStatus == 'done') {
@@ -754,7 +775,7 @@ class TaskRepository {
 
     // The task first, then its sub-tasks, so the server knows the task.
     final created = await _hydrate((await _db.tasksDao.getTaskById(next.id))!);
-    await _enqueue(next.id, 'create', created.toJson());
+    await _enqueueTask(created, 'create');
     var queuedAt = _now;
     for (final row in await _db.subtasksDao.getSubtasksForTask(next.id)) {
       await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);

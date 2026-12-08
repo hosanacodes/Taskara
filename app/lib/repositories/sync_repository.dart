@@ -7,9 +7,11 @@ import 'package:taskara/models/recurrence_rule.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/sync_queue_item.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_form_values.dart' show cleanTagName;
 import 'package:taskara/repositories/recurrence_repository.dart'
     show recurrenceRuleEntity;
-import 'package:taskara/repositories/task_repository.dart' show subtaskEntity;
+import 'package:taskara/repositories/task_repository.dart'
+    show subtaskEntity, taskSyncPayload;
 
 const _uuid = Uuid();
 
@@ -140,6 +142,9 @@ class SyncRepository {
   /// - A live guest category whose name matches one of [userId]'s live
   ///   categories (ignoring case and surrounding spaces) is merged: its tasks
   ///   move to the account's category and it is removed locally, unqueued.
+  /// - A guest tag whose cleaned name one of [userId]'s tags has is merged
+  ///   into that tag: its task links move there and it is removed. Tags are
+  ///   never queued; their names go up with their tasks.
   /// - Every adopted live category, then every adopted recurrence rule, then
   ///   every adopted live task, is queued as a create, replacing older queue
   ///   items for the same row.
@@ -180,6 +185,7 @@ class SyncRepository {
       // Hand every guest row to the account.
       await _db.categoriesDao.transferOwner(guestId, userId);
       await _db.tasksDao.transferOwner(guestId, userId);
+      await _mergeGuestTags(userId, guestId);
       await _db.tagsDao.transferOwner(guestId, userId);
       await _db.tasksDao.transferRecurrenceRulesOwner(guestId, userId);
 
@@ -219,7 +225,9 @@ class SyncRepository {
           row = await _db.tasksDao.getTaskById(t.id);
           if (row == null) continue;
         }
-        await _queueCreate('task', row.id, Task.fromRow(row).toJson(), order++);
+        // The row alone holds no tags; the payload reads them.
+        await _queueCreate('task', row.id,
+            await taskSyncPayload(_db, Task.fromRow(row)), order++);
         for (final s in await _db.subtasksDao.getSubtasksForTask(row.id)) {
           await _queueCreate(
               subtaskEntity, s.id, Subtask.fromRow(s).toJson(), order++);
@@ -231,6 +239,22 @@ class SyncRepository {
   }
 
   static String _nameKey(String name) => name.trim().toLowerCase();
+
+  /// Merges each of [guestId]'s tags that has a namesake, by cleaned name,
+  /// into it: one of [userId]'s tags, or else a guest tag seen before it.
+  Future<void> _mergeGuestTags(String userId, String guestId) async {
+    final idByName = <String, String>{};
+    for (final tag in await _db.tagsDao.getTagsOwnedBy(userId)) {
+      final name = cleanTagName(tag.name);
+      if (name != null) idByName.putIfAbsent(name, () => tag.id);
+    }
+    for (final tag in await _db.tagsDao.getTagsOwnedBy(guestId)) {
+      final name = cleanTagName(tag.name);
+      if (name == null) continue;
+      final keptId = idByName.putIfAbsent(name, () => tag.id);
+      if (keptId != tag.id) await _db.tagsDao.mergeTag(tag.id, keptId);
+    }
+  }
 
   // ── Recurrence rules from the server ──────────────────────────────────────
 
@@ -287,6 +311,31 @@ class SyncRepository {
       queued++;
     }
     return queued;
+  }
+
+  // ── Task tags from the server ─────────────────────────────────────────────
+
+  /// Links task [taskId] to exactly the tags in [remoteTags], the "tags" list
+  /// of the server's copy of the task, finding or creating each of [userId]'s
+  /// tags by cleaned name. Anything but a list, such as no "tags" key, leaves
+  /// the links as they are. Runs inside the caller's transaction.
+  Future<void> writeRemoteTaskTags(
+    String taskId,
+    String userId,
+    Object? remoteTags,
+  ) async {
+    if (remoteTags is! List) return;
+    final names = <String>{};
+    for (final tag in remoteTags) {
+      final raw = tag is Map ? tag['name'] : null;
+      final name = raw is String ? cleanTagName(raw) : null;
+      if (name != null) names.add(name);
+    }
+    final tagIds = <String>[];
+    for (final name in names) {
+      tagIds.add((await _db.tagsDao.findOrCreateTag(name, userId)).id);
+    }
+    await _db.tasksDao.setTagsForTask(taskId, tagIds);
   }
 
   // ── Sub-tasks from the server ─────────────────────────────────────────────

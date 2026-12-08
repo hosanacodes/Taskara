@@ -87,10 +87,33 @@ class TagsDao extends DatabaseAccessor<AppDatabase> with _$TagsDaoMixin {
     return TagRow(id: id, userId: userId, name: name);
   }
 
+  /// Every tag row owned by [userId].
+  Future<List<TagRow>> getTagsOwnedBy(String userId) {
+    return (select(tagsTable)..where((t) => t.userId.equals(userId))).get();
+  }
+
   /// Moves every tag row owned by [fromUserId] to [toUserId].
   Future<int> transferOwner(String fromUserId, String toUserId) {
     return (update(tagsTable)..where((t) => t.userId.equals(fromUserId)))
         .write(TagsTableCompanion(userId: Value(toUserId)));
+  }
+
+  /// Links every task of tag [fromId] to tag [toId] instead, once where it
+  /// had both, then removes [fromId].
+  Future<void> mergeTag(String fromId, String toId) async {
+    final links = await (select(taskTagsTable)
+          ..where((tt) => tt.tagId.equals(fromId)))
+        .get();
+    for (final link in links) {
+      await into(taskTagsTable).insert(
+        TaskTagsTableCompanion(
+          taskId: Value(link.taskId),
+          tagId: Value(toId),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+    await deleteTag(fromId);
   }
 
   /// Hard-delete a tag and its task_tags junction rows.
