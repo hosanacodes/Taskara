@@ -468,6 +468,51 @@ abstract class TaskaraText {
   static const TextStyle taskFormNotes = body;
   static const TextStyle taskFormSubtask = detailSubtask;
 
+  // ── Add task pickers ──────────────────────────────────────────────────────
+
+  /// The date shortcuts, and "No time" and the duration under the wheels.
+  static const TextStyle taskPickerShortcut = fieldLabel;
+  static const TextStyle taskPickerFooter = fieldLabel;
+
+  /// A duration or priority pill, and a day of the month.
+  static const TextStyle taskPickerChoice = authSwitchAction;
+  static const TextStyle taskPickerDay = authSwitchAction;
+
+  static const TextStyle taskPickerWeekday = navLabelInactive;
+
+  static const TextStyle taskPickerMonth = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A time above or below the middle of a wheel, and the one in the middle.
+  static const TextStyle taskPickerWheelRow = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle taskPickerWheelChosen = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 20,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle taskPickerWheelDash = rowTitle;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

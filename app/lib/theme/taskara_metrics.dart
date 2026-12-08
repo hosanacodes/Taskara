@@ -1361,6 +1361,94 @@ abstract class TaskaraMetrics {
   /// "Add task" with no title yet.
   static const double taskFormDisabledOpacity = 0.4;
 
+  // ── Add task pickers ──────────────────────────────────────────────────────
+
+  /// How long a picker takes to open or close, and the sheet to scroll it into
+  /// view.
+  static const int taskPickerRevealMs = 200;
+
+  /// The rounding of the press feedback on a cell of the details card.
+  static const double taskPickerCellInkRadius = 12;
+
+  /// Round a picker, under the hairline that tops it.
+  static const EdgeInsets taskPickerPadding = EdgeInsets.fromLTRB(0, 14, 0, 16);
+
+  /// Between two pills, and between two lines of them.
+  static const double taskPickerPillGap = 8;
+
+  /// The date shortcuts.
+  static const double taskPickerShortcutHeight = 32;
+  static const double taskPickerShortcutSidePadding = 13;
+
+  /// The month and its arrows. The mockup has a line of text 16 under the
+  /// shortcuts and 10 above the weekdays; the row is made taller than that
+  /// line, round the same centre, so that the arrows can be pressed.
+  static const double taskPickerMonthRowTop = 6;
+  static const double taskPickerMonthRowHeight = 38;
+
+  /// In from the picker's sides: the month and the right arrow.
+  static const double taskPickerMonthInset = 4;
+
+  static const double taskPickerArrowSize = 16;
+  static const double taskPickerArrowStroke = 2.4;
+
+  /// Between the two arrows; half of it either side of one can be pressed.
+  static const double taskPickerArrowGap = 14;
+
+  /// Above the weeks, and between them. The mockup gives the first week a
+  /// margin too, which CSS folds into the one above it.
+  static const double taskPickerGridTop = 4;
+  static const double taskPickerWeekTop = 2;
+
+  static const double taskPickerDaySize = 34;
+  static const double taskPickerTodayRing = 1.5;
+  static const double taskPickerOtherMonthOpacity = 0.45;
+
+  /// Under the chosen day, in light and dark alike. The blur is the CSS value.
+  static const List<BoxShadow> taskPickerDayShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.30),
+      offset: Offset(0, 6),
+      blurRadius: 14,
+    ),
+  ];
+
+  /// The duration and priority pills.
+  static const double taskPickerChoiceHeight = 38;
+  static const double taskPickerDurationSidePadding = 12;
+  static const double taskPickerPrioritySidePadding = 15;
+
+  /// The least room between two duration pills, which are spread over the row.
+  static const double taskPickerDurationMinGap = 4;
+
+  /// Under the chosen pill, in light and dark alike.
+  static const List<BoxShadow> taskPickerChoiceShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 6),
+      blurRadius: 14,
+    ),
+  ];
+
+  /// The two time wheels: between each and the dash, under their headings, and
+  /// the height of a row, three of which show.
+  static const double taskPickerWheelGap = 14;
+  static const double taskPickerWheelLabelBottom = 6;
+  static const double taskPickerWheelRow = 38;
+  static const double taskPickerWheelRadius = 14;
+  static const double taskPickerWheelFaintOpacity = 0.6;
+
+  /// A wheel this much wider than it is tall reads as flat, as drawn.
+  static const double taskPickerWheelDiameterRatio = 100;
+  static const double taskPickerWheelPerspective = 0.0001;
+
+  /// "No time" and the duration, and the room left under them. The mockup has a
+  /// 15 high line 12 under the wheels and 16 above the picker's end; the row is
+  /// made taller than that line, round the same centre, so that "No time" can
+  /// be pressed.
+  static const double taskPickerFooterHeight = 39;
+  static const double taskPickerTimeBottom = 4;
+
   // ── Delete confirmation ───────────────────────────────────────────────────
 
   /// Round the confirmation, under the handle. The system's bottom inset is

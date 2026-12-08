@@ -17,6 +17,7 @@ import '../../widgets/taskara/calendar/category_art.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/sheet/taskara_sheet.dart';
+import 'task_form_pickers.dart';
 
 /// Opens the sheet that adds a task. The day of [initialDueDate] fills in its
 /// date.
@@ -29,6 +30,9 @@ Future<void> showTaskFormSheet(
     builder: (_) => _TaskFormSheet(initialDueDate: initialDueDate),
   );
 }
+
+/// The cells of the details card that open a picker.
+enum _Picker { date, time, duration, priority }
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
   const _TaskFormSheet({this.initialDueDate});
@@ -45,15 +49,19 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   final FocusNode _notesFocus = FocusNode();
   final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey();
 
+  String _priority = 'medium';
+  late DateTime? _date = _dayOf(widget.initialDueDate);
+  int? _startMinutes;
+  int? _durationMins;
+
   // The pickers and the entry rows that change these are not built yet.
-  final String _priority = 'medium';
-  late final DateTime? _date = _dayOf(widget.initialDueDate);
-  final int? _startMinutes = null;
-  final int? _durationMins = null;
   final String? _categoryId = null;
   final List<String> _tagNames = const [];
   final List<String> _subtaskTitles = const [];
   final RecurrenceSettings? _repeat = null;
+
+  /// The picker open in the details card, if any.
+  _Picker? _open;
 
   bool _saving = false;
 
@@ -67,6 +75,42 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
 
   static DateTime? _dayOf(DateTime? time) =>
       time == null ? null : DateTime(time.year, time.month, time.day);
+
+  /// Opens [picker] in place of any other, or closes it if it is the open one.
+  void _toggle(_Picker picker) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _open = _open == picker ? null : picker;
+      if (_open == _Picker.time) _fillTime();
+    });
+  }
+
+  /// Gives the time wheels a day and a start to show, when there is no start.
+  void _fillTime() {
+    if (_startMinutes != null) return;
+    final now = DateTime.now();
+    final date = _date ??= DateUtils.dateOnly(now);
+    _startMinutes = defaultStartMinutes(date, now);
+    _durationMins ??= taskDefaultDurationMins;
+  }
+
+  /// Sets what was chosen in a picker that one choice closes.
+  void _choose(VoidCallback change) => setState(() {
+        change();
+        _open = null;
+      });
+
+  // A wheel may still be spinning after its picker was told to close.
+  void _moveStart(int minutes) {
+    if (_open != _Picker.time) return;
+    setState(() => _startMinutes = minutes);
+  }
+
+  void _moveEnd(int minutes) {
+    final start = _startMinutes;
+    if (_open != _Picker.time || start == null) return;
+    setState(() => _durationMins = durationFromRange(start, minutes));
+  }
 
   TaskFormValues get _values {
     final notes = _notes.text.trim();
@@ -246,35 +290,98 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     final task = _preview(now);
     final time = _startMinutes == null ? null : detailTimeLabel(task);
 
+    _CellData cell(String label, String value, Color color, [_Picker? picker]) =>
+        (
+          label: label,
+          value: value,
+          color: color,
+          open: picker != null && _open == picker,
+          onTap: picker == null ? null : () => _toggle(picker),
+        );
+    Widget reveal(_Picker picker, WidgetBuilder builder) =>
+        PickerReveal(open: _open == picker, builder: builder);
+
     return _DetailsCard(
-      cells: [
-        _date == null
-            ? (label: 'Date', value: 'Add date', color: tokens.indt)
-            : (
-                label: 'Date',
-                value: detailDateLabel(task, now),
-                color: tokens.ink,
+      rows: [
+        (
+          left: _date == null
+              ? cell('Date', 'Add date', tokens.indt, _Picker.date)
+              : cell(
+                  'Date',
+                  detailDateLabel(task, now),
+                  tokens.ink,
+                  _Picker.date,
+                ),
+          right: time == null
+              ? cell('Time', 'Add time', tokens.indt, _Picker.time)
+              : cell('Time', time, tokens.ink, _Picker.time),
+          pickers: [
+            reveal(
+              _Picker.date,
+              (_) => TaskDatePicker(
+                selected: _date,
+                today: DateUtils.dateOnly(now),
+                onPick: (day) => _choose(() => _date = day),
+                // A time needs a day, so it goes with the date.
+                onClear: () => _choose(() {
+                  _date = null;
+                  _startMinutes = null;
+                }),
               ),
-        time == null
-            ? (label: 'Time', value: 'Add time', color: tokens.indt)
-            : (label: 'Time', value: time, color: tokens.ink),
-        (
-          label: 'Duration',
-          value: detailDurationLabel(task),
-          color: _durationMins == null ? tokens.mut : tokens.ink,
+            ),
+            reveal(
+              _Picker.time,
+              (_) => TaskTimePicker(
+                startMinutes: _startMinutes,
+                durationMins: _durationMins,
+                durationLabel: detailDurationLabel(task),
+                onStart: _moveStart,
+                onEnd: _moveEnd,
+                onClear: () => _choose(() => _startMinutes = null),
+              ),
+            ),
+          ],
         ),
         (
-          label: 'Priority',
-          value: detailPriorityLabel(task),
-          color: tokens.ink,
+          left: cell(
+            'Duration',
+            detailDurationLabel(task),
+            _durationMins == null ? tokens.mut : tokens.ink,
+            _Picker.duration,
+          ),
+          right: cell(
+            'Priority',
+            detailPriorityLabel(task),
+            tokens.ink,
+            _Picker.priority,
+          ),
+          pickers: [
+            reveal(
+              _Picker.duration,
+              (_) => TaskDurationPicker(
+                durationMins: _durationMins,
+                onPick: (minutes) => _choose(() => _durationMins = minutes),
+              ),
+            ),
+            reveal(
+              _Picker.priority,
+              (_) => TaskPriorityPicker(
+                priority: _priority,
+                onPick: (priority) => _choose(() => _priority = priority),
+              ),
+            ),
+          ],
         ),
         (
-          label: 'Repeats',
-          value: detailRepeatLabel(task),
-          color: _repeat == null ? tokens.mut : tokens.ink,
+          left: cell(
+            'Repeats',
+            detailRepeatLabel(task),
+            _repeat == null ? tokens.mut : tokens.ink,
+          ),
+          // A task holds no reminder yet.
+          right: cell('Reminder', 'None', tokens.mut),
+          pickers: const [],
         ),
-        // A task holds no reminder yet.
-        (label: 'Reminder', value: 'None', color: tokens.mut),
       ],
     );
   }
@@ -345,20 +452,27 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// The down chevron after a value that can be changed.
+/// The chevron after a value that can be changed: down, or up and indigo while
+/// its picker is open.
 class _Chevron extends StatelessWidget {
-  const _Chevron();
+  const _Chevron({this.open = false});
+
+  final bool open;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return IconTheme(
-      data: IconThemeData(color: tokens.mut2),
-      child: const SheetIcon(
-        SheetIconKind.chevronDown,
-        size: TaskaraMetrics.taskFormChevronSize,
-        strokeWidth: TaskaraMetrics.taskFormChevronStroke,
+      data: IconThemeData(color: open ? tokens.indt : tokens.mut2),
+      // Half a turn of the down chevron is the up one.
+      child: RotatedBox(
+        quarterTurns: open ? 2 : 0,
+        child: const SheetIcon(
+          SheetIconKind.chevronDown,
+          size: TaskaraMetrics.taskFormChevronSize,
+          strokeWidth: TaskaraMetrics.taskFormChevronStroke,
+        ),
       ),
     );
   }
@@ -416,14 +530,22 @@ class _TitleField extends StatelessWidget {
   }
 }
 
-typedef _CellData = ({String label, String value, Color color});
+typedef _CellData = ({
+  String label,
+  String value,
+  Color color,
+  bool open,
+  VoidCallback? onTap,
+});
+
+/// Two cells side by side, and the pickers that open under them.
+typedef _RowData = ({_CellData left, _CellData right, List<Widget> pickers});
 
 /// Two columns of labelled values, with hairlines between them.
 class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({required this.cells});
+  const _DetailsCard({required this.rows});
 
-  /// Row by row, left before right.
-  final List<_CellData> cells;
+  final List<_RowData> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -434,44 +556,70 @@ class _DetailsCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(
         horizontal: TaskaraMetrics.detailCardSidePadding,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var first = 0; first < cells.length; first += 2) ...[
-            if (first > 0)
-              Container(
-                height: TaskaraMetrics.detailHairline,
-                color: tokens.btnline,
-              ),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _Cell(cells[first], end: TaskaraMetrics.taskFormCellEnd),
+      // Press feedback shows over the card's fill.
+      child: Material(
+        type: MaterialType.transparency,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // The columns' text is equally wide; the right one is also inset.
+            final column = (box.maxWidth -
+                    TaskaraMetrics.detailHairline -
+                    TaskaraMetrics.detailColumnInset) /
+                2;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, row) in rows.indexed) ...[
+                  if (index > 0)
+                    Container(
+                      height: TaskaraMetrics.detailHairline,
+                      color: tokens.btnline,
+                    ),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: column,
+                          child: _Cell(
+                            row.left,
+                            end: TaskaraMetrics.taskFormCellEnd,
+                          ),
+                        ),
+                        Container(
+                          width: TaskaraMetrics.detailHairline,
+                          color: tokens.btnline,
+                        ),
+                        Expanded(
+                          child: _Cell(
+                            row.right,
+                            start: TaskaraMetrics.detailColumnInset,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  Container(
-                    width: TaskaraMetrics.detailHairline,
-                    color: tokens.btnline,
-                  ),
-                  const SizedBox(width: TaskaraMetrics.detailColumnInset),
-                  Expanded(child: _Cell(cells[first + 1])),
+                  ...row.pickers,
                 ],
-              ),
-            ),
-          ],
-        ],
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// A small label over its value and a chevron.
+/// A small label over its value and a chevron. The label and chevron turn
+/// indigo while the cell's picker is open.
 class _Cell extends StatelessWidget {
-  const _Cell(this.data, {this.end = 0});
+  const _Cell(this.data, {this.start = 0, this.end = 0});
 
   final _CellData data;
+
+  /// Left of the text.
+  final double start;
 
   /// Right of the chevron.
   final double end;
@@ -481,34 +629,51 @@ class _Cell extends StatelessWidget {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          vertical: TaskaraMetrics.taskFormCellPadding,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _OneLine(
-              data.label,
-              style: TaskaraText.taskFormLabel.copyWith(color: tokens.mut2),
+      child: Semantics(
+        button: data.onTap != null,
+        expanded: data.onTap == null ? null : data.open,
+        child: InkWell(
+          onTap: data.onTap,
+          borderRadius: BorderRadius.circular(
+            TaskaraMetrics.taskPickerCellInkRadius,
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              start,
+              TaskaraMetrics.taskFormCellPadding,
+              0,
+              TaskaraMetrics.taskFormCellPadding,
             ),
-            const SizedBox(height: TaskaraMetrics.detailFactValueTop),
-            Padding(
-              padding: EdgeInsets.only(right: end),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _OneLine(
-                      data.value,
-                      style: TaskaraText.taskFormValue.copyWith(color: data.color),
-                    ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _OneLine(
+                  data.label,
+                  style: TaskaraText.taskFormLabel.copyWith(
+                    color: data.open ? tokens.indt : tokens.mut2,
                   ),
-                  const _Chevron(),
-                ],
-              ),
+                ),
+                const SizedBox(height: TaskaraMetrics.detailFactValueTop),
+                Padding(
+                  padding: EdgeInsets.only(right: end),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _OneLine(
+                          data.value,
+                          style: TaskaraText.taskFormValue.copyWith(
+                            color: data.color,
+                          ),
+                        ),
+                      ),
+                      _Chevron(open: data.open),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
