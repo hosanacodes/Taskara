@@ -10,11 +10,11 @@ import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_detail_data.dart';
 import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/providers/auth_providers.dart';
-import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
 import 'package:taskara/services/reminder_scheduler.dart';
 
-// Screens pass repeat settings to the notifier without importing a repository.
+// The form sheet and its pickers hold repeat settings without importing a
+// repository.
 export 'package:taskara/repositories/recurrence_repository.dart'
     show RecurrenceSettings;
 
@@ -261,53 +261,6 @@ class TaskNotifier extends AsyncNotifier<void> {
     } catch (error) {
       debugPrint('TaskNotifier: reminders not updated: $error');
     }
-  }
-
-  /// Create a new task.
-  Future<Task> createTask({
-    required String userId,
-    required String title,
-    String? description,
-    String status = 'pending',
-    String priority = 'medium',
-    DateTime? startAt,
-    DateTime? dueAt,
-    int? durationMins,
-    String? categoryId,
-    bool isRecurring = false,
-    String? recurrenceId,
-    List<String> tagIds = const [],
-    RecurrenceSettings? repeat,
-  }) async {
-    final task = await _repo.createTask(
-      userId:       userId,
-      title:        title,
-      description:  description,
-      status:       status,
-      priority:     priority,
-      startAt:      startAt,
-      dueAt:        dueAt,
-      durationMins: durationMins,
-      categoryId:   categoryId,
-      isRecurring:  isRecurring,
-      recurrenceId: recurrenceId,
-      tagIds:       tagIds,
-      repeat:       repeat,
-    );
-    await _remind(task.id);
-    return task;
-  }
-
-  /// Update an existing task. [repeatOn] null leaves its repeat settings as
-  /// they are; see [TaskRepository.updateTask].
-  Future<Task> updateTask(
-    Task task, {
-    bool? repeatOn,
-    RecurrenceSettings? repeat,
-  }) async {
-    final saved = await _repo.updateTask(task, repeatOn: repeatOn, repeat: repeat);
-    await _remind(saved.id);
-    return saved;
   }
 
   /// Create the task the form holds, with its tags, sub-tasks and repeat.
