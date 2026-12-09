@@ -136,6 +136,12 @@ class _RouterNotifier extends ChangeNotifier {
 
 // ── Router provider ───────────────────────────────────────────────────────────
 
+/// The key of the router's root navigator, so that something outside the widget
+/// tree, such as a tapped notification, can open a sheet over the whole app.
+final rootNavigatorKeyProvider = Provider<GlobalKey<NavigatorState>>((ref) {
+  return GlobalKey<NavigatorState>(debugLabel: 'root');
+});
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final notifier = _RouterNotifier(ref);
 
@@ -156,6 +162,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   }
 
   return GoRouter(
+    navigatorKey: ref.read(rootNavigatorKeyProvider),
     // Start on splash — it resolves auth and navigates from there
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: true,

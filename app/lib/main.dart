@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouter;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
@@ -7,7 +10,10 @@ import 'router/app_router.dart';
 import 'providers/notification_providers.dart';
 import 'providers/auth_providers.dart';
 import 'providers/sync_providers.dart';
+import 'screens/task/task_detail_screen.dart';
+import 'screens/task/task_form_sheet.dart' show readTaskNow;
 import 'services/notification_service.dart';
+import 'services/reminder_scheduler.dart';
 import 'services/rollover_service.dart';
 
 void main() async {
@@ -72,8 +78,121 @@ class _ServiceStartupListenerState
     extends ConsumerState<_ServiceStartupListener> {
   bool _servicesStarted = false;
 
+  StreamSubscription<String>? _tapSubscription;
+  late final GoRouter _router = ref.read(appRouterProvider);
+
+  /// The task a tapped reminder named, until the app can show it.
+  String? _pendingTaskId;
+
+  /// The last tap taken up, since the app's start and the tap stream can both
+  /// report one tap.
+  ({String id, DateTime at})? _lastTap;
+
+  @override
+  void initState() {
+    super.initState();
+    _tapSubscription = NotificationService.onTap.listen(_onNotificationTap);
+    _router.routerDelegate.addListener(_onRouteChanged);
+    _readLaunchNotification();
+    // The owner may be known already.
+    _syncReminders(null, ref.read(authProvider));
+  }
+
+  @override
+  void dispose() {
+    _tapSubscription?.cancel();
+    _router.routerDelegate.removeListener(_onRouteChanged);
+    super.dispose();
+  }
+
+  // ── Reminders ─────────────────────────────────────────────────────────────
+
+  /// Reminder notifications follow whose tasks the app shows: scheduled for the
+  /// owner once there is one (start, sign-in, sign-up, guest), cancelled on
+  /// sign-out.
+  void _syncReminders(AuthState? previous, AuthState next) {
+    bool known(AuthState? state) =>
+        state != null && (state.isAuthenticated || state.isGuest);
+
+    final scheduler = ref.read(reminderSchedulerProvider);
+    if (known(next) && (!known(previous) || previous?.userId != next.userId)) {
+      unawaited(scheduler.rescheduleAll());
+    } else if (next.status == AuthStatus.unauthenticated && known(previous)) {
+      unawaited(scheduler.cancelAll());
+    }
+  }
+
+  // ── Taps ──────────────────────────────────────────────────────────────────
+
+  /// A tap that started the app arrives as launch details, not on the stream.
+  Future<void> _readLaunchNotification() async {
+    try {
+      final payload = await ref.read(notificationServiceProvider).launchPayload();
+      if (payload != null) _onNotificationTap(payload);
+    } catch (_) {
+      // The app opens as it would have without the notification.
+    }
+  }
+
+  /// "task:<id>" opens that task once the app is ready; any other payload does
+  /// nothing here.
+  void _onNotificationTap(String payload) {
+    const prefix = 'task:';
+    if (!payload.startsWith(prefix)) return;
+    final id = payload.substring(prefix.length);
+    if (id.isEmpty) return;
+
+    final now = DateTime.now();
+    final last = _lastTap;
+    if (last != null &&
+        last.id == id &&
+        now.difference(last.at) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastTap = (id: id, at: now);
+    _pendingTaskId = id;
+    _openPendingTask();
+  }
+
+  void _onRouteChanged() {
+    // The router tells of a change while it builds, when nothing may be pushed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openPendingTask();
+    });
+  }
+
+  /// Opens the pending task's sheet once the navigator exists and the app is
+  /// past its splash and sign-in screens, which is when the dashboard shows.
+  void _openPendingTask() {
+    final taskId = _pendingTaskId;
+    if (taskId == null) return;
+
+    final context = ref.read(rootNavigatorKeyProvider).currentContext;
+    if (context == null) return;
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated && !auth.isGuest) return;
+    final location = _router.routerDelegate.currentConfiguration.uri.path;
+    if (AppRoutes.publicRoutes.any(location.startsWith)) return;
+
+    _pendingTaskId = null;
+    unawaited(_openTask(context, taskId));
+  }
+
+  /// A task that no longer exists opens nothing.
+  Future<void> _openTask(BuildContext context, String taskId) async {
+    try {
+      final task = await readTaskNow(context, taskId);
+      if (task == null || !context.mounted) return;
+      await TaskDetailScreen.show(context, taskId);
+    } catch (_) {
+      // Nothing to show; the app stays where it is.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthState>(authProvider, _syncReminders);
+
     // Watch auth state — whenever it becomes authenticated, kick off services
     ref.listen<AuthState>(authProvider, (previous, next) async {
       if (next.isAuthenticated && !_servicesStarted) {

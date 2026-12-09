@@ -16,6 +16,7 @@ import '../providers/sync_providers.dart';
 import '../providers/task_providers.dart';         // appDatabaseProvider
 import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'api_client.dart';
+import 'reminder_scheduler.dart';
 
 // Result type returned by sync() — SyncNotifier maps this to SyncState
 enum ServiceSyncResult { synced, offline, error }
@@ -31,10 +32,16 @@ class SyncService {
     required SyncRepository    syncRepository,
     required AppDatabase       db,
     required SharedPreferences prefs,
+    this.onTasksChanged,
   })  : _dio            = dio,
         _syncRepository = syncRepository,
         _db             = db,
         _prefs          = prefs;
+
+  /// Called once at the end of a run in which a task was written, deleted or
+  /// adopted from the guest, so that reminder notifications can follow. It is
+  /// given no say in the run's result: an error from it is ignored.
+  final Future<void> Function()? onTasksChanged;
 
   final Dio               _dio;
   final SyncRepository    _syncRepository;
@@ -58,6 +65,9 @@ class SyncService {
 
   /// The signed-in user's id, set by [initialise] and [sync].
   String? _userId;
+
+  /// Whether the run in progress has changed a task on the device.
+  bool _tasksChanged = false;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -89,6 +99,20 @@ class SyncService {
   }
 
   Future<ServiceSyncResult> _runSync(String userId) async {
+    _tasksChanged = false;
+    final result = await _syncOnce(userId);
+    if (_tasksChanged) {
+      _tasksChanged = false;
+      try {
+        await onTasksChanged?.call();
+      } catch (_) {
+        // Reminders catch up the next time a task changes.
+      }
+    }
+    return result;
+  }
+
+  Future<ServiceSyncResult> _syncOnce(String userId) async {
     if (!await _isOnline()) return ServiceSyncResult.offline;
     try {
       // One-time repair: rows written by older builds with no owner.
@@ -105,7 +129,9 @@ class SyncService {
     // same-named categories can be merged into the account's.
     if (pull == ServiceSyncResult.synced) {
       try {
-        await _syncRepository.adoptGuestData(userId);
+        if (await _syncRepository.adoptGuestData(userId) > 0) {
+          _tasksChanged = true;
+        }
       } catch (_) {
         return ServiceSyncResult.error;
       }
@@ -299,6 +325,7 @@ class SyncService {
     if (remoteDeletedMs != null) {
       if (existing != null && existing.deletedAt == null) {
         await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
+        _tasksChanged = true;
       }
       return;
     }
@@ -321,6 +348,7 @@ class SyncService {
       }
       await _syncRepository.writeRemoteTaskTags(id, owner, r['tags']);
     });
+    _tasksChanged = true;
   }
 
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
@@ -503,5 +531,6 @@ final syncServiceProvider = Provider<SyncService>((ref) {
     syncRepository: ref.read(syncRepositoryProvider),
     db:             ref.read(appDatabaseProvider),
     prefs:          ref.read(sharedPreferencesProvider),
+    onTasksChanged: () => ref.read(reminderSchedulerProvider).rescheduleAll(),
   );
 });

@@ -1,0 +1,104 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/auth_providers.dart';
+import '../providers/task_providers.dart';
+import '../repositories/task_repository.dart';
+import 'notification_service.dart';
+
+/// Keeps the pending reminder notifications in step with the tasks.
+///
+/// It reads tasks from the database and hands them to [NotificationService],
+/// so call it once a write has finished, never inside a transaction. Nothing
+/// here throws: a failure is logged and the caller carries on, since a task
+/// that saved is not undone by a reminder that did not schedule.
+///
+/// Calls run one after another, so a cancel-all and the schedules after it are
+/// never mixed with another call's.
+class ReminderScheduler {
+  ReminderScheduler({
+    required NotificationService notifications,
+    required TaskRepository tasks,
+    required String? Function() ownerId,
+  })  : _notifications = notifications,
+        _tasks = tasks,
+        _ownerId = ownerId;
+
+  final NotificationService _notifications;
+  final TaskRepository _tasks;
+
+  /// The id whose tasks get reminders: the account's, or 'guest'; null while
+  /// nobody is signed in or the sign-in is still being read.
+  final String? Function() _ownerId;
+
+  Future<void> _tail = Future<void>.value();
+
+  /// Puts task [taskId]'s notification in step with the task as it is stored
+  /// now: scheduled for its reminder time, or cancelled when the task is gone,
+  /// deleted, not pending, or has no reminder time ahead.
+  Future<void> rescheduleTask(String taskId) {
+    return _enqueue('reschedule task $taskId', () async {
+      final task = await _tasks.findTask(taskId);
+      if (task == null) {
+        await _notifications.cancelTaskReminders(taskId);
+      } else {
+        await _notifications.scheduleTaskReminder(task);
+      }
+    });
+  }
+
+  /// Cancels every task reminder, then schedules one for each pending task of
+  /// the current owner that has a reminder time ahead. Does nothing while the
+  /// owner is not known.
+  Future<void> rescheduleAll() {
+    return _enqueue('reschedule all', () async {
+      final owner = _ownerId();
+      if (owner == null) return;
+
+      await _notifications.cancelAllTaskReminders();
+      for (final task in await _tasks.reminderTasks(owner)) {
+        try {
+          await _notifications.scheduleTaskReminder(task);
+        } catch (error) {
+          // One task that fails does not leave the others unscheduled.
+          debugPrint('ReminderScheduler: task ${task.id} not scheduled: $error');
+        }
+      }
+    });
+  }
+
+  /// Cancels every task reminder, for when the user signs out.
+  Future<void> cancelAll() {
+    return _enqueue(
+      'cancel all',
+      () => _notifications.cancelAllTaskReminders(),
+    );
+  }
+
+  Future<void> _enqueue(String what, Future<void> Function() job) {
+    final run = _tail.then((_) async {
+      try {
+        await job();
+      } catch (error) {
+        debugPrint('ReminderScheduler: $what failed: $error');
+      }
+    });
+    _tail = run;
+    return run;
+  }
+}
+
+/// The scheduler of the app.
+final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
+  return ReminderScheduler(
+    notifications: ref.read(notificationServiceProvider),
+    tasks: ref.read(taskRepositoryProvider),
+    ownerId: () {
+      final auth = ref.read(authProvider);
+      if (auth.isAuthenticated || auth.isGuest) return auth.userId ?? 'guest';
+      return null;
+    },
+  );
+});

@@ -234,6 +234,19 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     return (select(tasksTable)..where((t) => t.userId.equals(userId))).get();
   }
 
+  /// The pending tasks of [userId], not deleted, that have a reminder and a
+  /// due date: the ones that can have a reminder notification.
+  Future<List<TaskRow>> getReminderTasks(String userId) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.userId.equals(userId) &
+              t.deletedAt.isNull() &
+              t.status.equals('pending') &
+              t.reminderMins.isNotNull() &
+              t.dueAt.isNotNull()))
+        .get();
+  }
+
   /// Moves every task row owned by [fromUserId] to [toUserId].
   Future<int> transferOwner(String fromUserId, String toUserId) {
     return (update(tasksTable)..where((t) => t.userId.equals(fromUserId)))

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,6 +42,8 @@ class _FakeServer implements HttpClientAdapter {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late AppDatabase db;
   late TaskRepository repo;
   late SyncRepository sync;
@@ -309,6 +312,147 @@ void main() {
           ..where((t) => t.id.equals('t1')))
         .write(const TasksTableCompanion(reminderMins: Value(60)));
     expect((await upgraded.tasksDao.getTaskById('t1'))!.reminderMins, 60);
+  });
+
+  group('onTasksChanged', () {
+    late int changed;
+    late SyncService hooked;
+
+    setUp(() async {
+      // A full run asks the platform whether the device is online.
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        (call) async => ['wifi'],
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+          null,
+        );
+      });
+
+      changed = 0;
+      hooked = SyncService(
+        dio: Dio(BaseOptions(baseUrl: 'http://server.test'))
+          ..httpClientAdapter = server,
+        syncRepository: sync,
+        db: db,
+        prefs: await SharedPreferences.getInstance(),
+        onTasksChanged: () async => changed++,
+      );
+    });
+
+    test('is called once when the pull writes a task', () async {
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [
+              remote('r1', updatedAt: 4000),
+              remote('r2', updatedAt: 4000),
+            ],
+          };
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 1);
+    });
+
+    test('is not called when nothing changed a task', () async {
+      server.reply = () => {'server_time': iso(5000), 'tasks': []};
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 0);
+    });
+
+    test('is not called for a copy older than the one on the device',
+        () async {
+      final local = await create(reminderMins: 15);
+      final row = (await db.tasksDao.getTaskById(local.id))!;
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [remote(local.id, updatedAt: row.updatedAt - 1000)],
+            'results': [
+              for (var i = 0; i < 5; i++) {'status': 'ok'},
+            ],
+          };
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 0);
+    });
+
+    test('is called when the pull deletes a task', () async {
+      final local = await create(reminderMins: 15);
+      final deleted = remote(local.id, updatedAt: later())
+        ..['deleted_at'] = iso(later());
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [deleted],
+            'results': [
+              for (var i = 0; i < 5; i++) {'status': 'ok'},
+            ],
+          };
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 1);
+      expect((await db.tasksDao.getTaskById(local.id))!.deletedAt, isNotNull);
+    });
+
+    test('is called when a push answer overwrites a local task', () async {
+      final local = await create(reminderMins: 15);
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [],
+            'results': [
+              {
+                'status': 'ok',
+                'server_newer': true,
+                'data': remote(local.id,
+                    updatedAt: later(), reminder: 120, title: 'Server'),
+              },
+            ],
+          };
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 1);
+      expect(await stored(local.id), 120);
+    });
+
+    test('is called when guest tasks are adopted', () async {
+      await create(reminderMins: 15, userId: 'guest');
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [],
+            'results': [
+              for (var i = 0; i < 5; i++) {'status': 'ok'},
+            ],
+          };
+
+      expect(await hooked.sync('u'), ServiceSyncResult.synced);
+
+      expect(changed, 1);
+    });
+
+    test('an error from it does not change the result of the run', () async {
+      final failing = SyncService(
+        dio: Dio(BaseOptions(baseUrl: 'http://server.test'))
+          ..httpClientAdapter = server,
+        syncRepository: sync,
+        db: db,
+        prefs: await SharedPreferences.getInstance(),
+        onTasksChanged: () async => throw StateError('no alarm'),
+      );
+      server.reply = () => {
+            'server_time': iso(5000),
+            'tasks': [remote('r1', updatedAt: 4000)],
+          };
+
+      expect(await failing.sync('u'), ServiceSyncResult.synced);
+    });
   });
 }
 

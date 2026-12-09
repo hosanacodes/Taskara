@@ -238,6 +238,21 @@ class TaskRepository {
     });
   }
 
+  /// Task [id] as it is stored now, deleted or not, without its tags,
+  /// sub-tasks or repeat rule; null when there is no such task. For what only
+  /// needs its own fields, such as its reminder.
+  Future<Task?> findTask(String id) async {
+    final row = await _db.tasksDao.getTaskById(id);
+    return row == null ? null : Task.fromRow(row);
+  }
+
+  /// The pending tasks of [userId], not deleted, that have a reminder and a
+  /// due date, without their tags, sub-tasks or repeat rules.
+  Future<List<Task>> reminderTasks(String userId) async {
+    final rows = await _db.tasksDao.getReminderTasks(userId);
+    return [for (final row in rows) Task.fromRow(row)];
+  }
+
   /// Stream of what the calendar needs for the days [first] to [last], both
   /// included: the tasks of [userId] due on them, any status, plus the open
   /// repeating ones due earlier; the rules of the repeating ones; and, for

@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +15,7 @@ import '../../providers/category_providers.dart';
 import '../../providers/notification_providers.dart'
     show notificationPreferencesProvider;
 import '../../providers/task_providers.dart';
+import '../../services/notification_service.dart' show notificationServiceProvider;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
@@ -237,6 +240,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       _reminderMins = minutes;
       if (minutes != null) _date ??= DateUtils.dateOnly(DateTime.now());
     });
+    // A reminder the user picked needs the notification and alarm permissions;
+    // the one a new task takes from Settings does not ask.
+    if (minutes != null) {
+      unawaited(ref.read(notificationServiceProvider).ensureReminderPermissions());
+    }
   }
 
   /// Asks for a new category on a sheet of its own, and chooses what comes
