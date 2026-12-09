@@ -1,0 +1,572 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+
+import '../../providers/auth_providers.dart';
+import '../../providers/category_providers.dart';
+import '../../providers/notification_providers.dart';
+import '../../providers/sync_providers.dart';
+import '../../router/app_router.dart' show AppRoutes;
+import '../../theme/taskara_metrics.dart';
+import '../../theme/taskara_text.dart';
+import '../../theme/taskara_tokens.dart';
+import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/settings/settings_pieces.dart';
+import '../../widgets/taskara/status_bar_strip.dart';
+import '../../widgets/taskara/taskara_background.dart';
+import '../dashboard/dashboard_screen.dart' show headerTopSpace;
+import '../task/task_form_pickers.dart' show reminderCellLabel;
+
+/// How often the "Backed up 2 min ago" line is worked out again.
+const Duration _statusRefresh = Duration(seconds: 30);
+
+/// What an account with no name and no email is called by
+/// [AuthState.displayLabel].
+const String _noName = '—';
+
+/// The Settings tab, at `/settings`: the profile and backup card, then the
+/// preferences in groups.
+///
+/// Only the profile card, Sync now and the Morning summary switch do anything
+/// yet; the other rows show their real value and open nothing.
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final auth = ref.watch(authProvider);
+    final prefs = ref.watch(notificationPreferencesProvider);
+    final themeMode = ref.watch(themeModeProvider);
+    final categoryCount = ref.watch(categoriesProvider).value?.length;
+
+    void setDigest(bool on) {
+      ref.read(notificationPreferencesProvider.notifier).setDigestEnabled(on);
+    }
+
+    return MediaQuery.withClampedTextScaling(
+      minScaleFactor: TaskaraMetrics.minTextScale,
+      maxScaleFactor: TaskaraMetrics.maxTextScale,
+      child: TaskaraBackground(
+        child: Material(
+          type: MaterialType.transparency,
+          child: StatusBarStrip(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                TaskaraMetrics.screenMarginCard,
+                headerTopSpace(context),
+                TaskaraMetrics.screenMarginCard,
+                // The shell reports the nav bar as bottom padding.
+                MediaQuery.paddingOf(context).bottom +
+                    SettingsMetrics.bottomClear,
+              ),
+              children: [
+                // The title sits at the header margin, the cards at theirs.
+                Semantics(
+                  header: true,
+                  child: SizedBox(
+                    height: SettingsMetrics.titleHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        left: TaskaraMetrics.screenMarginHeader -
+                            TaskaraMetrics.screenMarginCard,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Settings',
+                          style:
+                              TaskaraText.greeting.copyWith(color: tokens.ink),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: SettingsMetrics.titleToCard),
+                const _ProfileCard(),
+                const SettingsGroupHeading('General'),
+                SettingsCard(
+                  rows: [
+                    SettingsRow(
+                      icon: SettingsIconKind.theme,
+                      label: 'Theme',
+                      value: _themeLabel(themeMode),
+                      chevron: true,
+                    ),
+                    SettingsRow(
+                      icon: SettingsIconKind.startOfDay,
+                      label: 'Start of my day',
+                      explanation: 'Unfinished tasks move to today',
+                      value: _time(prefs.wakeUpHour, prefs.wakeUpMinute),
+                      chevron: true,
+                    ),
+                  ],
+                ),
+                const SettingsGroupHeading('Tasks'),
+                SettingsCard(
+                  rows: [
+                    SettingsRow(
+                      icon: SettingsIconKind.categories,
+                      label: 'Categories',
+                      value: categoryCount?.toString(),
+                      chevron: true,
+                    ),
+                    SettingsRow(
+                      icon: SettingsIconKind.reminder,
+                      label: 'Reminder for new tasks',
+                      value: reminderCellLabel(prefs.defaultReminderMins),
+                      chevron: true,
+                    ),
+                  ],
+                ),
+                const SettingsGroupHeading('Notifications'),
+                SettingsCard(
+                  rows: [
+                    SettingsRow(
+                      icon: SettingsIconKind.morning,
+                      label: 'Morning summary',
+                      explanation: "Today's tasks, every day at "
+                          '${_time(prefs.digestHour, prefs.digestMinute)}',
+                      trailing: TaskaraSwitch(
+                        value: prefs.digestEnabled,
+                        onChanged: setDigest,
+                      ),
+                      // The whole row switches it, as a row with a switch does.
+                      onTap: () => setDigest(!prefs.digestEnabled),
+                    ),
+                    const SettingsRow(
+                      icon: SettingsIconKind.overdue,
+                      label: 'Overdue alerts',
+                      explanation: 'When a task passes its due time',
+                      value: 'Always on',
+                    ),
+                    const SettingsRow(
+                      icon: SettingsIconKind.nudge,
+                      label: 'One-week nudge',
+                      explanation: 'When a task is 7 days overdue',
+                      value: 'Always on',
+                    ),
+                  ],
+                ),
+                const SettingsGroupHeading('Your data'),
+                const SettingsCard(
+                  rows: [
+                    SettingsRow(
+                      icon: SettingsIconKind.export,
+                      label: 'Export my tasks',
+                      explanation: 'Save a copy as a file',
+                      chevron: true,
+                    ),
+                  ],
+                ),
+                const SettingsGroupHeading('About'),
+                const SettingsCard(
+                  rows: [
+                    SettingsRow(
+                      icon: SettingsIconKind.version,
+                      label: 'Version',
+                      value: '1.0.0',
+                    ),
+                  ],
+                ),
+                if (auth.isAuthenticated) ...const [
+                  SettingsGroupHeading('Account'),
+                  SettingsCard(
+                    rows: [
+                      SettingsRow(
+                        icon: SettingsIconKind.signOut,
+                        label: 'Sign out',
+                        explanation: 'Your tasks stay on this phone',
+                      ),
+                      SettingsRow(
+                        icon: SettingsIconKind.bin,
+                        label: 'Delete account',
+                        explanation: 'Remove your account and synced tasks',
+                        chevron: true,
+                        destructive: true,
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _themeLabel(ThemeMode mode) => switch (mode) {
+        ThemeMode.system => 'Same as phone',
+        ThemeMode.light => 'Light',
+        ThemeMode.dark => 'Dark',
+      };
+
+  static String _time(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+}
+
+/// What the backup line says for [sync], at [now].
+///
+/// Syncing, offline and failed say so whatever was backed up before; when
+/// idle it says how long ago the last backup was.
+String backupStatusText(SyncState sync, {DateTime? now}) {
+  switch (sync.status) {
+    case SyncStatus.syncing:
+      return 'Backing up...';
+    case SyncStatus.offline:
+      return 'You are offline';
+    case SyncStatus.error:
+      return 'Backup failed. Try again';
+    case SyncStatus.idle:
+      final at = sync.lastSyncedAt;
+      if (at == null) return 'Not backed up yet';
+      final ago = (now ?? DateTime.now()).difference(at);
+      if (ago.inMinutes < 1) return 'Backed up just now';
+      if (ago.inHours < 1) return 'Backed up ${ago.inMinutes} min ago';
+      if (ago.inHours < 24) return 'Backed up ${ago.inHours} h ago';
+      return 'Backed up on ${DateFormat('d MMM').format(at)}';
+  }
+}
+
+/// The card at the top: who is signed in, and how well their tasks are backed
+/// up. For a guest it says the tasks stay on the phone, and offers to sign in.
+class _ProfileCard extends ConsumerStatefulWidget {
+  const _ProfileCard();
+
+  @override
+  ConsumerState<_ProfileCard> createState() => _ProfileCardState();
+}
+
+class _ProfileCardState extends ConsumerState<_ProfileCard> {
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    // The line counts minutes since the last backup, so it moves on its own.
+    _clock = Timer.periodic(_statusRefresh, (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _openSignIn() => context.push(AppRoutes.login);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final auth = ref.watch(authProvider);
+    final sync = ref.watch(syncStatusProvider);
+    final signedIn = auth.isAuthenticated;
+
+    final name = signedIn ? auth.displayLabel : 'Guest';
+    final email = auth.email;
+    // With no name the label is the email, which the line must not repeat.
+    final secondLine = signedIn
+        ? (email != null && email.isNotEmpty && email != name ? email : null)
+        : 'Tasks are saved on this phone only';
+    final initial = !signedIn
+        ? 'G'
+        : name == _noName
+            ? '?'
+            : String.fromCharCode(name.runes.first).toUpperCase();
+
+    final (statusIcon, statusColour) = signedIn
+        ? _statusIcon(tokens, sync)
+        : (SettingsIconKind.cloud, tokens.mut2);
+    final statusText = signedIn ? backupStatusText(sync) : 'Not backed up';
+
+    return FrostedCard(
+      radius: SettingsMetrics.cardRadius,
+      padding: const EdgeInsets.symmetric(
+        horizontal: SettingsMetrics.profilePaddingX,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(
+              top: SettingsMetrics.profileTop,
+              bottom: SettingsMetrics.profileBottom,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: SettingsMetrics.avatarSize,
+                  height: SettingsMetrics.avatarSize,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tokens.chipind,
+                    shape: BoxShape.circle,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Text(
+                      initial,
+                      style: TaskaraText.calendarDayNumberSelected.copyWith(
+                        color: tokens.indt,
+                        fontSize: SettingsMetrics.avatarFontSize,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: SettingsMetrics.profileGap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TaskaraText.rowTitle.copyWith(color: tokens.ink),
+                      ),
+                      if (secondLine != null)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: SettingsMetrics.emailGap,
+                          ),
+                          child: Text(
+                            secondLine,
+                            // An email stays on one line. The guest's line is a
+                            // sentence, which has room for a second one.
+                            maxLines: signedIn ? 1 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                _ProfileLink(
+                  label: signedIn ? 'Edit' : 'Sign in',
+                  // Edit opens nothing yet.
+                  onTap: signedIn ? null : _openSignIn,
+                ),
+              ],
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: tokens.btnline,
+                  width: SettingsMetrics.hairlineHeight,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(
+                top: SettingsMetrics.statusTop,
+                bottom: SettingsMetrics.statusBottom,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        SettingsIcon(statusIcon, color: statusColour),
+                        const SizedBox(width: SettingsMetrics.statusIconGap),
+                        Flexible(
+                          child: Text(
+                            statusText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TaskaraText.authDivider
+                                .copyWith(color: tokens.mut),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _SyncPill(
+                    label: signedIn ? 'Sync now' : 'Sign in to sync',
+                    spinning: signedIn && sync.status == SyncStatus.syncing,
+                    onTap: !signedIn
+                        ? _openSignIn
+                        : sync.status == SyncStatus.syncing
+                            ? null
+                            : () => ref
+                                .read(syncStatusProvider.notifier)
+                                .sync(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The cloud for [sync]'s state, and its colour.
+  (SettingsIconKind, Color) _statusIcon(TaskaraTokens tokens, SyncState sync) {
+    return switch (sync.status) {
+      SyncStatus.syncing => (SettingsIconKind.cloudSyncing, tokens.indt),
+      SyncStatus.offline => (SettingsIconKind.cloudOffline, tokens.mut2),
+      SyncStatus.error => (SettingsIconKind.cloudError, tokens.red),
+      SyncStatus.idle when sync.lastSyncedAt == null => (
+          SettingsIconKind.cloud,
+          tokens.mut2,
+        ),
+      SyncStatus.idle => (SettingsIconKind.cloudDone, tokens.green),
+    };
+  }
+}
+
+/// "Edit" or "Sign in" at the end of the profile row: indigo text and a
+/// chevron. With no [onTap] it is inert.
+class _ProfileLink extends StatelessWidget {
+  const _ProfileLink({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TaskaraText.authSwitchAction.copyWith(color: tokens.indt),
+        ),
+        const SizedBox(width: SettingsMetrics.editGap),
+        SettingsIcon(SettingsIconKind.chevron, color: tokens.indt),
+      ],
+    );
+
+    final onTap = this.onTap;
+    if (onTap == null) {
+      return Padding(
+        padding: const EdgeInsets.only(left: SettingsMetrics.profileGap),
+        child: content,
+      );
+    }
+
+    // The touch area covers the gap before the link and the space above and
+    // below it, so that the link stays where the mockup puts it.
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(SettingsMetrics.pillRadius),
+        child: Padding(
+          padding: const EdgeInsets.only(
+            left: SettingsMetrics.profileGap,
+            top: SettingsMetrics.profileTop / 2,
+            bottom: SettingsMetrics.profileTop / 2,
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+/// The indigo pill under the profile: the sync arrows, which turn while
+/// [spinning], and [label]. It takes no touch when [onTap] is null.
+class _SyncPill extends StatefulWidget {
+  const _SyncPill({
+    required this.label,
+    required this.spinning,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool spinning;
+  final VoidCallback? onTap;
+
+  @override
+  State<_SyncPill> createState() => _SyncPillState();
+}
+
+class _SyncPillState extends State<_SyncPill>
+    with SingleTickerProviderStateMixin {
+  static const Duration _turn = Duration(milliseconds: 900);
+
+  late final AnimationController _spin =
+      AnimationController(vsync: this, duration: _turn);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.spinning) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_SyncPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.spinning == oldWidget.spinning) return;
+    if (widget.spinning) {
+      _spin.repeat();
+    } else {
+      // Finish the turn it is in rather than stopping mid-way.
+      _spin.animateTo(1).whenComplete(() {
+        if (mounted && !widget.spinning) _spin.value = 0;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      enabled: widget.onTap != null,
+      excludeSemantics: true,
+      label: widget.label,
+      child: SizedBox(
+        height: SettingsMetrics.pillHeight,
+        child: Material(
+          color: tokens.chipind,
+          borderRadius: BorderRadius.circular(SettingsMetrics.pillRadius),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SettingsMetrics.pillPaddingX,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RotationTransition(
+                    turns: _spin,
+                    child: SettingsIcon(
+                      SettingsIconKind.sync,
+                      color: tokens.indt,
+                    ),
+                  ),
+                  const SizedBox(width: SettingsMetrics.pillIconGap),
+                  Text(
+                    widget.label,
+                    style: TaskaraText.fieldLabel.copyWith(color: tokens.indt),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

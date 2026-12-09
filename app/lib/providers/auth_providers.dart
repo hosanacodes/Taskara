@@ -231,7 +231,7 @@ class AuthNotifier extends Notifier<AuthState> {
         'email':    email,
         'password': password,
       });
-      await _handleTokenResponse(response.data);
+      await _handleTokenResponse(response.data, email: email);
     } on DioException catch (e) {
       throw AuthFailure(_parseDioError(e));
     }
@@ -250,7 +250,7 @@ class AuthNotifier extends Notifier<AuthState> {
         'email':    email,
         'password': password,
       });
-      await _handleTokenResponse(response.data);
+      await _handleTokenResponse(response.data, email: email);
     } on DioException catch (e) {
       throw AuthFailure(_parseDioError(e));
     }

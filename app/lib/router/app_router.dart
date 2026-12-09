@@ -23,7 +23,7 @@ import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
-import '../screens/settings/settings_screen.dart';
+import '../screens/settings/settings_page.dart';
 
 // ── Debug-only screens ────────────────────────────────────────────────────────
 import '../screens/dev/design_preview_screen.dart';
@@ -272,7 +272,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _tabPage(
               state,
-              const SettingsScreen(),
+              const SettingsPage(),
             ),
           ),
         ],

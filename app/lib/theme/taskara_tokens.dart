@@ -303,6 +303,12 @@ abstract class TaskaraAccents {
   /// Text and spinner on the indigo primary button, in light and dark.
   static const Color primaryButtonText = Color(0xFFFFFFFF);
 
+  // ── Settings ──────────────────────────────────────────────────────────────
+
+  /// The shadow under a switch's white knob, the same in light and dark as the
+  /// settings mockups have it. Its blur is the CSS value (3).
+  static const Color switchKnobShadow = Color.fromRGBO(20, 23, 43, 0.25);
+
   // ── Category colours ──────────────────────────────────────────────────────
 
   /// The colour a category made with each art takes, in the order of the art

@@ -33,21 +33,20 @@ class SyncState {
         errorMessage = null,
         pendingCount = pendingCount;
 
-  const SyncState.syncing()
+  // Syncing, offline and error keep the time of the last sync that worked, so
+  // that it changes only when a sync succeeds.
+  const SyncState.syncing({this.lastSyncedAt})
       : status       = SyncStatus.syncing,
-        lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
-  const SyncState.offline()
+  const SyncState.offline({this.lastSyncedAt})
       : status       = SyncStatus.offline,
-        lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
-  const SyncState.error(String message)
+  const SyncState.error(String message, {this.lastSyncedAt})
       : status       = SyncStatus.error,
-        lastSyncedAt = null,
         errorMessage = message,
         pendingCount = 0;
 
@@ -69,9 +68,18 @@ class SyncNotifier extends Notifier<SyncState> {
 
   // ── State setters (called internally + by SyncService) ───────────────────
 
-  void setSyncing()              => state = const SyncState.syncing();
-  void setOffline()              => state = const SyncState.offline();
-  void setError(String message)  => state = SyncState.error(message);
+  void setSyncing() {
+    state = SyncState.syncing(lastSyncedAt: state.lastSyncedAt);
+  }
+
+  void setOffline() {
+    state = SyncState.offline(lastSyncedAt: state.lastSyncedAt);
+  }
+
+  void setError(String message) {
+    state = SyncState.error(message, lastSyncedAt: state.lastSyncedAt);
+  }
+
   void setIdle({int pendingCount = 0}) {
     state = SyncState.idle(
       lastSyncedAt: DateTime.now(),
