@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,8 +53,15 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
 // ── Notification preferences ──────────────────────────────────────────────────
 
 /// Keys for SharedPreferences
-const _kWakeUpHour          = 'wakeup_hour';
-const _kWakeUpMinute        = 'wakeup_minute';
+///
+/// The start of the day is kept under the keys the rollover reads.
+const _kWakeUpHour          = 'wake_up_hour';
+const _kWakeUpMinute        = 'wake_up_minute';
+
+/// Where Settings kept the start of the day before it used the keys above. The
+/// rollover never read these. They are read once, to move the time across.
+const _kOldWakeUpHour       = 'wakeup_hour';
+const _kOldWakeUpMinute     = 'wakeup_minute';
 const _kDigestHour          = 'digest_hour';
 const _kDigestMinute        = 'digest_minute';
 const _kDigestEnabled       = 'digest_enabled';
@@ -73,7 +82,8 @@ class NotificationPreferences {
   final bool digestEnabled;
 
   /// Default reminder offset in minutes before task start time.
-  /// Matches SRS default of 60 minutes (1 hour before).
+  /// Matches SRS default of 60 minutes (1 hour before). 0 means none: a new
+  /// task is given no reminder.
   final int defaultReminderMins;
 
   const NotificationPreferences({
@@ -114,14 +124,32 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
   @override
   NotificationPreferences build() {
     final prefs = ref.read(sharedPreferencesProvider);
+    final wakeUp = _wakeUpTime(prefs);
     return NotificationPreferences(
-      wakeUpHour:          prefs.getInt(_kWakeUpHour)          ?? 7,
-      wakeUpMinute:        prefs.getInt(_kWakeUpMinute)        ?? 0,
+      wakeUpHour:          wakeUp.hour,
+      wakeUpMinute:        wakeUp.minute,
       digestHour:          prefs.getInt(_kDigestHour)          ?? 7,
       digestMinute:        prefs.getInt(_kDigestMinute)        ?? 0,
       digestEnabled:       prefs.getBool(_kDigestEnabled)      ?? true,
       defaultReminderMins: prefs.getInt(_kDefaultReminderMins) ?? 60,
     );
+  }
+
+  /// The start of the day, as the rollover reads it.
+  ///
+  /// When neither of its keys is stored yet and the old ones are, their values
+  /// are copied across, once: from then on the new keys are there. The old keys
+  /// are left as they are.
+  static ({int hour, int minute}) _wakeUpTime(SharedPreferences prefs) {
+    var hour = prefs.getInt(_kWakeUpHour);
+    var minute = prefs.getInt(_kWakeUpMinute);
+    if (hour == null && minute == null) {
+      hour = prefs.getInt(_kOldWakeUpHour);
+      minute = prefs.getInt(_kOldWakeUpMinute);
+      if (hour != null) unawaited(prefs.setInt(_kWakeUpHour, hour));
+      if (minute != null) unawaited(prefs.setInt(_kWakeUpMinute, minute));
+    }
+    return (hour: hour ?? 7, minute: minute ?? 0);
   }
 
   Future<void> setWakeUpTime(int hour, int minute) async {
@@ -141,6 +169,7 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
     state = state.copyWith(digestEnabled: enabled);
   }
 
+  /// [mins] before a task starts; 0 for none.
   Future<void> setDefaultReminderMins(int mins) async {
     await _prefs.setInt(_kDefaultReminderMins, mins);
     state = state.copyWith(defaultReminderMins: mins);

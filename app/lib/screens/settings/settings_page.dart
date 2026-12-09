@@ -18,7 +18,7 @@ import '../../widgets/taskara/settings/settings_pieces.dart';
 import '../../widgets/taskara/status_bar_strip.dart';
 import '../../widgets/taskara/taskara_background.dart';
 import '../dashboard/dashboard_screen.dart' show headerTopSpace;
-import '../task/task_form_pickers.dart' show reminderCellLabel;
+import 'settings_pickers.dart';
 
 /// How often the "Backed up 2 min ago" line is worked out again.
 const Duration _statusRefresh = Duration(seconds: 30);
@@ -30,8 +30,9 @@ const String _noName = '—';
 /// The Settings tab, at `/settings`: the profile and backup card, then the
 /// preferences in groups.
 ///
-/// Only the profile card, Sync now and the Morning summary switch do anything
-/// yet; the other rows show their real value and open nothing.
+/// The profile card, Sync now, the switch and the rows for the theme, the start
+/// of the day, the default reminder and the morning summary's time work; the
+/// other rows show their real value and open nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -95,6 +96,7 @@ class SettingsPage extends ConsumerWidget {
                       label: 'Theme',
                       value: _themeLabel(themeMode),
                       chevron: true,
+                      onTap: () => showThemeSheet(context),
                     ),
                     SettingsRow(
                       icon: SettingsIconKind.startOfDay,
@@ -102,6 +104,7 @@ class SettingsPage extends ConsumerWidget {
                       explanation: 'Unfinished tasks move to today',
                       value: _time(prefs.wakeUpHour, prefs.wakeUpMinute),
                       chevron: true,
+                      onTap: () => _pickStartOfDay(context, ref),
                     ),
                   ],
                 ),
@@ -117,8 +120,9 @@ class SettingsPage extends ConsumerWidget {
                     SettingsRow(
                       icon: SettingsIconKind.reminder,
                       label: 'Reminder for new tasks',
-                      value: reminderCellLabel(prefs.defaultReminderMins),
+                      value: defaultReminderLabel(prefs.defaultReminderMins),
                       chevron: true,
+                      onTap: () => showReminderDefaultSheet(context),
                     ),
                   ],
                 ),
@@ -134,8 +138,8 @@ class SettingsPage extends ConsumerWidget {
                         value: prefs.digestEnabled,
                         onChanged: setDigest,
                       ),
-                      // The whole row switches it, as a row with a switch does.
-                      onTap: () => setDigest(!prefs.digestEnabled),
+                      // The row sets the time; only the switch turns it on or off.
+                      onTap: () => _pickDigestTime(context, ref),
                     ),
                     const SettingsRow(
                       icon: SettingsIconKind.overdue,
@@ -197,6 +201,38 @@ class SettingsPage extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// Asks for the start of the day and, if "Done" is pressed, keeps it where the
+  /// rollover reads it.
+  Future<void> _pickStartOfDay(BuildContext context, WidgetRef ref) async {
+    final prefs = ref.read(notificationPreferencesProvider);
+    final time = await showTimeSheet(
+      context,
+      title: 'Start of my day',
+      explanation: 'Unfinished tasks move to today at this time.',
+      initial: TimeOfDay(hour: prefs.wakeUpHour, minute: prefs.wakeUpMinute),
+    );
+    if (time == null || !context.mounted) return;
+    await ref
+        .read(notificationPreferencesProvider.notifier)
+        .setWakeUpTime(time.hour, time.minute);
+  }
+
+  /// Asks for the time of the morning summary and, if "Done" is pressed, keeps
+  /// it.
+  Future<void> _pickDigestTime(BuildContext context, WidgetRef ref) async {
+    final prefs = ref.read(notificationPreferencesProvider);
+    final time = await showTimeSheet(
+      context,
+      title: 'Morning summary',
+      explanation: "When your summary of today's tasks arrives.",
+      initial: TimeOfDay(hour: prefs.digestHour, minute: prefs.digestMinute),
+    );
+    if (time == null || !context.mounted) return;
+    await ref
+        .read(notificationPreferencesProvider.notifier)
+        .setDigestTime(time.hour, time.minute);
   }
 
   static String _themeLabel(ThemeMode mode) => switch (mode) {

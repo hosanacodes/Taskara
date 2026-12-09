@@ -1019,7 +1019,7 @@ class TaskTimePicker extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: _TimeWheel(
+                child: TimeWheel(
                   label: 'Starts',
                   values: _starts,
                   value: start,
@@ -1049,7 +1049,7 @@ class TaskTimePicker extends StatelessWidget {
               ),
               gap,
               Expanded(
-                child: _TimeWheel(
+                child: TimeWheel(
                   label: 'Ends',
                   values: _ends,
                   value: start == null
@@ -1091,8 +1091,11 @@ class TaskTimePicker extends StatelessWidget {
 /// A heading over a wheel of times that goes round, with the chosen one in the
 /// middle. A time that is not one of those offered, as a saved one may be, is
 /// on the wheel in its place while it is the chosen one.
-class _TimeWheel extends StatefulWidget {
-  const _TimeWheel({
+///
+/// Public so that the time sheets of Settings show the same wheel.
+class TimeWheel extends StatefulWidget {
+  const TimeWheel({
+    super.key,
     required this.label,
     required this.values,
     required this.value,
@@ -1111,10 +1114,10 @@ class _TimeWheel extends StatefulWidget {
   final ValueChanged<int> onChanged;
 
   @override
-  State<_TimeWheel> createState() => _TimeWheelState();
+  State<TimeWheel> createState() => _TimeWheelState();
 }
 
-class _TimeWheelState extends State<_TimeWheel> {
+class _TimeWheelState extends State<TimeWheel> {
   /// The times on the wheel now.
   late List<int> _values = _with(widget.value);
 
@@ -1126,7 +1129,7 @@ class _TimeWheelState extends State<_TimeWheel> {
   /// The row in the middle. The wheel goes round, so rows are not bounded.
   late int _item = _controller.initialItem;
 
-  /// True while the wheel is turned to follow [_TimeWheel.value], which must
+  /// True while the wheel is turned to follow [TimeWheel.value], which must
   /// not be reported back.
   bool _following = false;
 
@@ -1143,7 +1146,7 @@ class _TimeWheelState extends State<_TimeWheel> {
   int _valueAt(int item) => _values[item % _values.length];
 
   @override
-  void didUpdateWidget(_TimeWheel oldWidget) {
+  void didUpdateWidget(TimeWheel oldWidget) {
     super.didUpdateWidget(oldWidget);
     final value = widget.value;
     if (value == null || value == oldWidget.value) return;
