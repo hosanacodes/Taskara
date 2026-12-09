@@ -5,10 +5,13 @@ import 'package:taskara/models/tag.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
+import 'package:taskara/screens/task/task_form_pickers.dart'
+    show reminderCellLabel, reminderLeadLabel;
 
 Task task({
   DateTime? dueAt,
   int? durationMins,
+  int? reminderMins,
   bool isRecurring = false,
   String? recurrenceId,
 }) {
@@ -22,6 +25,7 @@ Task task({
     priority: 'high',
     dueAt: dueAt,
     durationMins: durationMins,
+    reminderMins: reminderMins,
     categoryId: 'c',
     recurrenceId: recurrenceId,
     isRecurring: isRecurring,
@@ -149,6 +153,90 @@ void main() {
         rule(frequency: 'daily'),
       );
       expect(values.repeat, isNull);
+    });
+  });
+
+  group('reminderMins', () {
+    test('fromTask reads the reminder, or none', () {
+      final due = DateTime(2027, 3, 5, 14, 45);
+
+      expect(
+        TaskFormValues.fromTask(task(dueAt: due, reminderMins: 60), null)
+            .reminderMins,
+        60,
+      );
+      expect(
+        TaskFormValues.fromTask(task(dueAt: due), null).reminderMins,
+        isNull,
+      );
+    });
+
+    test('a form with none has none', () {
+      expect(const TaskFormValues(title: 'A').reminderMins, isNull);
+      expect(const TaskFormValues(title: 'A', reminderMins: 15).reminderMins,
+          15);
+    });
+
+    test('a task keeps it through its JSON', () {
+      final source = task(dueAt: DateTime(2027, 3, 5, 9), reminderMins: 1440);
+
+      final json = source.toJson();
+      expect(json['reminder_mins'], 1440);
+
+      final back = Task.fromJson(json);
+      expect(back.reminderMins, 1440);
+      expect(TaskFormValues.fromTask(back, null).reminderMins, 1440);
+    });
+
+    test('a task with none sends a null, with the key', () {
+      final json = task().toJson();
+
+      expect(json.containsKey('reminder_mins'), isTrue);
+      expect(json['reminder_mins'], isNull);
+      expect(Task.fromJson(json).reminderMins, isNull);
+    });
+
+    test('fromJson reads 1 and 10080, and nothing else out of range', () {
+      Task read(Object? value) {
+        final json = task().toJson()..['reminder_mins'] = value;
+        return Task.fromJson(json);
+      }
+
+      expect(read(1).reminderMins, 1);
+      expect(read(10080).reminderMins, 10080);
+      for (final bad in <Object?>[0, -15, 10081, 1.5, '60', true, null]) {
+        expect(read(bad).reminderMins, isNull, reason: '$bad');
+      }
+    });
+
+    test('fromJson reads none from a copy with no key', () {
+      final json = task().toJson()..remove('reminder_mins');
+      expect(Task.fromJson(json).reminderMins, isNull);
+    });
+
+    test('copyWith keeps it, and takes a new one', () {
+      final source = task(reminderMins: 30);
+
+      expect(source.copyWith(title: 'B').reminderMins, 30);
+      expect(source.copyWith(reminderMins: 120).reminderMins, 120);
+    });
+
+    test('the cell and pills read minutes, hours and days', () {
+      expect(reminderCellLabel(null), 'None');
+      expect(reminderCellLabel(15), '15 min before');
+      expect(reminderCellLabel(30), '30 min before');
+      expect(reminderCellLabel(60), '1 hour before');
+      expect(reminderCellLabel(120), '2 hours before');
+      expect(reminderCellLabel(1440), '1 day before');
+      // Saved values that are not a pill.
+      expect(reminderCellLabel(45), '45 min before');
+      expect(reminderCellLabel(90), '90 min before');
+      expect(reminderCellLabel(180), '3 hours before');
+      expect(reminderCellLabel(2880), '2 days before');
+      expect(reminderCellLabel(10080), '7 days before');
+      expect(reminderCellLabel(1), '1 min before');
+      expect(reminderLeadLabel(60), '1 hour');
+      expect(reminderLeadLabel(1440), '1 day');
     });
   });
 

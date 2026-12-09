@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../database/app_database.dart';
 import '../database/tables/tasks_table.dart';
 import '../database/tables/categories_table.dart';
+import '../models/task.dart' show validReminderMins;
 import '../repositories/sync_repository.dart';
 import '../repositories/task_repository.dart' show subtaskEntity;
 import '../providers/sync_providers.dart';
@@ -388,6 +389,7 @@ class SyncService {
       startAt:      Value(_parseMs(r['start_at'])),
       dueAt:        Value(_parseMs(r['due_at'])),
       durationMins: Value(r['duration_mins'] as int?),
+      reminderMins: Value(validReminderMins(r['reminder_mins'])),
       categoryId:   Value(r['category_id'] as String?),
       recurrenceId: Value(r['recurrence_id'] as String?),
       isRecurring:  Value(r['is_recurring'] as bool? ?? false),

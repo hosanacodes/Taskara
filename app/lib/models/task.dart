@@ -3,6 +3,17 @@ import 'tag.dart';
 import 'subtask.dart';
 import 'recurrence_rule.dart';
 
+/// The longest reminder lead the server accepts: a week, in minutes.
+const int maxReminderMins = 7 * 24 * 60;
+
+/// [value] as a reminder lead in minutes: an integer from 1 to
+/// [maxReminderMins], else null. What a server sends is read through this, so
+/// a bad value means no reminder instead of an error.
+int? validReminderMins(Object? value) {
+  if (value is! int || value < 1 || value > maxReminderMins) return null;
+  return value;
+}
+
 class Task {
   final String id;
   final String userId;
@@ -13,6 +24,10 @@ class Task {
   final DateTime? startAt;
   final DateTime? dueAt;
   final int? durationMins;
+
+  /// Minutes before the start that the user is reminded; null for no
+  /// reminder.
+  final int? reminderMins;
   final String? categoryId;
   final String? recurrenceId;
   final bool isRecurring;
@@ -34,6 +49,7 @@ class Task {
     this.startAt,
     this.dueAt,
     this.durationMins,
+    this.reminderMins,
     this.categoryId,
     this.recurrenceId,
     required this.isRecurring,
@@ -126,6 +142,7 @@ class Task {
           ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
           : null,
       durationMins: row.durationMins,
+      reminderMins: row.reminderMins,
       categoryId: row.categoryId,
       recurrenceId: row.recurrenceId,
       isRecurring: row.isRecurring,
@@ -160,6 +177,7 @@ class Task {
           ? DateTime.parse(json['due_at'] as String)
           : null,
       durationMins: json['duration_mins'] as int?,
+      reminderMins: validReminderMins(json['reminder_mins']),
       categoryId: json['category_id'] as String?,
       recurrenceId: json['recurrence_id'] as String?,
       isRecurring: json['is_recurring'] as bool? ?? false,
@@ -196,6 +214,8 @@ class Task {
       'start_at': startAt?.toUtc().toIso8601String(),
       'due_at': dueAt?.toUtc().toIso8601String(),
       'duration_mins': durationMins,
+      // Always sent, so that no reminder reaches the server as a null.
+      'reminder_mins': reminderMins,
       'category_id': categoryId,
       'recurrence_id': recurrenceId,
       'is_recurring': isRecurring,
@@ -218,6 +238,7 @@ class Task {
     DateTime? startAt,
     DateTime? dueAt,
     int? durationMins,
+    int? reminderMins,
     String? categoryId,
     String? recurrenceId,
     bool? isRecurring,
@@ -239,6 +260,7 @@ class Task {
       startAt: startAt ?? this.startAt,
       dueAt: dueAt ?? this.dueAt,
       durationMins: durationMins ?? this.durationMins,
+      reminderMins: reminderMins ?? this.reminderMins,
       categoryId: categoryId ?? this.categoryId,
       recurrenceId: recurrenceId ?? this.recurrenceId,
       isRecurring: isRecurring ?? this.isRecurring,

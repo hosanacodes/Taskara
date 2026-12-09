@@ -1374,6 +1374,81 @@ class TaskPriorityPicker extends StatelessWidget {
   }
 }
 
+/// A reminder lead as its pill reads: the largest of days, hours and minutes
+/// that holds it whole, such as "1 hour", "2 days" or "45 min".
+String reminderLeadLabel(int minutes) {
+  String count(int n, String unit) => n == 1 ? '1 $unit' : '$n ${unit}s';
+  if (minutes >= _minutesInDay && minutes % _minutesInDay == 0) {
+    return count(minutes ~/ _minutesInDay, 'day');
+  }
+  if (minutes >= 60 && minutes % 60 == 0) return count(minutes ~/ 60, 'hour');
+  return '$minutes min';
+}
+
+/// What the Reminder cell says: "None", or the lead and "before".
+String reminderCellLabel(int? minutes) =>
+    minutes == null ? 'None' : '${reminderLeadLabel(minutes)} before';
+
+/// How long before a task starts it reminds. A lead that is none of these
+/// shows none chosen. Choosing one is reported at once.
+class TaskReminderPicker extends StatelessWidget {
+  const TaskReminderPicker({
+    super.key,
+    required this.reminderMins,
+    required this.onPick,
+  });
+
+  final int? reminderMins;
+  final ValueChanged<int?> onPick;
+
+  /// Three to a row; null is no reminder.
+  static const List<int?> _choices = [null, 15, 30, 60, 120, 1440];
+  static const int _columns = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    Widget pill(int? minutes) => Expanded(
+          child: _Pill(
+            label: minutes == null ? 'None' : reminderLeadLabel(minutes),
+            height: TaskaraMetrics.taskPickerChoiceHeight,
+            sidePadding: TaskaraMetrics.taskPickerReminderSidePadding,
+            style: TaskaraText.taskPickerChoice,
+            selected: reminderMins == minutes,
+            onTap: () => onPick(minutes),
+          ),
+        );
+
+    return _PickerBlock(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var start = 0; start < _choices.length; start += _columns) ...[
+            if (start > 0)
+              const SizedBox(height: TaskaraMetrics.taskPickerPillGap),
+            Row(
+              children: [
+                for (var i = start; i < start + _columns; i++) ...[
+                  if (i > start)
+                    const SizedBox(width: TaskaraMetrics.taskPickerPillGap),
+                  pill(_choices[i]),
+                ],
+              ],
+            ),
+          ],
+          const SizedBox(height: TaskaraMetrics.taskPickerNoteTop),
+          Text(
+            'Before the task starts',
+            style: TaskaraText.taskPickerNote.copyWith(color: tokens.mut2),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// How a task repeats and when that stops: what the repeat picker shows and
 /// reports.
 @immutable

@@ -491,9 +491,12 @@ abstract class TaskaraText {
   static const TextStyle taskPickerShortcut = fieldLabel;
   static const TextStyle taskPickerFooter = fieldLabel;
 
-  /// A duration or priority pill, and a day of the month.
+  /// A duration, priority or reminder pill, and a day of the month.
   static const TextStyle taskPickerChoice = authSwitchAction;
   static const TextStyle taskPickerDay = authSwitchAction;
+
+  /// The line under the reminder pills.
+  static const TextStyle taskPickerNote = authDivider;
 
   static const TextStyle taskPickerWeekday = navLabelInactive;
 

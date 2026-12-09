@@ -10,6 +10,8 @@ import '../../models/task_detail_data.dart';
 import '../../models/task_form_values.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/category_providers.dart';
+import '../../providers/notification_providers.dart'
+    show notificationPreferencesProvider;
 import '../../providers/task_providers.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
@@ -87,7 +89,7 @@ String? _trimmed(String? text) {
 }
 
 /// What opens a picker: the header's category, and cells of the details card.
-enum _Picker { category, date, time, duration, priority, repeat }
+enum _Picker { category, date, time, duration, priority, repeat, reminder }
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
   const _TaskFormSheet({this.initialDueDate, this.task});
@@ -120,6 +122,15 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       _saved == null ? _dayOf(widget.initialDueDate) : _saved.date;
   late int? _startMinutes = _saved?.startMinutes;
   late int? _durationMins = _saved?.durationMins;
+  late int? _reminderMins = _saved?.reminderMins;
+
+  /// Whether a choice was made in the Reminder picker, None included. From
+  /// then on the form never sets the reminder itself.
+  bool _reminderChosen = false;
+
+  /// Whether a new task has had its first day, which is when it takes the
+  /// default reminder. That happens once.
+  bool _reminderDefaulted = false;
 
   late String? _categoryId = _saved?.categoryId;
 
@@ -136,6 +147,13 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   _Picker? _open;
 
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A new task opened on a day, from the calendar, has its first day now.
+    if (_date != null) _defaultReminder();
+  }
 
   @override
   void dispose() {
@@ -163,9 +181,25 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   void _fillTime() {
     if (_startMinutes != null) return;
     final now = DateTime.now();
-    final date = _date ??= DateUtils.dateOnly(now);
-    _startMinutes = defaultStartMinutes(date, now);
+    _fillDate(DateUtils.dateOnly(now));
+    _startMinutes = defaultStartMinutes(_date!, now);
     _durationMins ??= taskDefaultDurationMins;
+  }
+
+  /// Gives the task [day] when it has none.
+  void _fillDate(DateTime day) {
+    if (_date != null) return;
+    _date = day;
+    _defaultReminder();
+  }
+
+  /// Gives a new task the Settings reminder as it gets its first day, unless
+  /// the Reminder picker was used. A saved task is never given one.
+  void _defaultReminder() {
+    if (widget.task != null || _reminderChosen || _reminderDefaulted) return;
+    _reminderDefaulted = true;
+    _reminderMins =
+        ref.read(notificationPreferencesProvider).defaultReminderMins;
   }
 
   /// Sets what was chosen in a picker that one choice closes.
@@ -176,8 +210,10 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
 
   /// Moves the task to [day], and its repeat with it.
   void _setDate(DateTime day) {
+    final first = _date == null;
     _date = day;
     _repeat = _repeat.movedTo(day);
+    if (first) _defaultReminder();
   }
 
   /// Takes what the repeat picker reports. "Never" closes it; any other repeat
@@ -188,8 +224,18 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       return;
     }
     setState(() {
-      _date ??= DateUtils.dateOnly(DateTime.now());
+      _fillDate(DateUtils.dateOnly(DateTime.now()));
       _repeat = repeat;
+    });
+  }
+
+  /// Takes what the Reminder picker reports. A reminder is before a start, so
+  /// one needs a day; None does not.
+  void _setReminder(int? minutes) {
+    _choose(() {
+      _reminderChosen = true;
+      _reminderMins = minutes;
+      if (minutes != null) _date ??= DateUtils.dateOnly(DateTime.now());
     });
   }
 
@@ -242,6 +288,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
       date: _date,
       startMinutes: _startMinutes,
       durationMins: _durationMins,
+      reminderMins: _reminderMins,
       categoryId: _categoryId,
       tagNames: _tags.items,
       subtaskTitles: _subtasks.items,
@@ -259,6 +306,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         values.date != saved.date ||
         values.startMinutes != saved.startMinutes ||
         values.durationMins != saved.durationMins ||
+        values.reminderMins != saved.reminderMins ||
         values.categoryId != saved.categoryId ||
         !setEquals(values.tagNames.toSet(), saved.tagNames.toSet()) ||
         !identical(values.repeat, saved.repeat) ||
@@ -516,11 +564,13 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 selected: _date,
                 today: DateUtils.dateOnly(now),
                 onPick: (day) => _choose(() => _setDate(day)),
-                // A time and a repeat need a day, so they go with the date.
+                // A time, a repeat and a reminder need a day, so they go with
+                // the date.
                 onClear: () => _choose(() {
                   _date = null;
                   _startMinutes = null;
                   _repeat = TaskRepeat.never;
+                  _reminderMins = null;
                 }),
               ),
             ),
@@ -574,8 +624,12 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
             _repeat.frequency == null ? tokens.mut : tokens.ink,
             _Picker.repeat,
           ),
-          // A task holds no reminder yet.
-          right: cell('Reminder', 'None', tokens.mut),
+          right: cell(
+            'Reminder',
+            reminderCellLabel(_reminderMins),
+            _reminderMins == null ? tokens.mut : tokens.ink,
+            _Picker.reminder,
+          ),
           pickers: [
             reveal(
               _Picker.repeat,
@@ -585,6 +639,13 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 today: DateUtils.dateOnly(now),
                 open: _open == _Picker.repeat,
                 onChanged: _setRepeat,
+              ),
+            ),
+            reveal(
+              _Picker.reminder,
+              (_) => TaskReminderPicker(
+                reminderMins: _reminderMins,
+                onPick: _setReminder,
               ),
             ),
           ],

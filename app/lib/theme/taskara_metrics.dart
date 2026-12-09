@@ -1428,6 +1428,11 @@ abstract class TaskaraMetrics {
   /// The least room between two duration pills, which are spread over the row.
   static const double taskPickerDurationMinGap = 4;
 
+  /// The reminder pills, three to a row and as wide as their column, and the
+  /// line under them.
+  static const double taskPickerReminderSidePadding = 14;
+  static const double taskPickerNoteTop = 12;
+
   /// Under the chosen pill, in light and dark alike.
   static const List<BoxShadow> taskPickerChoiceShadow = [
     BoxShadow(

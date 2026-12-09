@@ -40,6 +40,7 @@ Task done({
     startAt: startAt,
     dueAt: dueAt,
     durationMins: 15,
+    reminderMins: 45,
     categoryId: 'home',
     recurrenceId: 'rule-1',
     isRecurring: true,
@@ -247,8 +248,8 @@ void main() {
     expect(next.recurrenceId, 'rule-1');
     expect(
       [next.title, next.description, next.priority, next.categoryId,
-          next.durationMins, next.userId],
-      ['Water the plants', 'Balcony first', 'high', 'home', 15, 'u'],
+          next.durationMins, next.reminderMins, next.userId],
+      ['Water the plants', 'Balcony first', 'high', 'home', 15, 45, 'u'],
     );
     expect(next.tags.map((t) => t.id), ['tag-1']);
     expect([next.createdAt, next.updatedAt], [now, now]);

@@ -1,9 +1,12 @@
-import 'package:drift/drift.dart' show Value;
+import 'dart:convert';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/recurrence_rule.dart';
+import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
@@ -480,6 +483,188 @@ void main() {
       expect(after.interval, 2);
       expect(after.dayOfMonth, 28);
       expect((await queued(recurrenceRuleEntity)).single.operation, 'update');
+    });
+  });
+
+  group('reminder', () {
+    /// A day ahead, so that no occurrence of a repeat has been missed.
+    DateTime tomorrow() {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month, now.day + 1);
+    }
+
+    Future<Task> create({int? reminderMins = 60, RecurrenceSettings? repeat}) {
+      return repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'Prepare client proposal',
+          date: tomorrow(),
+          startMinutes: 10 * 60 + 30,
+          reminderMins: reminderMins,
+          tagNames: const ['client'],
+          repeat: repeat,
+        ),
+      );
+    }
+
+    Future<int?> stored(String id) async =>
+        (await db.tasksDao.getTaskById(id))!.reminderMins;
+
+    /// The task as the form opens it: with its tags.
+    Future<Task> readTask(String id) async =>
+        (await repo.watchTaskById(id).first)!;
+
+    /// What was queued as [operation] for task [id].
+    Future<Map<String, dynamic>> sent(String id, String operation) async {
+      final item = (await queued('task'))
+          .singleWhere((i) => i.entityId == id && i.operation == operation);
+      return jsonDecode(item.payload) as Map<String, dynamic>;
+    }
+
+    /// The open task of the series that is not [first].
+    Future<TaskRow> nextOf(Task first) {
+      return (db.select(db.tasksTable)
+            ..where((t) => t.id.isNotValue(first.id) & t.deletedAt.isNull()))
+          .getSingle();
+    }
+
+    test('create saves it', () async {
+      final task = await create(reminderMins: 120);
+
+      expect(await stored(task.id), 120);
+      expect(task.reminderMins, 120);
+    });
+
+    test('create with none saves none', () async {
+      final task = await create(reminderMins: null);
+
+      expect(await stored(task.id), isNull);
+      expect(task.reminderMins, isNull);
+    });
+
+    test('update saves a changed one, as given', () async {
+      final task = await create(reminderMins: 60);
+
+      final updated = await repo.updateTaskFromForm(
+        taskId: task.id,
+        values: TaskFormValues(
+          title: 'Prepare client proposal',
+          date: tomorrow(),
+          startMinutes: 10 * 60 + 30,
+          reminderMins: 15,
+        ),
+      );
+
+      expect(await stored(task.id), 15);
+      expect(updated.reminderMins, 15);
+    });
+
+    test('update with null clears it', () async {
+      final task = await create(reminderMins: 60);
+
+      final updated = await repo.updateTaskFromForm(
+        taskId: task.id,
+        values: TaskFormValues(title: 'Prepare client proposal', date: tomorrow()),
+      );
+
+      expect(await stored(task.id), isNull);
+      expect(updated.reminderMins, isNull);
+    });
+
+    test('update puts it on the queued task', () async {
+      final task = await create(reminderMins: 60);
+
+      await repo.updateTaskFromForm(
+        taskId: task.id,
+        values: TaskFormValues(
+          title: 'Prepare client proposal',
+          date: tomorrow(),
+          reminderMins: 1440,
+        ),
+      );
+
+      expect((await sent(task.id, 'create'))['reminder_mins'], 60);
+      expect((await sent(task.id, 'update'))['reminder_mins'], 1440);
+    });
+
+    test('a status change keeps it', () async {
+      final task = await create(reminderMins: 30);
+
+      await repo.updateStatus(task.id, 'ongoing');
+      expect(await stored(task.id), 30);
+
+      await repo.updateStatus(task.id, 'done');
+      expect(await stored(task.id), 30);
+    });
+
+    test('a tag-only edit keeps it', () async {
+      final task = await create(reminderMins: 30);
+      final opened = TaskFormValues.fromTask(
+        (await readTask(task.id)),
+        null,
+      );
+
+      await repo.updateTaskFromForm(
+        taskId: task.id,
+        values: TaskFormValues(
+          title: opened.title,
+          date: opened.date,
+          startMinutes: opened.startMinutes,
+          reminderMins: opened.reminderMins,
+          tagNames: const ['client', 'q4'],
+        ),
+      );
+
+      expect(await stored(task.id), 30);
+      expect(await tagNamesOf(task.id), ['client', 'q4']);
+    });
+
+    test('the old updateTask keeps it', () async {
+      final task = await create(reminderMins: 120);
+
+      await repo.updateTask((await readTask(task.id)).copyWith(priority: 'high'));
+
+      final row = (await db.tasksDao.getTaskById(task.id))!;
+      expect(row.priority, 'high');
+      expect(row.reminderMins, 120);
+      expect((await sent(task.id, 'update'))['reminder_mins'], 120);
+    });
+
+    test('the next task of a repeat copies it', () async {
+      final first = await create(
+        reminderMins: 45,
+        repeat: const RecurrenceSettings(frequency: 'daily'),
+      );
+
+      await repo.updateStatus(first.id, 'done');
+
+      final next = await nextOf(first);
+      expect(next.reminderMins, 45);
+      expect(next.status, 'pending');
+      expect((await sent(next.id, 'create'))['reminder_mins'], 45);
+    });
+
+    test('the next task of a repeat with none has none', () async {
+      final first = await create(
+        reminderMins: null,
+        repeat: const RecurrenceSettings(frequency: 'daily'),
+      );
+
+      await repo.updateStatus(first.id, 'done');
+
+      expect((await nextOf(first)).reminderMins, isNull);
+    });
+
+    test("delete-only's replacement copies it", () async {
+      final first = await create(
+        reminderMins: 1440,
+        repeat: const RecurrenceSettings(frequency: 'daily'),
+      );
+
+      await repo.deleteTaskOnly(first.id);
+
+      expect((await db.tasksDao.getTaskById(first.id))!.deletedAt, isNotNull);
+      expect((await nextOf(first)).reminderMins, 1440);
     });
   });
 }

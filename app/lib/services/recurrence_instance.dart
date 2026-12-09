@@ -13,7 +13,7 @@ import 'package:taskara/services/recurrence_service.dart';
 /// the rule, which counts towards its number of times.
 ///
 /// The new task copies the title, description, priority, category, tags,
-/// duration and rule; it is pending, not completed, and its start moves by
+/// duration, reminder and rule; it is pending, not completed, and its start moves by
 /// the same amount as its due date. Subtasks are copied unchecked. Ids come
 /// from [newId]. Pure: no database and no clock.
 Task? nextRecurringTask({
@@ -49,6 +49,7 @@ Task? nextRecurringTask({
     startAt: startAt,
     dueAt: nextDue,
     durationMins: completed.durationMins,
+    reminderMins: completed.reminderMins,
     categoryId: completed.categoryId,
     recurrenceId: rule.id,
     isRecurring: true,

@@ -16,6 +16,7 @@ class TaskFormValues {
     this.date,
     this.startMinutes,
     this.durationMins,
+    this.reminderMins,
     this.categoryId,
     this.tagNames = const [],
     this.subtaskTitles = const [],
@@ -36,6 +37,9 @@ class TaskFormValues {
   final int? startMinutes;
 
   final int? durationMins;
+
+  /// Minutes before the start that the user is reminded. Null for no reminder.
+  final int? reminderMins;
   final String? categoryId;
   final List<String> tagNames;
 
@@ -68,6 +72,7 @@ class TaskFormValues {
       startMinutes:
           due == null || task.isAllDay ? null : due.hour * 60 + due.minute,
       durationMins: task.durationMins,
+      reminderMins: task.reminderMins,
       categoryId: task.categoryId,
       tagNames: [for (final tag in task.tags) tag.name],
       repeat: !task.isRecurring || rule == null
