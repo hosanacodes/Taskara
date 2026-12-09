@@ -26,10 +26,32 @@ class UserRegister(UserCreate):
         return value
 
 
+class ProfileUpdate(BaseModel):
+    """
+    Body of PATCH /auth/me. The route checks the name, not this schema, so a bad
+    one comes back as plain text. A missing key counts as empty.
+    """
+    name: str = ""
+
+
+class PasswordChange(BaseModel):
+    """
+    Body of POST /auth/password. The route checks both passwords, not this
+    schema, so a bad one comes back as plain text. A missing key counts as empty.
+    """
+    current_password: str = ""
+    new_password: str = ""
+
+
 class UserResponse(UserBase):
+    """
+    The caller's own user. [has_password] is false for an account that signs in
+    with Google only.
+    """
     id: str
     name: Optional[str] = None
     created_at: datetime
+    has_password: bool
 
     class Config:
         from_attributes = True
@@ -45,6 +67,8 @@ class AuthResponse(TokenResponse):
     """
     Tokens plus the user's display name (null when unknown). [restored] is true
     when this sign-in brought back an account that had been deleted.
+    [has_password] is false for an account that signs in with Google only.
     """
     name: Optional[str] = None
     restored: bool = False
+    has_password: bool

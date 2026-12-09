@@ -21,6 +21,8 @@ from app.services.default_categories import add_default_categories
 from app.schemas.user import (
     NAME_MAX_LENGTH,
     AuthResponse,
+    PasswordChange,
+    ProfileUpdate,
     TokenResponse,
     UserCreate,
     UserRegister,
@@ -33,6 +35,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # still be restored.
 ACCOUNT_DELETED_DETAIL = "This account was deleted. Sign in to restore it."
 
+# A new password must be at least this long (checked by POST /auth/password).
+MIN_PASSWORD_LENGTH = 8
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -44,17 +49,44 @@ def _build_token_response(user_id: str) -> TokenResponse:
     )
 
 
+def _has_password(user: User) -> bool:
+    """False for an account that signs in with Google only."""
+    return user.password is not None
+
+
 def _build_auth_response(user: User, restored: bool = False) -> AuthResponse:
     """
-    Both tokens plus the user's display name (null when unknown). [restored]
-    marks a sign-in that brought back a deleted account.
+    Both tokens plus the user's display name (null when unknown) and whether
+    the user has a password. [restored] marks a sign-in that brought back a
+    deleted account.
     """
     return AuthResponse(
         access_token=create_access_token(user.id),
         refresh_token=create_refresh_token(user.id),
         name=user.name,
         restored=restored,
+        has_password=_has_password(user),
     )
+
+
+def _build_user_response(user: User) -> UserResponse:
+    """The user as GET /auth/me and PATCH /auth/me return it."""
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        created_at=user.created_at,
+        has_password=_has_password(user),
+    )
+
+
+def _bad_request(detail: str) -> HTTPException:
+    """
+    A 400 with a plain string detail. The app refreshes its token on a 401 and
+    shows only string details, so the profile routes never answer 401 or 422 for
+    a bad value.
+    """
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 def _google_display_name(raw) -> str | None:
@@ -218,7 +250,55 @@ def login(user_in: UserCreate, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserResponse)
 def read_me(current_user: User = Depends(get_current_user)):
     """Return the caller's own user. Requires a valid access token."""
-    return current_user
+    return _build_user_response(current_user)
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_me(
+    body: ProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Change the caller's display name. The name is trimmed; a blank or too long
+    one is a 400. Returns the same body as GET /auth/me.
+    """
+    name = body.name.strip()
+    if not name:
+        raise _bad_request("Enter your name.")
+    if len(name) > NAME_MAX_LENGTH:
+        raise _bad_request("Name is too long.")
+
+    current_user.name = name
+    db.commit()
+    db.refresh(current_user)
+    return _build_user_response(current_user)
+
+
+# ── Change Password ───────────────────────────────────────────────────────────
+
+@router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    body: PasswordChange,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Change the caller's password. Needs the current one. Every refusal is a 400
+    with a plain text detail, checked in this order: the account has a password,
+    the current one is right, the new one is long enough.
+    """
+    if not _has_password(current_user):
+        raise _bad_request("This account signs in with Google.")
+    if not verify_password(body.current_password, current_user.password):
+        raise _bad_request("Your current password is incorrect.")
+    if len(body.new_password) < MIN_PASSWORD_LENGTH:
+        raise _bad_request(
+            f"Your new password must be at least {MIN_PASSWORD_LENGTH} characters."
+        )
+
+    current_user.password = hash_password(body.new_password)
+    db.commit()
 
 
 # ── Refresh Token ─────────────────────────────────────────────────────────────
