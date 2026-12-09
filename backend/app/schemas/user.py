@@ -42,5 +42,9 @@ class TokenResponse(BaseModel):
 
 
 class AuthResponse(TokenResponse):
-    """Tokens plus the user's display name (null when unknown)."""
+    """
+    Tokens plus the user's display name (null when unknown). [restored] is true
+    when this sign-in brought back an account that had been deleted.
+    """
     name: Optional[str] = None
+    restored: bool = False

@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str = ""
 
+    # Account deletion: days after a deletion in which signing in restores the
+    # account. Once they have passed, the account and its data may be purged.
+    ACCOUNT_DELETE_GRACE_DAYS: int = 30
+
     class Config:
         env_file = ".env"
         case_sensitive = True

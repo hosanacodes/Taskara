@@ -16,6 +16,7 @@ from app.core.security import (
 )
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.services.account_purge import is_expired, purge_user
 from app.services.default_categories import add_default_categories
 from app.schemas.user import (
     NAME_MAX_LENGTH,
@@ -28,6 +29,10 @@ from app.schemas.user import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Answer to a register with the email of an account that is deleted but can
+# still be restored.
+ACCOUNT_DELETED_DETAIL = "This account was deleted. Sign in to restore it."
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -39,12 +44,16 @@ def _build_token_response(user_id: str) -> TokenResponse:
     )
 
 
-def _build_auth_response(user: User) -> AuthResponse:
-    """Both tokens plus the user's display name (null when unknown)."""
+def _build_auth_response(user: User, restored: bool = False) -> AuthResponse:
+    """
+    Both tokens plus the user's display name (null when unknown). [restored]
+    marks a sign-in that brought back a deleted account.
+    """
     return AuthResponse(
         access_token=create_access_token(user.id),
         refresh_token=create_refresh_token(user.id),
         name=user.name,
+        restored=restored,
     )
 
 
@@ -87,8 +96,19 @@ def google_login(payload: dict, db: Session = Depends(get_db)):
     email = google_user.get("email")
     name = _google_display_name(google_user.get("name"))
 
-    # Find existing user or create a new one
+    # Find existing user or create a new one. A deleted user is found too.
     user = db.query(User).filter(User.google_id == google_id).first()
+    restored = False
+    if user is not None and user.deleted_at is not None:
+        if is_expired(user):
+            # Past the grace period: the account is gone, so this is a new user.
+            purge_user(db, user.id)
+            user = None
+        else:
+            # Inside it: signing in brings the account back.
+            user.deleted_at = None
+            restored = True
+
     if not user:
         user = User(
             id=str(uuid.uuid4()),
@@ -100,13 +120,15 @@ def google_login(payload: dict, db: Session = Depends(get_db)):
         add_default_categories(db, user.id)
         db.commit()
         db.refresh(user)
-    elif not user.name and name:
+    else:
         # Fill in a missing name only; a stored name is never overwritten.
-        user.name = name
-        db.commit()
-        db.refresh(user)
+        if not user.name and name:
+            user.name = name
+        if restored or db.is_modified(user):
+            db.commit()
+            db.refresh(user)
 
-    return _build_auth_response(user)
+    return _build_auth_response(user, restored=restored)
 
 
 # ── Email / Password Register ─────────────────────────────────────────────────
@@ -122,6 +144,16 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
 
     # Check if email is already taken
     existing = db.query(User).filter(User.email == user_in.email).first()
+    if existing and existing.deleted_at is not None:
+        if is_expired(existing):
+            # Past the grace period: the account is gone and the email is free.
+            purge_user(db, existing.id)
+            existing = None
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ACCOUNT_DELETED_DETAIL,
+            )
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -146,11 +178,20 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=AuthResponse)
 def login(user_in: UserCreate, db: Session = Depends(get_db)):
-    """Login with email and password."""
-    user = db.query(User).filter(
-        User.email == user_in.email,
-        User.deleted_at.is_(None),
-    ).first()
+    """
+    Login with email and password. A deleted account is found too: past the
+    grace period it is purged and the email counts as unknown; inside it, the
+    right password brings the account back.
+    """
+    user = db.query(User).filter(User.email == user_in.email).first()
+
+    restoring = False
+    if user is not None and user.deleted_at is not None:
+        if is_expired(user):
+            purge_user(db, user.id)
+            user = None
+        else:
+            restoring = True
 
     if not user or not user.password:
         raise HTTPException(
@@ -164,7 +205,12 @@ def login(user_in: UserCreate, db: Session = Depends(get_db)):
             detail="Invalid email or password",
         )
 
-    return _build_auth_response(user)
+    if restoring:
+        user.deleted_at = None
+        db.commit()
+        db.refresh(user)
+
+    return _build_auth_response(user, restored=restoring)
 
 
 # ── Current User ──────────────────────────────────────────────────────────────
