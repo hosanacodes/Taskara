@@ -294,6 +294,8 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
 
   void _openSignIn() => context.push(AppRoutes.login);
 
+  void _openEditProfile() => context.push(AppRoutes.settingsProfile);
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
@@ -382,8 +384,7 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
                 ),
                 _ProfileLink(
                   label: signedIn ? 'Edit' : 'Sign in',
-                  // Edit opens nothing yet.
-                  onTap: signedIn ? null : _openSignIn,
+                  onTap: signedIn ? _openEditProfile : _openSignIn,
                 ),
               ],
             ),

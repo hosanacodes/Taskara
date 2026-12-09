@@ -23,6 +23,7 @@ import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
+import '../screens/settings/edit_profile_screen.dart';
 import '../screens/settings/settings_categories_screen.dart';
 import '../screens/settings/settings_page.dart';
 
@@ -52,6 +53,9 @@ abstract class AppRoutes {
 
   // Opened from Settings, inside the shell, so the bottom nav stays
   static const String settingsCategories = '/settings/categories';
+
+  // Opened from Settings' profile card, outside the shell, so no bottom nav
+  static const String settingsProfile = '/settings/profile';
 
   // Opened from the dashboard, outside the shell
   static const String overdueList = '/overdue';
@@ -86,9 +90,12 @@ class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
 
   _RouterNotifier(this._ref) {
-    // Re-run redirect every time auth state changes
-    _ref.listen<AuthState>(authStateProvider, (_, __) {
-      notifyListeners();
+    // Re-run the redirect when the sign-in status changes. It reads nothing
+    // else, and a refresh reads the location again, which puts back a screen
+    // that was pushed and has just been left: saving a name would bring the
+    // Edit profile screen back.
+    _ref.listen<AuthState>(authStateProvider, (previous, next) {
+      if (previous?.status != next.status) notifyListeners();
     });
   }
 
@@ -290,6 +297,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+
+      // ── Edit profile — pushed from Settings, no bottom nav ────────────────
+      GoRoute(
+        path: AppRoutes.settingsProfile,
+        pageBuilder: (context, state) =>
+            _horizontalSlide(state, const EditProfileScreen()),
       ),
 
       // ── Dashboard lists — pushed from the dashboard, no bottom nav ────────

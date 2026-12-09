@@ -42,6 +42,10 @@ class AuthState {
   final String?    accessToken;
   final String?    displayName;
   final String?    email;
+
+  /// Whether the account has a password to change: false for an account that
+  /// signs in with Google only, null while the server has not said.
+  final bool?      hasPassword;
   final DateTime?  guestStartedAt;
   final DateTime?  nudgeDismissedAt;
 
@@ -51,6 +55,7 @@ class AuthState {
     this.accessToken,
     this.displayName,
     this.email,
+    this.hasPassword,
     this.guestStartedAt,
     this.nudgeDismissedAt,
   });
@@ -61,6 +66,7 @@ class AuthState {
         accessToken = null,
         displayName = null,
         email = null,
+        hasPassword = null,
         guestStartedAt = null,
         nudgeDismissedAt = null;
 
@@ -70,6 +76,7 @@ class AuthState {
         accessToken = null,
         displayName = null,
         email = null,
+        hasPassword = null,
         guestStartedAt = null,
         nudgeDismissedAt = null;
 
@@ -114,6 +121,7 @@ class AuthState {
     String?     accessToken,
     String?     displayName,
     String?     email,
+    bool?       hasPassword,
     DateTime?   guestStartedAt,
     DateTime?   nudgeDismissedAt,
   }) {
@@ -123,6 +131,7 @@ class AuthState {
       accessToken:      accessToken      ?? this.accessToken,
       displayName:      displayName      ?? this.displayName,
       email:            email            ?? this.email,
+      hasPassword:      hasPassword      ?? this.hasPassword,
       guestStartedAt:   guestStartedAt   ?? this.guestStartedAt,
       nudgeDismissedAt: nudgeDismissedAt ?? this.nudgeDismissedAt,
     );
@@ -160,6 +169,7 @@ class AuthNotifier extends Notifier<AuthState> {
   static const _userIdKey         = 'user_id';
   static const _displayNameKey    = 'display_name';
   static const _emailKey          = 'email';
+  static const _hasPasswordKey    = 'has_password';
   static const _guestModeKey      = 'guest_mode';
   static const _guestStartedAtKey = 'guest_started_at';
   static const _nudgeDismissedKey = 'nudge_dismissed_at';
@@ -198,6 +208,7 @@ class AuthNotifier extends Notifier<AuthState> {
     final userId      = await storage.read(key: _userIdKey);
     final displayName = await storage.read(key: _displayNameKey);
     final email       = await storage.read(key: _emailKey);
+    final hasPassword = await storage.read(key: _hasPasswordKey);
 
     if (accessToken != null && userId != null) {
       state = AuthState(
@@ -206,6 +217,12 @@ class AuthNotifier extends Notifier<AuthState> {
         accessToken: accessToken,
         displayName: displayName,
         email:       email,
+        // Anything but 'true' or 'false' is not known.
+        hasPassword: switch (hasPassword) {
+          'true'  => true,
+          'false' => false,
+          _       => null,
+        },
       );
     } else {
       state = const AuthState.unauthenticated();
@@ -285,7 +302,10 @@ class AuthNotifier extends Notifier<AuthState> {
     required String refreshToken,
     String? displayName,
     String? email,
+    bool?   hasPassword,
   }) async {
+    // Whatever was asked on the last account's behalf is not this one's.
+    _session++;
     await _storage.write(key: _accessTokenKey,  value: accessToken);
     await _storage.write(key: _refreshTokenKey, value: refreshToken);
     await _storage.write(key: _userIdKey,       value: userId);
@@ -296,6 +316,12 @@ class AuthNotifier extends Notifier<AuthState> {
       await _storage.delete(key: _displayNameKey);
     }
     if (email != null)       await _storage.write(key: _emailKey,       value: email);
+    // Likewise: when the server did not say, it is not known.
+    if (hasPassword != null) {
+      await _storage.write(key: _hasPasswordKey, value: hasPassword.toString());
+    } else {
+      await _storage.delete(key: _hasPasswordKey);
+    }
     await _storage.delete(key: _guestModeKey);
     await _storage.delete(key: _guestStartedAtKey);
     await _storage.delete(key: _nudgeDismissedKey);
@@ -306,6 +332,7 @@ class AuthNotifier extends Notifier<AuthState> {
       accessToken: accessToken,
       displayName: displayName,
       email:       email,
+      hasPassword: hasPassword,
     );
   }
 
@@ -354,12 +381,15 @@ class AuthNotifier extends Notifier<AuthState> {
   // ── Sign out ──────────────────────────────────────────────────────────────
 
   Future<void> signOut() async {
+    // First of all, so that nothing still on its way writes after the deletes.
+    _session++;
     for (final key in [
       _accessTokenKey,
       _refreshTokenKey,
       _userIdKey,
       _displayNameKey,
       _emailKey,
+      _hasPasswordKey,
       _guestModeKey,
       _guestStartedAtKey,
       _nudgeDismissedKey,
@@ -412,7 +442,112 @@ class AuthNotifier extends Notifier<AuthState> {
     await signOut();
   }
 
+  // ── Profile ───────────────────────────────────────────────────────────────
+
+  static const _saveFailedMessage =
+      'Could not save. Check your connection and try again.';
+
+  /// Asks the server who the signed-in user is and keeps the answer: the name,
+  /// the email and whether the account has a password. A part the server leaves
+  /// out stays as it is. Failures are swallowed, so a screen shows what it has.
+  Future<void> loadProfile() async {
+    final userId = state.userId;
+    if (!state.isAuthenticated || userId == null) return;
+    final session = _session;
+
+    try {
+      final response = await _dio.get('/auth/me');
+      final data = response.data;
+      if (data is! Map) return;
+      // Nobody, or someone else, is signed in by the time the answer is here.
+      if (session != _session) return;
+      if (data['id'] is String && data['id'] != userId) return;
+
+      final name        = _nameOrNull(data['name']);
+      final email       = _nameOrNull(data['email']);
+      final hasPassword = data['has_password'] is bool
+          ? data['has_password'] as bool
+          : null;
+
+      state = state.copyWith(
+        displayName: name,
+        email:       email,
+        hasPassword: hasPassword,
+      );
+      if (name != null)  await _keep(session, _displayNameKey, name);
+      if (email != null) await _keep(session, _emailKey, email);
+      if (hasPassword != null) {
+        await _keep(session, _hasPasswordKey, hasPassword.toString());
+      }
+    } catch (error) {
+      // Not the error itself: it may carry what the server sent.
+      debugPrint('Loading the profile failed: ${error.runtimeType}');
+    }
+  }
+
+  /// Saves [name] as the signed-in user's display name and keeps what the
+  /// server returns. Throws an [AuthFailure] with the message to show when it
+  /// cannot: the server's own, when it gave one.
+  Future<void> updateName(String name) async {
+    final session = _session;
+    try {
+      final response = await _dio.patch('/auth/me', data: {'name': name});
+      final data  = response.data;
+      final saved = _nameOrNull(data is Map ? data['name'] : null) ??
+          _nameOrNull(name);
+      // Not if the person signed out, or in as someone else, meanwhile.
+      if (saved != null && session == _session) {
+        state = state.copyWith(displayName: saved);
+        try {
+          await _keep(session, _displayNameKey, saved);
+        } catch (_) {
+          // The name is saved on the server; the next sign-in stores it.
+        }
+      }
+    } on DioException catch (e) {
+      throw AuthFailure(_serverDetail(e) ?? _saveFailedMessage);
+    } catch (_) {
+      throw const AuthFailure(_saveFailedMessage);
+    }
+  }
+
+  /// Changes the signed-in user's password to [next]. Throws an [AuthFailure]
+  /// with the message to show when it cannot: the server's own, when it gave
+  /// one, such as that [current] is wrong.
+  Future<void> changePassword(String current, String next) async {
+    try {
+      await _dio.post('/auth/password', data: {
+        'current_password': current,
+        'new_password':     next,
+      });
+    } on DioException catch (e) {
+      throw AuthFailure(_serverDetail(e) ?? _saveFailedMessage);
+    } catch (_) {
+      throw const AuthFailure(_saveFailedMessage);
+    }
+  }
+
   // ── Private helpers ───────────────────────────────────────────────────────
+
+  /// Counts the sign-ins and sign-outs so far. A request that was begun under
+  /// one count and answered under another belongs to someone who has gone.
+  int _session = 0;
+
+  /// Stores [value] under [key], unless the person has signed out or in since
+  /// [session] began: a sign-out deletes the keys, and nothing may bring one
+  /// back.
+  Future<void> _keep(int session, String key, String value) async {
+    if (session != _session) return;
+    await _storage.write(key: key, value: value);
+  }
+
+  /// The sentence the server sent with an error, or null when it sent none:
+  /// its validation errors carry a list, not a sentence.
+  static String? _serverDetail(DioException e) {
+    final data = e.response?.data;
+    if (data is Map && data['detail'] is String) return data['detail'] as String;
+    return null;
+  }
 
   /// Signs in with the tokens in [data]. Returns whether the server says it
   /// restored the account: the response's optional `restored` flag.
@@ -433,10 +568,14 @@ class AuthNotifier extends Notifier<AuthState> {
       userId:       userId,
       accessToken:  accessToken,
       refreshToken: refreshToken,
-      // A name the device already has (Google's) is kept; the server's is
-      // used when the device has none.
-      displayName:  _nameOrNull(displayName) ?? _nameOrNull(data['name']),
+      // The server's name is the account's, so it wins over one the device
+      // already has (Google's); that one is used only when the server has none.
+      displayName:  _nameOrNull(data['name']) ?? _nameOrNull(displayName),
       email:        email,
+      // Absent from an older server: not known.
+      hasPassword:  data['has_password'] is bool
+          ? data['has_password'] as bool
+          : null,
     );
     return data['restored'] == true;
   }

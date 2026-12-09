@@ -8,6 +8,7 @@ import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
 import '../frosted_card.dart';
 import '../motion/taskara_motion.dart';
+import '../taskara_auth_widgets.dart' show taskaraCssTextHeight;
 import '../taskara_shadow.dart';
 
 /// Sizes and spacing that only the Settings page uses, in logical pixels on
@@ -119,6 +120,41 @@ abstract class SettingsMetrics {
   /// only draw a switch that is on.
   static const double switchOffOpacity = 0.35;
   static const Duration switchDuration = Duration(milliseconds: 180);
+
+  // ── Edit profile form ─────────────────────────────────────────────────────
+  //
+  // The field's height, radius, the error gap and the button's size are the
+  // form screens' own, in [TaskaraMetrics].
+
+  /// A form card's padding inside its border. The password card has more under
+  /// its last field.
+  static const double formCardPaddingX = 18;
+  static const double formCardBottom = 16;
+  static const double formCardBottomPassword = 18;
+
+  /// Above each field's label, in a card.
+  static const double fieldTop = 14;
+
+  /// A field's label, as the mockup lays it out: 13 px text with CSS
+  /// `line-height: normal`, which is 15 tall.
+  static const double fieldLabelFontSize = 13;
+  static const double fieldLabelLineHeight = 15;
+  static const double fieldLabelGap = 7;
+
+  /// The box's sides: padding, and the gap from its icon to its text.
+  static const double fieldPaddingX = 15;
+  static const double fieldIconGap = 11;
+
+  /// The eye's tap area, which reaches past its icon on every side.
+  static const double fieldEyeTap = 40;
+
+  /// The helper under a field: 12 px text, 14 tall.
+  static const double fieldHelperTop = 6;
+  static const double fieldHelperFontSize = 12;
+  static const double fieldHelperLineHeight = 14;
+
+  /// From the last card to the Save button.
+  static const double saveTop = 20;
 }
 
 /// The line icons of the Settings page, as SVG elements in a 24 x 24 view box,
@@ -179,6 +215,26 @@ enum SettingsIconKind {
     '<path d="M15 5l-7 7 7 7"/>',
     stroke: 2.4,
   ),
+
+  // The icons of the Edit profile fields.
+  person(
+    '<circle cx="12" cy="9" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0113 0"/>',
+    size: 19,
+  ),
+  mail(
+    '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/>'
+    '<path d="M4 8l8 5.5L20 8"/>',
+    size: 19,
+  ),
+  lock(
+    '<rect x="5" y="10.5" width="14" height="9.5" rx="3"/>'
+    '<path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>',
+    size: 19,
+  ),
+  eye(_eyeShape, size: 19),
+
+  /// The eye with a slash over it, while a password shows. Not in the mockups.
+  eyeOff('$_eyeShape<path d="M4 4l16 16"/>', size: 19),
   plus(
     '<path d="M12 5v14M5 12h14"/>',
     size: 16,
@@ -221,6 +277,10 @@ enum SettingsIconKind {
   final double size;
   final double stroke;
 }
+
+const String _eyeShape =
+    '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 '
+    '12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>';
 
 const String _cloudShape =
     '<path d="M7 18.5a4.5 4.5 0 01-.6-8.96 6 6 0 0111.7 1.5A3.75 3.75 0 0117.5 '
@@ -618,6 +678,352 @@ class TaskaraSwitch extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Edit profile form ───────────────────────────────────────────────────────
+
+/// A frosted card of form fields, as the Edit profile mockups draw it: each of
+/// [children] has [SettingsMetrics.fieldTop] above it. The last card has more
+/// room under its field when it is the [password] card.
+class SettingsFormCard extends StatelessWidget {
+  const SettingsFormCard({
+    super.key,
+    required this.children,
+    this.password = false,
+  });
+
+  final List<Widget> children;
+  final bool password;
+
+  @override
+  Widget build(BuildContext context) {
+    return FrostedCard(
+      radius: SettingsMetrics.cardRadius,
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.formCardPaddingX,
+        SettingsMetrics.cardPaddingY,
+        SettingsMetrics.formCardPaddingX,
+        password
+            ? SettingsMetrics.formCardBottomPassword
+            : SettingsMetrics.formCardBottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final child in children)
+            Padding(
+              padding: const EdgeInsets.only(top: SettingsMetrics.fieldTop),
+              child: child,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A labelled field of a [SettingsFormCard]: the label, a box with an icon at
+/// its start, and under it a [helper] and the [error] when there is one.
+///
+/// With a [controller] the text can be typed. With none it is the read-only
+/// [value], drawn in the muted colour. With [password] the text is hidden, and
+/// an eye at the end shows or hides it.
+class SettingsField extends StatefulWidget {
+  const SettingsField({
+    super.key,
+    required this.label,
+    required this.icon,
+    this.controller,
+    this.focusNode,
+    this.value,
+    this.hint,
+    this.helper,
+    this.error,
+    this.password = false,
+    this.onChanged,
+    this.onSubmitted,
+    this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
+  }) : assert(
+          (controller == null) != (value == null),
+          'Give a controller to type in, or a value to show.',
+        );
+
+  final String label;
+  final SettingsIconKind icon;
+
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+
+  /// The text of a field that cannot be edited.
+  final String? value;
+
+  final String? hint;
+  final String? helper;
+  final String? error;
+  final bool password;
+
+  /// Called as the person types or deletes, not when the text is set in code.
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
+  final TextCapitalization textCapitalization;
+
+  @override
+  State<SettingsField> createState() => _SettingsFieldState();
+}
+
+class _SettingsFieldState extends State<SettingsField> {
+  bool _hidden = true;
+  FocusNode? _ownFocus;
+
+  FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
+
+  @override
+  void dispose() {
+    _ownFocus?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final scaler = MediaQuery.textScalerOf(context);
+    final error = widget.error;
+    final helper = widget.helper;
+
+    // The eye's tap area reaches past its icon, so the padding round it is
+    // less by that much.
+    const eyeReach = (SettingsMetrics.fieldEyeTap - 19) / 2;
+
+    // Lines as tall as the mockup makes them: see [taskaraCssTextHeight].
+    final labelStyle = TaskaraText.fieldLabel.copyWith(
+      color: tokens.mut,
+      height: SettingsMetrics.fieldLabelLineHeight /
+          SettingsMetrics.fieldLabelFontSize,
+    );
+    final helperStyle = TaskaraText.meta.copyWith(
+      color: tokens.mut2,
+      fontSize: SettingsMetrics.fieldHelperFontSize,
+      height: SettingsMetrics.fieldHelperLineHeight /
+          SettingsMetrics.fieldHelperFontSize,
+    );
+
+    final box = Container(
+      height: TaskaraMetrics.inputHeight,
+      padding: EdgeInsets.only(
+        left: SettingsMetrics.fieldPaddingX,
+        right: widget.password
+            ? SettingsMetrics.fieldPaddingX - eyeReach
+            : SettingsMetrics.fieldPaddingX,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.auth.fieldFill,
+        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusInput),
+      ),
+      child: Row(
+        children: [
+          SettingsIcon(widget.icon, color: tokens.mut2),
+          const SizedBox(width: SettingsMetrics.fieldIconGap),
+          Expanded(child: _text(tokens)),
+          if (widget.password) ...[
+            const SizedBox(width: SettingsMetrics.fieldIconGap - eyeReach),
+            _eye(tokens),
+          ],
+        ],
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Read out as the field's own label, below.
+        ExcludeSemantics(
+          child: SizedBox(
+            height: taskaraCssTextHeight(scaler, labelStyle),
+            child: Text(widget.label, style: labelStyle),
+          ),
+        ),
+        const SizedBox(height: SettingsMetrics.fieldLabelGap),
+        widget.controller == null
+            ? box
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: _focus.requestFocus,
+                child: box,
+              ),
+        if (helper != null) ...[
+          const SizedBox(height: SettingsMetrics.fieldHelperTop),
+          SizedBox(
+            height: taskaraCssTextHeight(scaler, helperStyle),
+            child: Text(helper, style: helperStyle),
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: TaskaraMetrics.fieldErrorGap),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TaskaraText.fieldError.copyWith(color: tokens.red),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _text(TaskaraTokens tokens) {
+    final controller = widget.controller;
+    if (controller == null) {
+      return Semantics(
+        container: true,
+        label: widget.label,
+        value: widget.value,
+        readOnly: true,
+        excludeSemantics: true,
+        child: Text(
+          widget.value!,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TaskaraText.body.copyWith(color: tokens.mut2),
+        ),
+      );
+    }
+
+    return Semantics(
+      label: widget.label,
+      child: TextField(
+        controller: controller,
+        focusNode: _focus,
+        obscureText: widget.password && _hidden,
+        keyboardType: widget.password
+            ? TextInputType.visiblePassword
+            : TextInputType.name,
+        textInputAction: widget.textInputAction,
+        textCapitalization: widget.textCapitalization,
+        autocorrect: false,
+        enableSuggestions: !widget.password,
+        onChanged: widget.onChanged,
+        onSubmitted: widget.onSubmitted,
+        style: TaskaraText.body.copyWith(color: tokens.ink),
+        cursorColor: tokens.indt,
+        decoration: InputDecoration(
+          isCollapsed: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          hintText: widget.hint,
+          hintStyle: TaskaraText.body.copyWith(color: tokens.mut2),
+        ),
+      ),
+    );
+  }
+
+  Widget _eye(TaskaraTokens tokens) {
+    void toggle() => setState(() => _hidden = !_hidden);
+
+    return Semantics(
+      button: true,
+      label: _hidden ? 'Show password' : 'Hide password',
+      onTap: toggle,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkResponse(
+          onTap: toggle,
+          // Next on the keyboard moves between fields, not onto the eye.
+          canRequestFocus: false,
+          radius: SettingsMetrics.fieldEyeTap / 2,
+          child: SizedBox.square(
+            dimension: SettingsMetrics.fieldEyeTap,
+            child: Center(
+              child: SettingsIcon(
+                _hidden ? SettingsIconKind.eye : SettingsIconKind.eyeOff,
+                color: tokens.mut2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The indigo button under a form, such as Save changes. It looks the same
+/// whether or not it can be tapped, as the mockup draws it; while [busy] a
+/// spinner takes the label's place and taps do nothing.
+class SettingsPrimaryButton extends StatelessWidget {
+  const SettingsPrimaryButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final String label;
+
+  /// Null while there is nothing to save.
+  final VoidCallback? onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final corners = BorderRadius.circular(TaskaraMetrics.radiusPrimaryButton);
+    final enabled = onTap != null && !busy;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      onTap: enabled ? onTap : null,
+      excludeSemantics: true,
+      child: Container(
+        height: TaskaraMetrics.primaryButtonHeight,
+        decoration: BoxDecoration(
+          color: tokens.sheetAction,
+          borderRadius: corners,
+          boxShadow: [
+            for (final shadow in tokens.auth.primaryShadow)
+              taskaraShadow(
+                x: shadow.offset.dx,
+                y: shadow.offset.dy,
+                blur: shadow.blurRadius, // tokens hold the CSS blur value
+                color: shadow.color,
+              ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: corners,
+            child: Center(
+              child: busy
+                  ? const SizedBox.square(
+                      dimension: TaskaraMetrics.authSpinnerSize,
+                      child: CircularProgressIndicator(
+                        strokeWidth: TaskaraMetrics.authSpinnerStroke,
+                        color: TaskaraAccents.primaryButtonText,
+                      ),
+                    )
+                  : Text(
+                      label,
+                      style: TaskaraText.rowTitle.copyWith(
+                        color: TaskaraAccents.primaryButtonText,
+                      ),
+                    ),
             ),
           ),
         ),
