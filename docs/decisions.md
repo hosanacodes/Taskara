@@ -34,17 +34,20 @@
   failure does not undo the others.
 - A guest's tasks and categories move into the account at sign-in or
   sign-up. The sync queue and pull marker are per account.
-- Tags do not sync yet.
+- Tags sync inside their task, and the task form saves tags and
+  sub-tasks; see Decisions - 2026-12-09.
 
 ## Recurring tasks
 - Only the patterns the form offers are supported. The next task is
   created when the current one is completed; missed occurrences are
   skipped.
 - Editing a task changes that task only; changing the repeat settings
-  affects future tasks. Deleting the open task stops the series.
-  Deleting an already completed one does not.
-- "This one or all" choices and relative-day monthly patterns wait for
-  the task form redesign.
+  affects future tasks. Deleting an open repeating task offers "This
+  task only" or "This and all future tasks"; see Decisions -
+  2026-12-09, Repeats. Deleting an already completed one does not stop
+  the series.
+- The "this one or all" choice and relative-day monthly patterns are
+  done; see Decisions - 2026-12-09, Repeats.
 
 ## Auth
 - users.name stores the display name. The API accepts registration
@@ -59,12 +62,9 @@
 - The welcome photo morphs into the form band (not in the UI spec).
 
 ## Known issues, not fixed
-- The app opens Android's "Alarms and reminders" page on every launch.
-- Task reminders and the morning digest are never scheduled, and the
-  manifest lacks the receivers scheduled notifications need.
+- The morning digest is never scheduled.
 - The time picker's text-input mode crashes (reported, not
   reproduced).
-- The task form does not save subtasks or tags on create.
 - test/widget_test.dart is the broken Flutter template.
 
 # Decisions - 2026-12-07
@@ -118,11 +118,10 @@
 - Scrolling and animation run at about 30 to 40 fps on the Redmi Note
   11 across the app (measured on the phone, 7 Dec 2026).
 - A default category a guest deleted returns when they create an
-  account. Guests from before this build do not get the defaults
-  unless they tap Continue as guest again from the welcome screen.
-- Clearing a date, time, duration or category on an existing task does
-  not save.
-- Cancel on an untouched new task asks "Discard changes?".
+  account. Guests from before this build do not get the defaults, and
+  tapping Continue as guest again from the welcome screen does not
+  give them: it only goes back. Defaults are created once, and only
+  for names the user does not already have.
 
 # Decisions - 2026-12-08
 
@@ -140,8 +139,9 @@
   auth screens are bare, with no square behind them.
 - Sub-tasks are added from the sheet, including a quiet add row under
   existing ones. Finished tasks show no add controls.
-- Deleting asks "Delete this task?" on a short sheet, says it cannot
-  be undone, and says it stops the repeat for a repeating task.
+- Deleting asks "Delete this task?" on a short sheet and says it
+  cannot be undone. An open repeating task asks which tasks to delete;
+  see Decisions - 2026-12-09, Repeats.
 - Re-opening a finished repeating task removes the next task that
   finishing created, when that task is still untouched.
 - Sub-tasks sync as their own entity, "subtask", with a deleted
@@ -156,13 +156,85 @@
 - Search still opens the old full page; the search rebuild replaces
   it and removes the /task/:id page.
 - A sub-task cannot be renamed or removed from the sheet.
-- Re-opening a task through the edit form does not remove the next
-  task.
-- The task form still does not save sub-tasks or tags, and tags do
-  not sync.
 - A change made offline and pushed late can be missed by another
   device, because the delta compares client times with a server
   marker.
-- Notification taps do not open a task.
 - Migrations a7c3e19d5b42 and c4d8f2a61b93 have not been run on
   production.
+
+# Decisions - 2026-12-09
+
+## Task form
+- Add and edit use one tall sheet (showTaskFormSheet,
+  showTaskEditSheet). The full-page form and the /task/new and
+  /task/:id/edit routes are removed.
+- One date and one time range: the start time is stored as due_at and
+  the end sets duration_mins. No time means all day (local midnight).
+  The form does not set start_at; an edit clears an existing start_at
+  when the due moment changes.
+- No Status in the form. New tasks start pending.
+- Editing can clear description, date, duration and category. Saves go
+  through createTaskFromForm and updateTaskFromForm.
+- Pickers open inline, one at a time. The Starts wheel has no 00:00.
+- Closing a form with changes asks before discarding.
+- After an edit from task detail, the detail sheet opens again.
+- Sub-task changes in edit mode apply on Save. An entry is edited by
+  tapping it; clearing its text removes it.
+- The close X is a bare icon although the mockups draw a square.
+- Category tiles follow the app's alphabetical order. A new category
+  takes its colour from the chosen icon; typing an existing name
+  selects that category.
+- Default categories are created only for names the user does not
+  have, so they cannot double.
+
+## Repeats
+- Monthly repeats can be "on day N" or "on the first to fourth or last
+  weekday".
+- Editing a task does not change a monthly rule's day unless the date
+  or the repeat changes.
+- Deleting a repeating task offers "This task only" (the next one is
+  created) or "This and all future tasks". A task removed with "This
+  task only" does not use up one of an "after N times" series.
+
+## Tags
+- A tag is its cleaned name (trimmed, no leading #, lower case). Tags
+  sync inside the task as tag_names; a missing key leaves links alone,
+  a list replaces them. No tag records are synced and there is no
+  migration.
+- Task detail lists tags alphabetically.
+- Tags saved on a device before this change reach the server only when
+  the task is next edited.
+
+## Reminders
+- A task stores reminder_mins, minutes before its start (due_at).
+  All-day tasks count back from 09:00. Backend migration 2d4fcc40c9b9;
+  Drift schema 4.
+- A reminder needs a date. New tasks take the Settings default once
+  they have a date unless the user chose one.
+- Notifications are scheduled only for pending tasks and are
+  rescheduled after every task change, after a sync that changed
+  tasks, at app start and at sign-in; sign-out cancels them.
+- Exact-alarm access is requested when a reminder is picked by hand,
+  not at launch; without it reminders are inexact.
+- Tapping a reminder opens the task over the current screen.
+
+## Known issues, not fixed
+- Not checked: reminders after a phone reboot, the release build's
+  shrinker rules, the sign-in, sign-out and sync reminder hooks on a
+  device, Doze, and a refused notification permission.
+- Two app cards can appear in recents after a notification tap.
+- Morning digest is never scheduled; overdue alerts have no caller;
+  the rollover notification cancels itself; Settings writes
+  wakeup_hour while the rollover reads wake_up_hour; the rollover
+  counts today's all-day tasks as overdue.
+- Search keeps listing a task deleted from the full page until the
+  query changes.
+- TaskRepository.createTask and updateTask are used only by tests.
+- test/widget_test.dart does not compile.
+
+## Deploy order
+- The backend must be deployed before an app build from this branch
+  syncs with production: an older server returns empty tag lists and
+  would wipe local tags.
+- The next backend deploy runs migrations a7c3e19d5b42, c4d8f2a61b93
+  and 2d4fcc40c9b9.

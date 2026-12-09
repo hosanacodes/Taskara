@@ -62,6 +62,12 @@ class $TasksTableTable extends TasksTable
   late final GeneratedColumn<int> durationMins = GeneratedColumn<int>(
       'duration_mins', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _reminderMinsMeta =
+      const VerificationMeta('reminderMins');
+  @override
+  late final GeneratedColumn<int> reminderMins = GeneratedColumn<int>(
+      'reminder_mins', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _categoryIdMeta =
       const VerificationMeta('categoryId');
   @override
@@ -125,6 +131,7 @@ class $TasksTableTable extends TasksTable
         startAt,
         dueAt,
         durationMins,
+        reminderMins,
         categoryId,
         recurrenceId,
         isRecurring,
@@ -188,6 +195,12 @@ class $TasksTableTable extends TasksTable
           _durationMinsMeta,
           durationMins.isAcceptableOrUnknown(
               data['duration_mins']!, _durationMinsMeta));
+    }
+    if (data.containsKey('reminder_mins')) {
+      context.handle(
+          _reminderMinsMeta,
+          reminderMins.isAcceptableOrUnknown(
+              data['reminder_mins']!, _reminderMinsMeta));
     }
     if (data.containsKey('category_id')) {
       context.handle(
@@ -260,6 +273,8 @@ class $TasksTableTable extends TasksTable
           .read(DriftSqlType.int, data['${effectivePrefix}due_at']),
       durationMins: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}duration_mins']),
+      reminderMins: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}reminder_mins']),
       categoryId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}category_id']),
       recurrenceId: attachedDatabase.typeMapping
@@ -295,6 +310,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
   final int? startAt;
   final int? dueAt;
   final int? durationMins;
+  final int? reminderMins;
   final String? categoryId;
   final String? recurrenceId;
   final bool isRecurring;
@@ -313,6 +329,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       this.startAt,
       this.dueAt,
       this.durationMins,
+      this.reminderMins,
       this.categoryId,
       this.recurrenceId,
       required this.isRecurring,
@@ -340,6 +357,9 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
     }
     if (!nullToAbsent || durationMins != null) {
       map['duration_mins'] = Variable<int>(durationMins);
+    }
+    if (!nullToAbsent || reminderMins != null) {
+      map['reminder_mins'] = Variable<int>(reminderMins);
     }
     if (!nullToAbsent || categoryId != null) {
       map['category_id'] = Variable<String>(categoryId);
@@ -380,6 +400,9 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       durationMins: durationMins == null && nullToAbsent
           ? const Value.absent()
           : Value(durationMins),
+      reminderMins: reminderMins == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reminderMins),
       categoryId: categoryId == null && nullToAbsent
           ? const Value.absent()
           : Value(categoryId),
@@ -414,6 +437,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       startAt: serializer.fromJson<int?>(json['startAt']),
       dueAt: serializer.fromJson<int?>(json['dueAt']),
       durationMins: serializer.fromJson<int?>(json['durationMins']),
+      reminderMins: serializer.fromJson<int?>(json['reminderMins']),
       categoryId: serializer.fromJson<String?>(json['categoryId']),
       recurrenceId: serializer.fromJson<String?>(json['recurrenceId']),
       isRecurring: serializer.fromJson<bool>(json['isRecurring']),
@@ -437,6 +461,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       'startAt': serializer.toJson<int?>(startAt),
       'dueAt': serializer.toJson<int?>(dueAt),
       'durationMins': serializer.toJson<int?>(durationMins),
+      'reminderMins': serializer.toJson<int?>(reminderMins),
       'categoryId': serializer.toJson<String?>(categoryId),
       'recurrenceId': serializer.toJson<String?>(recurrenceId),
       'isRecurring': serializer.toJson<bool>(isRecurring),
@@ -458,6 +483,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           Value<int?> startAt = const Value.absent(),
           Value<int?> dueAt = const Value.absent(),
           Value<int?> durationMins = const Value.absent(),
+          Value<int?> reminderMins = const Value.absent(),
           Value<String?> categoryId = const Value.absent(),
           Value<String?> recurrenceId = const Value.absent(),
           bool? isRecurring,
@@ -477,6 +503,8 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
         dueAt: dueAt.present ? dueAt.value : this.dueAt,
         durationMins:
             durationMins.present ? durationMins.value : this.durationMins,
+        reminderMins:
+            reminderMins.present ? reminderMins.value : this.reminderMins,
         categoryId: categoryId.present ? categoryId.value : this.categoryId,
         recurrenceId:
             recurrenceId.present ? recurrenceId.value : this.recurrenceId,
@@ -501,6 +529,9 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       durationMins: data.durationMins.present
           ? data.durationMins.value
           : this.durationMins,
+      reminderMins: data.reminderMins.present
+          ? data.reminderMins.value
+          : this.reminderMins,
       categoryId:
           data.categoryId.present ? data.categoryId.value : this.categoryId,
       recurrenceId: data.recurrenceId.present
@@ -529,6 +560,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           ..write('startAt: $startAt, ')
           ..write('dueAt: $dueAt, ')
           ..write('durationMins: $durationMins, ')
+          ..write('reminderMins: $reminderMins, ')
           ..write('categoryId: $categoryId, ')
           ..write('recurrenceId: $recurrenceId, ')
           ..write('isRecurring: $isRecurring, ')
@@ -552,6 +584,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       startAt,
       dueAt,
       durationMins,
+      reminderMins,
       categoryId,
       recurrenceId,
       isRecurring,
@@ -573,6 +606,7 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           other.startAt == this.startAt &&
           other.dueAt == this.dueAt &&
           other.durationMins == this.durationMins &&
+          other.reminderMins == this.reminderMins &&
           other.categoryId == this.categoryId &&
           other.recurrenceId == this.recurrenceId &&
           other.isRecurring == this.isRecurring &&
@@ -593,6 +627,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
   final Value<int?> startAt;
   final Value<int?> dueAt;
   final Value<int?> durationMins;
+  final Value<int?> reminderMins;
   final Value<String?> categoryId;
   final Value<String?> recurrenceId;
   final Value<bool> isRecurring;
@@ -612,6 +647,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     this.startAt = const Value.absent(),
     this.dueAt = const Value.absent(),
     this.durationMins = const Value.absent(),
+    this.reminderMins = const Value.absent(),
     this.categoryId = const Value.absent(),
     this.recurrenceId = const Value.absent(),
     this.isRecurring = const Value.absent(),
@@ -632,6 +668,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     this.startAt = const Value.absent(),
     this.dueAt = const Value.absent(),
     this.durationMins = const Value.absent(),
+    this.reminderMins = const Value.absent(),
     this.categoryId = const Value.absent(),
     this.recurrenceId = const Value.absent(),
     this.isRecurring = const Value.absent(),
@@ -656,6 +693,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     Expression<int>? startAt,
     Expression<int>? dueAt,
     Expression<int>? durationMins,
+    Expression<int>? reminderMins,
     Expression<String>? categoryId,
     Expression<String>? recurrenceId,
     Expression<bool>? isRecurring,
@@ -676,6 +714,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       if (startAt != null) 'start_at': startAt,
       if (dueAt != null) 'due_at': dueAt,
       if (durationMins != null) 'duration_mins': durationMins,
+      if (reminderMins != null) 'reminder_mins': reminderMins,
       if (categoryId != null) 'category_id': categoryId,
       if (recurrenceId != null) 'recurrence_id': recurrenceId,
       if (isRecurring != null) 'is_recurring': isRecurring,
@@ -698,6 +737,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       Value<int?>? startAt,
       Value<int?>? dueAt,
       Value<int?>? durationMins,
+      Value<int?>? reminderMins,
       Value<String?>? categoryId,
       Value<String?>? recurrenceId,
       Value<bool>? isRecurring,
@@ -717,6 +757,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       startAt: startAt ?? this.startAt,
       dueAt: dueAt ?? this.dueAt,
       durationMins: durationMins ?? this.durationMins,
+      reminderMins: reminderMins ?? this.reminderMins,
       categoryId: categoryId ?? this.categoryId,
       recurrenceId: recurrenceId ?? this.recurrenceId,
       isRecurring: isRecurring ?? this.isRecurring,
@@ -758,6 +799,9 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     }
     if (durationMins.present) {
       map['duration_mins'] = Variable<int>(durationMins.value);
+    }
+    if (reminderMins.present) {
+      map['reminder_mins'] = Variable<int>(reminderMins.value);
     }
     if (categoryId.present) {
       map['category_id'] = Variable<String>(categoryId.value);
@@ -801,6 +845,7 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
           ..write('startAt: $startAt, ')
           ..write('dueAt: $dueAt, ')
           ..write('durationMins: $durationMins, ')
+          ..write('reminderMins: $reminderMins, ')
           ..write('categoryId: $categoryId, ')
           ..write('recurrenceId: $recurrenceId, ')
           ..write('isRecurring: $isRecurring, ')
@@ -3065,6 +3110,7 @@ typedef $$TasksTableTableCreateCompanionBuilder = TasksTableCompanion Function({
   Value<int?> startAt,
   Value<int?> dueAt,
   Value<int?> durationMins,
+  Value<int?> reminderMins,
   Value<String?> categoryId,
   Value<String?> recurrenceId,
   Value<bool> isRecurring,
@@ -3085,6 +3131,7 @@ typedef $$TasksTableTableUpdateCompanionBuilder = TasksTableCompanion Function({
   Value<int?> startAt,
   Value<int?> dueAt,
   Value<int?> durationMins,
+  Value<int?> reminderMins,
   Value<String?> categoryId,
   Value<String?> recurrenceId,
   Value<bool> isRecurring,
@@ -3166,6 +3213,9 @@ class $$TasksTableTableFilterComposer
 
   ColumnFilters<int> get durationMins => $composableBuilder(
       column: $table.durationMins, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get reminderMins => $composableBuilder(
+      column: $table.reminderMins, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get categoryId => $composableBuilder(
       column: $table.categoryId, builder: (column) => ColumnFilters(column));
@@ -3271,6 +3321,10 @@ class $$TasksTableTableOrderingComposer
       column: $table.durationMins,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get reminderMins => $composableBuilder(
+      column: $table.reminderMins,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get categoryId => $composableBuilder(
       column: $table.categoryId, builder: (column) => ColumnOrderings(column));
 
@@ -3332,6 +3386,9 @@ class $$TasksTableTableAnnotationComposer
 
   GeneratedColumn<int> get durationMins => $composableBuilder(
       column: $table.durationMins, builder: (column) => column);
+
+  GeneratedColumn<int> get reminderMins => $composableBuilder(
+      column: $table.reminderMins, builder: (column) => column);
 
   GeneratedColumn<String> get categoryId => $composableBuilder(
       column: $table.categoryId, builder: (column) => column);
@@ -3432,6 +3489,7 @@ class $$TasksTableTableTableManager extends RootTableManager<
             Value<int?> startAt = const Value.absent(),
             Value<int?> dueAt = const Value.absent(),
             Value<int?> durationMins = const Value.absent(),
+            Value<int?> reminderMins = const Value.absent(),
             Value<String?> categoryId = const Value.absent(),
             Value<String?> recurrenceId = const Value.absent(),
             Value<bool> isRecurring = const Value.absent(),
@@ -3452,6 +3510,7 @@ class $$TasksTableTableTableManager extends RootTableManager<
             startAt: startAt,
             dueAt: dueAt,
             durationMins: durationMins,
+            reminderMins: reminderMins,
             categoryId: categoryId,
             recurrenceId: recurrenceId,
             isRecurring: isRecurring,
@@ -3472,6 +3531,7 @@ class $$TasksTableTableTableManager extends RootTableManager<
             Value<int?> startAt = const Value.absent(),
             Value<int?> dueAt = const Value.absent(),
             Value<int?> durationMins = const Value.absent(),
+            Value<int?> reminderMins = const Value.absent(),
             Value<String?> categoryId = const Value.absent(),
             Value<String?> recurrenceId = const Value.absent(),
             Value<bool> isRecurring = const Value.absent(),
@@ -3492,6 +3552,7 @@ class $$TasksTableTableTableManager extends RootTableManager<
             startAt: startAt,
             dueAt: dueAt,
             durationMins: durationMins,
+            reminderMins: reminderMins,
             categoryId: categoryId,
             recurrenceId: recurrenceId,
             isRecurring: isRecurring,

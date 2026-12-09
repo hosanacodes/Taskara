@@ -452,6 +452,111 @@ abstract class TaskaraText {
 
   static const TextStyle sheetAction = rowTitle;
 
+  /// The delete sheet of a repeating task: its title, which unlike
+  /// [sheetTitle] is not tightened, the line under it, a choice and what it
+  /// does, and "Delete task".
+  static const TextStyle sheetChoiceHeading = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 22,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle sheetChoiceBody = body;
+  static const TextStyle sheetChoiceTitle = rowTitle;
+  static const TextStyle sheetChoiceLine = meta;
+  static const TextStyle sheetChoiceDelete = rowTitle;
+
+  // ── Add task sheet ────────────────────────────────────────────────────────
+
+  /// The title, and its hint in the same style.
+  static const TextStyle taskFormTitle = detailTitle;
+
+  /// "Category" and the labels of the details card, and their values.
+  static const TextStyle taskFormLabel = navLabelInactive;
+  static const TextStyle taskFormValue = rowTitle;
+
+  /// A card's heading, and the count across from it.
+  static const TextStyle taskFormCardHeading = fieldLabel;
+  static const TextStyle taskFormCardCount = authDivider;
+
+  static const TextStyle taskFormNotes = body;
+  static const TextStyle taskFormSubtask = detailSubtask;
+
+  // ── Add task pickers ──────────────────────────────────────────────────────
+
+  /// The date shortcuts, and "No time" and the duration under the wheels.
+  static const TextStyle taskPickerShortcut = fieldLabel;
+  static const TextStyle taskPickerFooter = fieldLabel;
+
+  /// A duration, priority or reminder pill, and a day of the month.
+  static const TextStyle taskPickerChoice = authSwitchAction;
+  static const TextStyle taskPickerDay = authSwitchAction;
+
+  /// The line under the reminder pills.
+  static const TextStyle taskPickerNote = authDivider;
+
+  static const TextStyle taskPickerWeekday = navLabelInactive;
+
+  /// "Every", "Ends" and "Times" in the repeat picker, and their values.
+  static const TextStyle taskRepeatLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+  static const TextStyle taskRepeatValue = authLink;
+
+  /// A category's name under its tile. The chosen one's, and "New", are
+  /// heavier.
+  static const TextStyle taskFormCategoryName = navLabelInactive;
+  static const TextStyle taskFormCategoryNameStrong = navLabelActive;
+
+  // ── New category sheet ────────────────────────────────────────────────────
+
+  /// The title, "Name" and "Icon", and the name as it is typed.
+  static const TextStyle newCategoryTitle = sheetTitle;
+  static const TextStyle newCategoryLabel = taskFormLabel;
+  static const TextStyle newCategoryField = calendarDayNumber;
+
+  static const TextStyle taskPickerMonth = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  /// A time above or below the middle of a wheel, and the one in the middle.
+  static const TextStyle taskPickerWheelRow = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle taskPickerWheelChosen = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 20,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0,
+    height: _normalHeight,
+    leadingDistribution: _leading,
+    fontFeatures: _figures,
+  );
+
+  static const TextStyle taskPickerWheelDash = rowTitle;
+
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,

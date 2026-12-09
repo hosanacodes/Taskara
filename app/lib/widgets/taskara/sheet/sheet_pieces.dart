@@ -1,6 +1,8 @@
-// The parts a sheet is built from, each drawn from the task detail mockups.
+// The parts a sheet is built from, drawn from the task detail and task form
+// mockups.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../theme/taskara_metrics.dart';
@@ -27,7 +29,9 @@ enum SheetIconKind {
   ),
   tick('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   plus('<path d="M12 5v14M5 12h14"/>'),
-  reopen('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>');
+  reopen('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'),
+  close('<path d="M6 6l12 12M18 6L6 18"/>'),
+  chevronDown('<path d="M6 9l6 6 6-6"/>');
 
   const SheetIconKind(this.shapes);
 
@@ -103,14 +107,25 @@ class SheetIconButton extends StatelessWidget {
 /// The tile at the top of a sheet: a category's art under a band of its
 /// colour. Decoration only.
 class SheetArtTile extends StatelessWidget {
-  const SheetArtTile({super.key, required this.kind, required this.color});
+  const SheetArtTile({
+    super.key,
+    required CategoryArtKind this.kind,
+    required Color this.color,
+  });
 
-  final CategoryArtKind kind;
-  final Color color;
+  /// For no category: grey lines under a faint band.
+  const SheetArtTile.empty({super.key})
+      : kind = null,
+        color = null;
+
+  final CategoryArtKind? kind;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final kind = this.kind;
+    final color = this.color;
 
     return ExcludeSemantics(
       child: Container(
@@ -121,18 +136,112 @@ class SheetArtTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(TaskaraMetrics.sheetTileRadius),
           boxShadow: taskaraTileShadows(tokens),
         ),
-        foregroundDecoration: _TileBand(color),
+        foregroundDecoration: _TileBand(color ?? tokens.btnline),
         // The art sits in the middle of what the band leaves.
         padding: const EdgeInsets.only(top: TaskaraMetrics.sheetTileBand),
         alignment: Alignment.center,
         child: SizedBox(
           width: TaskaraMetrics.sheetArtWidth,
           height: TaskaraMetrics.sheetArtHeight,
-          child: FittedBox(child: CategoryArt(kind: kind, color: color)),
+          child: FittedBox(
+            child: kind == null || color == null
+                ? CustomPaint(
+                    size: const Size(
+                      TaskaraMetrics.calendarArtWidth,
+                      TaskaraMetrics.calendarArtHeight,
+                    ),
+                    painter: _EmptyArtPainter(tokens.ink),
+                  )
+                : CategoryArt(kind: kind, color: color),
+          ),
         ),
       ),
     );
   }
+}
+
+/// A bar over two bulleted lines, all in faint [ink], in the 34 x 30 box the
+/// category pictures use.
+class _EmptyArtPainter extends CustomPainter {
+  const _EmptyArtPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strong = Paint()
+      ..color = ink.withValues(alpha: TaskaraMetrics.taskFormArtStrongOpacity);
+    final faint = Paint()
+      ..color = ink.withValues(alpha: TaskaraMetrics.taskFormArtFaintOpacity);
+
+    void bar(double x, double y, double width, double height, Paint paint) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, width, height),
+          Radius.circular(height / 2),
+        ),
+        paint,
+      );
+    }
+
+    bar(1, 3, 16, 4, strong);
+    canvas.drawCircle(const Offset(3, 15), 2, strong);
+    bar(9, 13.5, 22, 3, faint);
+    canvas.drawCircle(const Offset(3, 24), 2, strong);
+    bar(9, 22.5, 15, 3, faint);
+  }
+
+  @override
+  bool shouldRepaint(_EmptyArtPainter oldDelegate) => oldDelegate.ink != ink;
+}
+
+/// Lays its child out [right] wider than the room it is given, and lets taps
+/// reach the part that sticks out, as a header's icon does into the sheet's
+/// side padding.
+class SheetBleed extends SingleChildRenderObjectWidget {
+  const SheetBleed({super.key, required this.right, required Widget super.child});
+
+  final double right;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSheetBleed(right);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderSheetBleed).right = right;
+  }
+}
+
+class _RenderSheetBleed extends RenderShiftedBox {
+  _RenderSheetBleed(this._right) : super(null);
+
+  double _right;
+  set right(double value) {
+    if (value == _right) return;
+    _right = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    child.layout(
+      constraints.copyWith(
+        minWidth: constraints.minWidth + _right,
+        maxWidth: constraints.maxWidth + _right,
+      ),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(
+      Size(child.size.width - _right, child.size.height),
+    );
+  }
+
+  // No check against this box's own size: the child is wider.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      hitTestChildren(result, position: position);
 }
 
 /// A top border alone, which thins out round the tile's corners as CSS draws
@@ -223,17 +332,24 @@ class SubtaskCircle extends StatelessWidget {
 
 /// A tag in a pill.
 class TagPill extends StatelessWidget {
-  const TagPill({super.key, required this.label});
+  const TagPill({
+    super.key,
+    required this.label,
+    this.height = TaskaraMetrics.tagPillHeight +
+        TaskaraMetrics.buttonBorderWidth * 2,
+  });
 
   final String label;
+
+  /// With the border.
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return Container(
-      height: TaskaraMetrics.tagPillHeight +
-          TaskaraMetrics.buttonBorderWidth * 2,
+      height: height,
       padding: const EdgeInsets.symmetric(
         horizontal: TaskaraMetrics.tagPillSidePadding,
       ),
@@ -325,6 +441,148 @@ class SheetPill extends StatelessWidget {
   }
 }
 
+/// One answer in a [SheetChoiceCard]: a title over a line that says more.
+typedef SheetChoice = ({String title, String line});
+
+/// A frosted card of answers, one of them chosen: a row each, with a circle
+/// on the right and a hairline between two.
+class SheetChoiceCard extends StatelessWidget {
+  const SheetChoiceCard({
+    super.key,
+    required this.choices,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<SheetChoice> choices;
+
+  /// The place in [choices] of the chosen one.
+  final int selected;
+
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      blurSigma: TaskaraMetrics.sheetChoiceBlurSigma,
+      padding: const EdgeInsets.symmetric(
+        vertical: TaskaraMetrics.sheetChoiceCardEnds,
+      ),
+      // Over the card's fill, so that the press feedback shows.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, choice) in choices.indexed) ...[
+              if (index > 0)
+                Container(
+                  height: TaskaraMetrics.detailHairline,
+                  margin: EdgeInsets.symmetric(
+                    horizontal: TaskaraMetrics.sheetChoicePadding.left,
+                  ),
+                  color: tokens.btnline,
+                ),
+              _row(tokens, index, choice),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(TaskaraTokens tokens, int index, SheetChoice choice) {
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: index == selected,
+        child: InkWell(
+          onTap: () => onSelect(index),
+          child: Padding(
+            padding: TaskaraMetrics.sheetChoicePadding,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        choice.title,
+                        style: TaskaraText.sheetChoiceTitle.copyWith(
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(
+                        height: TaskaraMetrics.sheetChoiceLineTop,
+                      ),
+                      Text(
+                        choice.line,
+                        style: TaskaraText.sheetChoiceLine.copyWith(
+                          color: tokens.mut2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: TaskaraMetrics.sheetChoiceGap),
+                SheetRadio(selected: index == selected),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A choice's circle: indigo round a white middle when chosen, else a grey
+/// ring. Decoration only.
+class SheetRadio extends StatelessWidget {
+  const SheetRadio({super.key, required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    // Fully rounded boxes, not BoxShape.circle, whose stroked circle comes out
+    // thin on Android.
+    final round = BorderRadius.circular(TaskaraMetrics.sheetRadioSize / 2);
+
+    return Container(
+      width: TaskaraMetrics.sheetRadioSize,
+      height: TaskaraMetrics.sheetRadioSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: round,
+        color: selected ? tokens.sheetAction : null,
+        border: selected
+            ? null
+            : Border.all(
+                color: tokens.mut2.withValues(
+                  alpha: TaskaraMetrics.sheetRadioRingOpacity,
+                ),
+                width: TaskaraMetrics.sheetRadioRingWidth,
+              ),
+      ),
+      child: selected
+          ? Container(
+              width: TaskaraMetrics.sheetRadioDotSize,
+              height: TaskaraMetrics.sheetRadioDotSize,
+              decoration: BoxDecoration(
+                color: TaskaraAccents.primaryButtonText,
+                borderRadius: round,
+              ),
+            )
+          : null,
+    );
+  }
+}
+
 /// A sheet's action button, with an icon before its label: indigo with a
 /// shadow, or frosted like a section card.
 class SheetActionButton extends StatelessWidget {
@@ -334,6 +592,7 @@ class SheetActionButton extends StatelessWidget {
     this.icon,
     required this.label,
     required this.onTap,
+    this.flat = false,
   }) : _primary = true;
 
   /// The frosted look. Its border lies outside the button's height.
@@ -342,7 +601,11 @@ class SheetActionButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-  }) : _primary = false;
+  })  : flat = false,
+        _primary = false;
+
+  /// The indigo look without its shadow, as it is drawn while dimmed.
+  final bool flat;
 
   /// Drawn in the label's colour, before it. Null for a label alone.
   final Widget? icon;
@@ -398,13 +661,14 @@ class SheetActionButton extends StatelessWidget {
                 color: tokens.sheetAction,
                 borderRadius: borderRadius,
                 boxShadow: [
-                  for (final shadow in tokens.auth.primaryShadow)
-                    taskaraShadow(
-                      x: shadow.offset.dx,
-                      y: shadow.offset.dy,
-                      blur: shadow.blurRadius, // tokens hold the CSS blur value
-                      color: shadow.color,
-                    ),
+                  if (!flat)
+                    for (final shadow in tokens.auth.primaryShadow)
+                      taskaraShadow(
+                        x: shadow.offset.dx,
+                        y: shadow.offset.dy,
+                        blur: shadow.blurRadius, // tokens hold the CSS blur value
+                        color: shadow.color,
+                      ),
                 ],
               ),
               child: face,

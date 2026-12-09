@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resources the release shrinker must keep (flutter_local_notifications):
+     the notifications use the launcher icon as their icon, and are given by
+     name, which the shrinker cannot see. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/*,@mipmap/ic_launcher" />

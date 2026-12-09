@@ -16,6 +16,7 @@ class RecurrenceSettings {
     this.interval = 1,
     this.daysOfWeek,
     this.dayOfMonth,
+    this.weekOfMonth,
     this.endDate,
     this.maxCount,
   });
@@ -30,6 +31,11 @@ class RecurrenceSettings {
   /// Monthly only.
   final int? dayOfMonth;
 
+  /// Monthly only: repeat on a relative day, the weekday of the task's due
+  /// date in this week of the month (1 to 4, or -1 for the last). Null: on
+  /// the due date's day of the month.
+  final int? weekOfMonth;
+
   final DateTime? endDate;
   final int? maxCount;
 
@@ -42,7 +48,7 @@ class RecurrenceSettings {
         days.length == ruleDays.length &&
         days.toSet().containsAll(ruleDays) &&
         rule.dayOfMonth == dayOfMonth &&
-        rule.weekOfMonth == null &&
+        rule.weekOfMonth == weekOfMonth &&
         rule.endDate == endDate &&
         rule.maxCount == maxCount;
   }
@@ -70,7 +76,7 @@ class RecurrenceRepository {
       interval: Value(settings.interval),
       daysOfWeek: Value(_encodeDays(settings.daysOfWeek)),
       dayOfMonth: Value(settings.dayOfMonth),
-      weekOfMonth: const Value(null),
+      weekOfMonth: Value(settings.weekOfMonth),
       endDate: Value(settings.endDate?.millisecondsSinceEpoch),
       maxCount: Value(settings.maxCount),
     ));
@@ -91,7 +97,7 @@ class RecurrenceRepository {
       interval: Value(settings.interval),
       daysOfWeek: Value(_encodeDays(settings.daysOfWeek)),
       dayOfMonth: Value(settings.dayOfMonth),
-      weekOfMonth: const Value(null),
+      weekOfMonth: Value(settings.weekOfMonth),
       endDate: Value(settings.endDate?.millisecondsSinceEpoch),
       maxCount: Value(settings.maxCount),
     ));

@@ -100,14 +100,42 @@ class _TaskaraSheetRoute<T> extends PopupRoute<T> {
 /// high as the handle and its [child], which does not scroll. A pull down
 /// anywhere on it closes it.
 class TaskaraSheet extends StatefulWidget {
-  const TaskaraSheet({super.key, this.child, this.bottomBar}) : _short = false;
+  const TaskaraSheet({
+    super.key,
+    this.child,
+    this.bottomBar,
+    this.keyboardMode = false,
+    this.mayClose,
+    this.fill,
+    this.barFade,
+  }) : _short = false;
 
   const TaskaraSheet.short({super.key, required Widget this.child})
       : bottomBar = null,
+        keyboardMode = false,
+        mayClose = null,
+        fill = null,
+        barFade = null,
         _short = true;
 
   final Widget? child;
   final Widget? bottomBar;
+
+  /// For a sheet that is typed in. While the keyboard is open, the scrolling
+  /// area ends at its top and [bottomBar] is hidden. Typing scrolls the content
+  /// up, so it is also cut off below the handle and does not run under it.
+  final bool keyboardMode;
+
+  /// Asked before a pull, a tap on the scrim or system back closes the sheet;
+  /// false keeps it open. A [Navigator.pop] does not ask.
+  final Future<bool> Function()? mayClose;
+
+  /// The fill from the top to the bottom, in place of the usual one.
+  final ({Color top, Color bottom})? fill;
+
+  /// The fade behind [bottomBar], in place of the usual one.
+  final Gradient? barFade;
+
   final bool _short;
 
   @override
@@ -128,6 +156,9 @@ class _TaskaraSheetState extends State<TaskaraSheet>
 
   double _barHeight = 0;
   bool _closing = false;
+
+  /// Waiting for [TaskaraSheet.mayClose].
+  bool _asking = false;
 
   @override
   void dispose() {
@@ -157,6 +188,11 @@ class _TaskaraSheetState extends State<TaskaraSheet>
       Navigator.of(context).maybePop();
       return;
     }
+    _settle();
+  }
+
+  /// Puts a pulled sheet back in its place.
+  void _settle() {
     if (MediaQuery.disableAnimationsOf(context)) {
       _pull.value = 0;
       return;
@@ -168,12 +204,44 @@ class _TaskaraSheetState extends State<TaskaraSheet>
     );
   }
 
+  /// Closes the sheet if [TaskaraSheet.mayClose] allows it, and puts it back
+  /// otherwise.
+  Future<void> _askToClose() async {
+    if (_asking) return;
+    _asking = true;
+    // An answer that waits on the user comes after a frame, and the sheet goes
+    // back to its place behind the question. An immediate one closes the sheet
+    // from where it was pulled to.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _asking) _settle();
+    });
+    var close = false;
+    try {
+      close = await widget.mayClose!();
+    } finally {
+      _asking = false;
+    }
+    if (!mounted) return;
+    if (close && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      _closing = true;
+      Navigator.of(context).pop();
+      return;
+    }
+    _closing = false;
+    if (_pull.value > 0) _settle();
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final child = widget.child;
     final bottomBar = widget.bottomBar;
+    final keyboard =
+        widget.keyboardMode ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
+    final keyboardOpen = keyboard > 0;
+    final scrollTop =
+        widget.keyboardMode ? TaskaraMetrics.sheetScrollTop : 0.0;
 
     final shadows = [
       for (final shadow in tokens.sheetShadow)
@@ -186,10 +254,12 @@ class _TaskaraSheetState extends State<TaskaraSheet>
     ];
     const corner = Radius.circular(TaskaraMetrics.sheetRadius);
     // A short sheet sits over another sheet, so nothing may show through it.
-    final fillTop =
-        widget._short ? tokens.sheetSolidFillTop : tokens.sheetFillTop;
-    final fillBottom =
-        widget._short ? tokens.sheetSolidFillBottom : tokens.sheetFillBottom;
+    final fillTop = widget._short
+        ? tokens.sheetSolidFillTop
+        : widget.fill?.top ?? tokens.sheetFillTop;
+    final fillBottom = widget._short
+        ? tokens.sheetSolidFillBottom
+        : widget.fill?.bottom ?? tokens.sheetFillBottom;
 
     final surface = CachedChrome(
       foreground: true,
@@ -216,15 +286,26 @@ class _TaskaraSheetState extends State<TaskaraSheet>
                     children: [
                       if (child != null)
                         Positioned.fill(
+                          top: scrollTop,
+                          bottom: keyboard,
                           child: _body(
                             child,
-                            bottom: bottomBar == null
-                                ? TaskaraMetrics.sheetBottomPadding + bottomInset
-                                : _barHeight,
+                            // The content starts at the same place either way.
+                            top: TaskaraMetrics.sheetHandleTop +
+                                TaskaraMetrics.sheetHandleHeight +
+                                TaskaraMetrics.sheetContentTop -
+                                scrollTop,
+                            // The keyboard covers the system's bottom inset.
+                            bottom: keyboardOpen
+                                ? TaskaraMetrics.sheetBottomPadding
+                                : bottomBar == null
+                                    ? TaskaraMetrics.sheetBottomPadding +
+                                        bottomInset
+                                    : _barHeight,
                           ),
                         ),
                       Positioned(top: 0, left: 0, right: 0, child: _handle(tokens)),
-                      if (bottomBar != null)
+                      if (bottomBar != null && !keyboardOpen)
                         Positioned(
                           left: 0,
                           right: 0,
@@ -246,7 +327,7 @@ class _TaskaraSheetState extends State<TaskaraSheet>
       ),
     );
 
-    return Padding(
+    final sheet = Padding(
       padding: const EdgeInsets.only(top: TaskaraMetrics.sheetTop),
       child: AnimatedBuilder(
         animation: _pull,
@@ -259,6 +340,16 @@ class _TaskaraSheetState extends State<TaskaraSheet>
             ? Align(alignment: Alignment.bottomCenter, child: surface)
             : surface,
       ),
+    );
+
+    if (widget.mayClose == null) return sheet;
+    // The pulls, the scrim and system back all ask the route to pop.
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _askToClose();
+      },
+      child: sheet,
     );
   }
 
@@ -314,7 +405,7 @@ class _TaskaraSheetState extends State<TaskaraSheet>
     );
   }
 
-  Widget _body(Widget child, {required double bottom}) {
+  Widget _body(Widget child, {required double top, required double bottom}) {
     return Listener(
       onPointerDown: (event) {
         _tracker = VelocityTracker.withKind(event.kind)
@@ -341,9 +432,7 @@ class _TaskaraSheetState extends State<TaskaraSheet>
           ),
           padding: EdgeInsets.fromLTRB(
             TaskaraMetrics.sheetSidePadding,
-            TaskaraMetrics.sheetHandleTop +
-                TaskaraMetrics.sheetHandleHeight +
-                TaskaraMetrics.sheetContentTop,
+            top,
             TaskaraMetrics.sheetSidePadding,
             bottom,
           ),
@@ -357,12 +446,13 @@ class _TaskaraSheetState extends State<TaskaraSheet>
   Widget _bar(TaskaraTokens tokens, Widget bar, double bottomInset) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [tokens.sheetFade.withValues(alpha: 0), tokens.sheetFade],
-          stops: const [0, TaskaraMetrics.sheetBarFadeStop],
-        ),
+        gradient: widget.barFade ??
+            LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [tokens.sheetFade.withValues(alpha: 0), tokens.sheetFade],
+              stops: const [0, TaskaraMetrics.sheetBarFadeStop],
+            ),
       ),
       child: Padding(
         padding: TaskaraMetrics.sheetBarPadding +

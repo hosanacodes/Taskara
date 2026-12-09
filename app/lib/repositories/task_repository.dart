@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/database/tables/tasks_table.dart';
 import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/models/tag.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/recurrence_rule.dart';
@@ -13,6 +14,21 @@ import 'package:taskara/services/recurrence_instance.dart';
 
 /// The sync queue's entity type for sub-tasks.
 const String subtaskEntity = 'subtask';
+
+/// What a queued create or update of [task] sends: the task, and under
+/// "tag_names" the cleaned names of the tags it is linked to now. The names
+/// are read from the database, because [task] may not hold its tags. The
+/// server takes the list as all of the task's tags, so an empty one means it
+/// has none.
+Future<Map<String, dynamic>> taskSyncPayload(AppDatabase db, Task task) async {
+  final names = <String>{};
+  for (final row in await db.tagsDao.getTagsForTask(task.id)) {
+    final name = cleanTagName(row.name);
+    if (name != null) names.add(name);
+  }
+  final sorted = names.toList()..sort();
+  return {...task.toJson(), 'tag_names': sorted};
+}
 
 const _uuid = Uuid();
 
@@ -96,6 +112,12 @@ class TaskRepository {
         attempts: const Value(0),
       ),
     );
+  }
+
+  /// Queues a create or update of [task], with the tags it is linked to now,
+  /// so its links are written before this is called.
+  Future<void> _enqueueTask(Task task, String operation) async {
+    await _enqueue(task.id, operation, await taskSyncPayload(_db, task));
   }
 
   /// Queues the whole sub-task [row] for upload as [operation]. [queuedAt]
@@ -214,6 +236,21 @@ class TaskRepository {
       if (row == null) return null;
       return _hydrate(row);
     });
+  }
+
+  /// Task [id] as it is stored now, deleted or not, without its tags,
+  /// sub-tasks or repeat rule; null when there is no such task. For what only
+  /// needs its own fields, such as its reminder.
+  Future<Task?> findTask(String id) async {
+    final row = await _db.tasksDao.getTaskById(id);
+    return row == null ? null : Task.fromRow(row);
+  }
+
+  /// The pending tasks of [userId], not deleted, that have a reminder and a
+  /// due date, without their tags, sub-tasks or repeat rules.
+  Future<List<Task>> reminderTasks(String userId) async {
+    final rows = await _db.tasksDao.getReminderTasks(userId);
+    return [for (final row in rows) Task.fromRow(row)];
   }
 
   /// Stream of what the calendar needs for the days [first] to [last], both
@@ -344,11 +381,184 @@ class TaskRepository {
 
       final row = await _db.tasksDao.getTaskById(id);
       final task = await _hydrate(row!);
-      await _enqueue(id, 'create', task.toJson());
+      await _enqueueTask(task, 'create');
 
       // A repeating task created already done starts its series at once.
       if (task.isDone) await _createNextInSeries(id, now);
       return task;
+    });
+  }
+
+  // ── Task form ─────────────────────────────────────────────────────────────
+
+  /// The user's tags named in [names], in order, each found or created. Names
+  /// are cleaned first; empty ones and repeats are left out. Nothing is
+  /// queued for tags.
+  Future<List<Tag>> _tagsNamed(List<String> names, String userId) async {
+    final tags = <Tag>[];
+    final seen = <String>{};
+    for (final raw in names) {
+      final name = cleanTagName(raw);
+      if (name == null || !seen.add(name)) continue;
+      tags.add(Tag.fromRow(await _db.tagsDao.findOrCreateTag(name, userId)));
+    }
+    return tags;
+  }
+
+  /// Creates the task the form holds, pending and with no start, in one
+  /// transaction with its recurrence rule, its tags and one sub-task for each
+  /// title that is not blank. Queues the rule, the task and each sub-task for
+  /// sync. A repeating task needs a date.
+  Future<Task> createTaskFromForm({
+    required String userId,
+    required TaskFormValues values,
+  }) async {
+    final dueAt = values.dueAt;
+    final repeat = values.repeat;
+    if (repeat != null && dueAt == null) {
+      throw ArgumentError('A repeating task needs a due date.');
+    }
+    final id = _uuid.v4();
+    final now = _now;
+
+    return _db.transaction(() async {
+      String? recurrenceId;
+      if (repeat != null) {
+        final rule = await _rules.createRule(
+          userId: userId,
+          settings: _withDueDay(repeat, dueAt!),
+          now: DateTime.fromMillisecondsSinceEpoch(now),
+        );
+        recurrenceId = rule.id;
+      }
+
+      await _db.tasksDao.insertTask(TasksTableCompanion(
+        id: Value(id),
+        userId: Value(userId),
+        title: Value(values.title),
+        description: Value(values.description),
+        status: const Value('pending'),
+        priority: Value(values.priority),
+        startAt: const Value(null),
+        dueAt: Value(dueAt?.millisecondsSinceEpoch),
+        durationMins: Value(values.durationMins),
+        reminderMins: Value(values.reminderMins),
+        categoryId: Value(values.categoryId),
+        isRecurring: Value(repeat != null),
+        recurrenceId: Value(recurrenceId),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+
+      final tags = await _tagsNamed(values.tagNames, userId);
+      if (tags.isNotEmpty) {
+        await _db.tasksDao
+            .setTagsForTask(id, tags.map((t) => t.id).toList());
+      }
+
+      var position = 0;
+      for (final raw in values.subtaskTitles) {
+        final title = raw.trim();
+        if (title.isEmpty) continue;
+        await _db.subtasksDao.insertSubtask(SubtasksTableCompanion(
+          id: Value(_uuid.v4()),
+          taskId: Value(id),
+          title: Value(title),
+          isDone: const Value(false),
+          position: Value(position++),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+        ));
+      }
+
+      // The task first, then its sub-tasks, so the server knows the task.
+      final task = await _hydrate((await _db.tasksDao.getTaskById(id))!);
+      await _enqueueTask(task, 'create');
+      var queuedAt = _now;
+      for (final row in await _db.subtasksDao.getSubtasksForTask(id)) {
+        await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);
+      }
+      return task;
+    });
+  }
+
+  /// Saves the form's values over task [taskId] exactly as given: a null
+  /// value clears what was stored, and the tags become the ones named.
+  ///
+  /// Status, completion time and sub-tasks are left alone. The start is
+  /// cleared only when the due date changed. A null repeat stops the series
+  /// at this task, which keeps its rule; otherwise repeat is saved as
+  /// [updateTask] does, except that a monthly rule on a day of the month is
+  /// left alone when neither the date nor the repeat changed. Queues the task
+  /// for sync.
+  Future<Task> updateTaskFromForm({
+    required String taskId,
+    required TaskFormValues values,
+  }) async {
+    final dueAt = values.dueAt;
+    final repeat = values.repeat;
+    if (repeat != null && dueAt == null) {
+      throw ArgumentError('A repeating task needs a due date.');
+    }
+    final now = _now;
+
+    return _db.transaction(() async {
+      final row = await _db.tasksDao.getTaskById(taskId);
+      if (row == null) throw StateError('No task $taskId to update.');
+      final before = await _hydrate(row);
+      final dueChanged = before.dueAt?.millisecondsSinceEpoch !=
+          dueAt?.millisecondsSinceEpoch;
+
+      // Built with the constructor because copyWith cannot clear a value.
+      final edited = Task(
+        id: before.id,
+        userId: before.userId,
+        title: values.title,
+        description: values.description,
+        status: before.status,
+        priority: values.priority,
+        startAt: dueChanged ? null : before.startAt,
+        dueAt: dueAt,
+        durationMins: values.durationMins,
+        reminderMins: values.reminderMins,
+        categoryId: values.categoryId,
+        recurrenceId: before.recurrenceId,
+        isRecurring: before.isRecurring,
+        completedAt: before.completedAt,
+        createdAt: before.createdAt,
+        updatedAt: before.updatedAt,
+        deletedAt: before.deletedAt,
+        tags: await _tagsNamed(values.tagNames, before.userId),
+        subtasks: before.subtasks,
+        recurrence: before.recurrence,
+      );
+
+      // A series on day 31 has its February task on the 28th. Taking the day
+      // from that date would move the whole series, so while the date and the
+      // repeat stay as they were, so does the rule.
+      final rule = before.recurrence;
+      final wasDue = before.dueAt;
+      final keepsRule = before.isRecurring &&
+          rule != null &&
+          rule.frequency == 'monthly' &&
+          rule.weekOfMonth == null &&
+          rule.dayOfMonth != null &&
+          repeat != null &&
+          repeat.frequency == 'monthly' &&
+          repeat.weekOfMonth == null &&
+          (repeat.dayOfMonth == null || repeat.dayOfMonth == rule.dayOfMonth) &&
+          repeat.interval == rule.interval &&
+          repeat.endDate == rule.endDate &&
+          repeat.maxCount == rule.maxCount &&
+          wasDue != null &&
+          dueAt != null &&
+          wasDue.year == dueAt.year &&
+          wasDue.month == dueAt.month &&
+          wasDue.day == dueAt.day;
+      final saved = keepsRule
+          ? edited
+          : await _applyRepeat(edited, repeat != null, repeat, now);
+      return _writeTask(saved, now);
     });
   }
 
@@ -430,6 +640,7 @@ class TaskRepository {
       startAt: Value(task.startAt?.millisecondsSinceEpoch),
       dueAt: Value(task.dueAt?.millisecondsSinceEpoch),
       durationMins: Value(task.durationMins),
+      reminderMins: Value(task.reminderMins),
       categoryId: Value(task.categoryId),
       isRecurring: Value(task.isRecurring),
       recurrenceId: Value(task.recurrenceId),
@@ -453,6 +664,7 @@ class TaskRepository {
       startAt: task.startAt,
       dueAt: task.dueAt,
       durationMins: task.durationMins,
+      reminderMins: task.reminderMins,
       categoryId: task.categoryId,
       recurrenceId: task.recurrenceId,
       isRecurring: task.isRecurring,
@@ -464,7 +676,7 @@ class TaskRepository {
       subtasks: task.subtasks,
       recurrence: task.recurrence,
     );
-    await _enqueue(task.id, 'update', updated.toJson());
+    await _enqueueTask(updated, 'update');
     return updated;
   }
 
@@ -491,7 +703,7 @@ class TaskRepository {
       final row = await _db.tasksDao.getTaskById(id);
       if (row != null) {
         final task = await _hydrate(row);
-        await _enqueue(id, 'update', task.toJson());
+        await _enqueueTask(task, 'update');
       }
 
       if (before != null && before.status != 'done' && newStatus == 'done') {
@@ -503,26 +715,37 @@ class TaskRepository {
   // ── Recurring series ──────────────────────────────────────────────────────
 
   /// The settings as saved: weekdays for weekly only, and a monthly rule
-  /// repeats on the day of the task's due date.
+  /// repeats on the day of the task's due date, or with a week of the month
+  /// on that date's weekday in that week.
   static RecurrenceSettings _withDueDay(
     RecurrenceSettings settings,
     DateTime dueAt,
   ) {
+    const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    final monthly = settings.frequency == 'monthly';
+    // A relative day, such as the last Friday: the due date's weekday in the
+    // given week of the month, and no day of the month.
+    final relative = monthly && settings.weekOfMonth != null;
     return RecurrenceSettings(
       frequency: settings.frequency,
       interval: settings.interval,
-      daysOfWeek: settings.frequency == 'weekly' ? settings.daysOfWeek : null,
-      dayOfMonth: settings.frequency == 'monthly' ? dueAt.day : null,
+      daysOfWeek: settings.frequency == 'weekly'
+          ? settings.daysOfWeek
+          : relative
+              ? [weekdays[dueAt.weekday - 1]]
+              : null,
+      dayOfMonth: monthly && !relative ? dueAt.day : null,
+      weekOfMonth: relative ? settings.weekOfMonth : null,
       endDate: settings.endDate,
       maxCount: settings.maxCount,
     );
   }
 
-  /// Creates the task after [completedId] in its series, unless the task no
+  /// Creates the task after [taskId] in its series, unless the task no
   /// longer repeats, an open task of the series already exists, or the series
   /// has ended. Runs inside the caller's transaction.
-  Future<void> _createNextInSeries(String completedId, int nowMs) async {
-    final row = await _db.tasksDao.getTaskById(completedId);
+  Future<void> _createNextInSeries(String taskId, int nowMs) async {
+    final row = await _db.tasksDao.getTaskById(taskId);
     final ruleId = row?.recurrenceId;
     if (row == null || !row.isRecurring || ruleId == null) return;
 
@@ -549,6 +772,7 @@ class TaskRepository {
       startAt: Value(next.startAt?.millisecondsSinceEpoch),
       dueAt: Value(next.dueAt?.millisecondsSinceEpoch),
       durationMins: Value(next.durationMins),
+      reminderMins: Value(next.reminderMins),
       categoryId: Value(next.categoryId),
       isRecurring: Value(next.isRecurring),
       recurrenceId: Value(next.recurrenceId),
@@ -571,7 +795,7 @@ class TaskRepository {
 
     // The task first, then its sub-tasks, so the server knows the task.
     final created = await _hydrate((await _db.tasksDao.getTaskById(next.id))!);
-    await _enqueue(next.id, 'create', created.toJson());
+    await _enqueueTask(created, 'create');
     var queuedAt = _now;
     for (final row in await _db.subtasksDao.getSubtasksForTask(next.id)) {
       await _enqueueSubtask(row, 'create', queuedAt: ++queuedAt);
@@ -655,6 +879,21 @@ class TaskRepository {
     });
   }
 
+  /// Renames a sub-task to [title], trimmed. Does nothing when the trimmed
+  /// title is empty, or for a sub-task that does not exist or was deleted.
+  Future<void> renameSubtask(String subtaskId, String title) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+    final now = _now;
+    await _db.transaction(() async {
+      final before = await _db.subtasksDao.getSubtaskById(subtaskId);
+      if (before == null || before.deletedAt != null) return;
+      await _db.subtasksDao.updateSubtaskTitle(subtaskId, trimmed, now);
+      final row = (await _db.subtasksDao.getSubtaskById(subtaskId))!;
+      await _enqueueSubtask(row, 'update');
+    });
+  }
+
   /// Removes a sub-task: its row stays, marked deleted, until the deletion
   /// has synced. Does nothing for a sub-task that does not exist or was
   /// already deleted.
@@ -674,5 +913,24 @@ class TaskRepository {
     final now = _now;
     await _db.tasksDao.softDeleteTask(id, now);
     await _enqueue(id, 'delete', {'id': id});
+  }
+
+  /// Deletes this task alone, as [deleteTask] does, and keeps its series
+  /// going: when it repeats and is not done, the next task of the series is
+  /// created as completing it would, in the same transaction. The deleted task
+  /// is not one of the rule's number of times, so the next one takes its place.
+  Future<void> deleteTaskOnly(String taskId) {
+    final now = _now;
+    return _db.transaction(() async {
+      final before = await _db.tasksDao.getTaskById(taskId);
+      await deleteTask(taskId);
+      // A done task has had its next one already, and a deleted one its turn.
+      if (before == null ||
+          before.status == 'done' ||
+          before.deletedAt != null) {
+        return;
+      }
+      await _createNextInSeries(taskId, now);
+    });
   }
 }

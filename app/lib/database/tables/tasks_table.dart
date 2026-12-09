@@ -29,6 +29,9 @@ class TasksTable extends Table {
   // Duration estimate in minutes
   IntColumn get durationMins => integer().named('duration_mins').nullable()();
 
+  // Minutes before the start that the user is reminded; null = no reminder
+  IntColumn get reminderMins => integer().named('reminder_mins').nullable()();
+
   // FK → categories.id
   TextColumn get categoryId => text().named('category_id').nullable()();
 

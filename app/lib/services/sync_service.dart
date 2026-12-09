@@ -9,12 +9,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../database/app_database.dart';
 import '../database/tables/tasks_table.dart';
 import '../database/tables/categories_table.dart';
+import '../models/task.dart' show validReminderMins;
 import '../repositories/sync_repository.dart';
 import '../repositories/task_repository.dart' show subtaskEntity;
 import '../providers/sync_providers.dart';
 import '../providers/task_providers.dart';         // appDatabaseProvider
 import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'api_client.dart';
+import 'reminder_scheduler.dart';
 
 // Result type returned by sync() — SyncNotifier maps this to SyncState
 enum ServiceSyncResult { synced, offline, error }
@@ -30,10 +32,16 @@ class SyncService {
     required SyncRepository    syncRepository,
     required AppDatabase       db,
     required SharedPreferences prefs,
+    this.onTasksChanged,
   })  : _dio            = dio,
         _syncRepository = syncRepository,
         _db             = db,
         _prefs          = prefs;
+
+  /// Called once at the end of a run in which a task was written, deleted or
+  /// adopted from the guest, so that reminder notifications can follow. It is
+  /// given no say in the run's result: an error from it is ignored.
+  final Future<void> Function()? onTasksChanged;
 
   final Dio               _dio;
   final SyncRepository    _syncRepository;
@@ -57,6 +65,9 @@ class SyncService {
 
   /// The signed-in user's id, set by [initialise] and [sync].
   String? _userId;
+
+  /// Whether the run in progress has changed a task on the device.
+  bool _tasksChanged = false;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -88,6 +99,20 @@ class SyncService {
   }
 
   Future<ServiceSyncResult> _runSync(String userId) async {
+    _tasksChanged = false;
+    final result = await _syncOnce(userId);
+    if (_tasksChanged) {
+      _tasksChanged = false;
+      try {
+        await onTasksChanged?.call();
+      } catch (_) {
+        // Reminders catch up the next time a task changes.
+      }
+    }
+    return result;
+  }
+
+  Future<ServiceSyncResult> _syncOnce(String userId) async {
     if (!await _isOnline()) return ServiceSyncResult.offline;
     try {
       // One-time repair: rows written by older builds with no owner.
@@ -104,7 +129,9 @@ class SyncService {
     // same-named categories can be merged into the account's.
     if (pull == ServiceSyncResult.synced) {
       try {
-        await _syncRepository.adoptGuestData(userId);
+        if (await _syncRepository.adoptGuestData(userId) > 0) {
+          _tasksChanged = true;
+        }
       } catch (_) {
         return ServiceSyncResult.error;
       }
@@ -282,7 +309,8 @@ class SyncService {
     }
   }
 
-  /// Writes the server copy [r] of a task over the local row.
+  /// Writes the server copy [r] of a task over the local row, and its tags in
+  /// the same transaction: see [SyncRepository.writeRemoteTaskTags].
   /// A deleted task stays deleted, and the owner is never blanked.
   Future<void> _writeRemoteTask(
     Map<String, dynamic> r,
@@ -297,6 +325,7 @@ class SyncService {
     if (remoteDeletedMs != null) {
       if (existing != null && existing.deletedAt == null) {
         await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
+        _tasksChanged = true;
       }
       return;
     }
@@ -310,11 +339,16 @@ class SyncService {
         r['recurrence_id'] as String? ?? existing?.recurrenceId,
       ),
     );
-    if (existing == null) {
-      await _db.tasksDao.insertTask(companion);
-    } else {
-      await _db.tasksDao.updateTask(companion);
-    }
+    final isNew = existing == null;
+    await _db.transaction(() async {
+      if (isNew) {
+        await _db.tasksDao.insertTask(companion);
+      } else {
+        await _db.tasksDao.updateTask(companion);
+      }
+      await _syncRepository.writeRemoteTaskTags(id, owner, r['tags']);
+    });
+    _tasksChanged = true;
   }
 
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
@@ -383,6 +417,7 @@ class SyncService {
       startAt:      Value(_parseMs(r['start_at'])),
       dueAt:        Value(_parseMs(r['due_at'])),
       durationMins: Value(r['duration_mins'] as int?),
+      reminderMins: Value(validReminderMins(r['reminder_mins'])),
       categoryId:   Value(r['category_id'] as String?),
       recurrenceId: Value(r['recurrence_id'] as String?),
       isRecurring:  Value(r['is_recurring'] as bool? ?? false),
@@ -496,5 +531,6 @@ final syncServiceProvider = Provider<SyncService>((ref) {
     syncRepository: ref.read(syncRepositoryProvider),
     db:             ref.read(appDatabaseProvider),
     prefs:          ref.read(sharedPreferencesProvider),
+    onTasksChanged: () => ref.read(reminderSchedulerProvider).rescheduleAll(),
   );
 });

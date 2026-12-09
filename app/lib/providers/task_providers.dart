@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/database/app_database.dart';
@@ -7,11 +8,13 @@ import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/subtask.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_detail_data.dart';
+import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/providers/auth_providers.dart';
-import 'package:taskara/repositories/recurrence_repository.dart';
 import 'package:taskara/repositories/task_repository.dart';
+import 'package:taskara/services/reminder_scheduler.dart';
 
-// Screens pass repeat settings to the notifier without importing a repository.
+// The form sheet and its pickers hold repeat settings without importing a
+// repository.
 export 'package:taskara/repositories/recurrence_repository.dart'
     show RecurrenceSettings;
 
@@ -239,54 +242,66 @@ class TaskNotifier extends AsyncNotifier<void> {
 
   TaskRepository get _repo => ref.read(taskRepositoryProvider);
 
-  /// Create a new task.
-  Future<Task> createTask({
-    required String userId,
-    required String title,
-    String? description,
-    String status = 'pending',
-    String priority = 'medium',
-    DateTime? startAt,
-    DateTime? dueAt,
-    int? durationMins,
-    String? categoryId,
-    bool isRecurring = false,
-    String? recurrenceId,
-    List<String> tagIds = const [],
-    RecurrenceSettings? repeat,
-  }) async {
-    return _repo.createTask(
-      userId:       userId,
-      title:        title,
-      description:  description,
-      status:       status,
-      priority:     priority,
-      startAt:      startAt,
-      dueAt:        dueAt,
-      durationMins: durationMins,
-      categoryId:   categoryId,
-      isRecurring:  isRecurring,
-      recurrenceId: recurrenceId,
-      tagIds:       tagIds,
-      repeat:       repeat,
-    );
+  /// Puts one task's reminder notification in step with what was just saved.
+  /// Called once the write has finished; it never throws.
+  Future<void> _remind(String taskId) async {
+    try {
+      await ref.read(reminderSchedulerProvider).rescheduleTask(taskId);
+    } catch (error) {
+      debugPrint('TaskNotifier: reminder of $taskId not updated: $error');
+    }
   }
 
-  /// Update an existing task. [repeatOn] null leaves its repeat settings as
-  /// they are; see [TaskRepository.updateTask].
-  Future<Task> updateTask(
-    Task task, {
-    bool? repeatOn,
-    RecurrenceSettings? repeat,
-  }) =>
-      _repo.updateTask(task, repeatOn: repeatOn, repeat: repeat);
+  /// Puts every reminder notification in step, for a change that can create or
+  /// remove another task of a series. Called once the write has finished; it
+  /// never throws.
+  Future<void> _remindAll() async {
+    try {
+      await ref.read(reminderSchedulerProvider).rescheduleAll();
+    } catch (error) {
+      debugPrint('TaskNotifier: reminders not updated: $error');
+    }
+  }
 
-  /// Change a task's status — handles side effects (timestamps).
-  Future<void> updateStatus(String taskId, String newStatus) =>
-      _repo.updateStatus(taskId, newStatus);
+  /// Create the task the form holds, with its tags, sub-tasks and repeat.
+  Future<Task> createTaskFromForm({
+    required String userId,
+    required TaskFormValues values,
+  }) async {
+    final task = await _repo.createTaskFromForm(userId: userId, values: values);
+    await _remind(task.id);
+    return task;
+  }
+
+  /// Save the form's values over a task; a null value clears what was stored.
+  Future<Task> updateTaskFromForm({
+    required String taskId,
+    required TaskFormValues values,
+  }) async {
+    final task = await _repo.updateTaskFromForm(taskId: taskId, values: values);
+    await _remind(task.id);
+    return task;
+  }
+
+  /// Change a task's status — handles side effects (timestamps). Finishing a
+  /// repeating task makes its next one, so every reminder is put in step.
+  Future<void> updateStatus(String taskId, String newStatus) async {
+    await _repo.updateStatus(taskId, newStatus);
+    await _remindAll();
+  }
 
   /// Soft-delete a task.
-  Future<void> deleteTask(String taskId) => _repo.deleteTask(taskId);
+  Future<void> deleteTask(String taskId) async {
+    await _repo.deleteTask(taskId);
+    await _remind(taskId);
+  }
+
+  /// Soft-delete one task of a series, which goes on with its next task, so
+  /// every reminder is put in step.
+  Future<void> deleteTaskOnly(String taskId) async {
+    await _repo.deleteTaskOnly(taskId);
+    await _remindAll();
+  }
 
   /// Add a sub-task to a task; null when the title is blank.
   Future<Subtask?> addSubtask(String taskId, String title) =>
@@ -295,6 +310,10 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// Mark a sub-task done or not done.
   Future<void> setSubtaskDone(String subtaskId, bool isDone) =>
       _repo.setSubtaskDone(subtaskId, isDone);
+
+  /// Rename a sub-task; a blank title changes nothing.
+  Future<void> renameSubtask(String subtaskId, String title) =>
+      _repo.renameSubtask(subtaskId, title);
 
   /// Delete a sub-task.
   Future<void> deleteSubtask(String subtaskId) =>

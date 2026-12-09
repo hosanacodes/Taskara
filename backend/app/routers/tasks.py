@@ -129,6 +129,7 @@ def create_task(
         start_at=task_in.start_at,
         due_at=task_in.due_at,
         duration_mins=task_in.duration_mins,
+        reminder_mins=task_in.reminder_mins,
         category_id=task_in.category_id,
         is_recurring=task_in.is_recurring,
         recurrence_id=recurrence_id,

@@ -1,0 +1,145 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:taskara/models/task.dart';
+import 'package:taskara/models/task_reminder.dart';
+
+Task task({
+  String status = 'pending',
+  DateTime? dueAt,
+  int? reminderMins,
+  DateTime? deletedAt,
+}) {
+  return Task(
+    id: 't1',
+    userId: 'u1',
+    title: 'Call the supplier',
+    status: status,
+    priority: 'medium',
+    dueAt: dueAt,
+    reminderMins: reminderMins,
+    isRecurring: false,
+    createdAt: DateTime(2026, 12, 1),
+    updatedAt: DateTime(2026, 12, 1),
+    deletedAt: deletedAt,
+  );
+}
+
+void main() {
+  // Friday 11 December 2026.
+  final timed = DateTime(2026, 12, 11, 10, 30);
+  final allDay = DateTime(2026, 12, 11);
+
+  group('reminderFireTime', () {
+    test('a timed task is reminded its lead before it starts', () {
+      expect(reminderFireTime(task(dueAt: timed, reminderMins: 15)),
+          DateTime(2026, 12, 11, 10, 15));
+      expect(reminderFireTime(task(dueAt: timed, reminderMins: 120)),
+          DateTime(2026, 12, 11, 8, 30));
+    });
+
+    test('a lead can reach back over midnight', () {
+      final early = DateTime(2026, 12, 11, 0, 30);
+      expect(reminderFireTime(task(dueAt: early, reminderMins: 60)),
+          DateTime(2026, 12, 10, 23, 30));
+    });
+
+    test('a day before is the same time on the day before', () {
+      expect(reminderFireTime(task(dueAt: timed, reminderMins: 1440)),
+          DateTime(2026, 12, 10, 10, 30));
+    });
+
+    test('an all-day task counts from 09:00 on its day', () {
+      expect(reminderFireTime(task(dueAt: allDay, reminderMins: 15)),
+          DateTime(2026, 12, 11, 8, 45));
+      expect(reminderFireTime(task(dueAt: allDay, reminderMins: 60)),
+          DateTime(2026, 12, 11, 8, 0));
+    });
+
+    test('an all-day task a day before is 09:00 on the day before', () {
+      expect(reminderFireTime(task(dueAt: allDay, reminderMins: 1440)),
+          DateTime(2026, 12, 10, 9, 0));
+    });
+
+    test('a due time stored in UTC is read as the same moment', () {
+      final stored = timed.toUtc();
+      expect(reminderFireTime(task(dueAt: stored, reminderMins: 15)),
+          DateTime(2026, 12, 11, 10, 15));
+      final storedDay = allDay.toUtc();
+      expect(reminderFireTime(task(dueAt: storedDay, reminderMins: 1440)),
+          DateTime(2026, 12, 10, 9, 0));
+    });
+
+    test('the time is local', () {
+      final fire = reminderFireTime(task(dueAt: timed, reminderMins: 15));
+      expect(fire!.isUtc, isFalse);
+    });
+
+    test('a done task has none', () {
+      expect(
+          reminderFireTime(task(status: 'done', dueAt: timed, reminderMins: 15)),
+          isNull);
+    });
+
+    test('an ongoing task has none', () {
+      expect(
+          reminderFireTime(
+              task(status: 'ongoing', dueAt: timed, reminderMins: 15)),
+          isNull);
+    });
+
+    test('a deleted task has none', () {
+      expect(
+          reminderFireTime(task(
+            dueAt: timed,
+            reminderMins: 15,
+            deletedAt: DateTime(2026, 12, 9),
+          )),
+          isNull);
+    });
+
+    test('a task with no date has none', () {
+      expect(reminderFireTime(task(reminderMins: 15)), isNull);
+    });
+
+    test('a task with no reminder has none', () {
+      expect(reminderFireTime(task(dueAt: timed)), isNull);
+    });
+
+    test('a time that has passed is still given, not hidden', () {
+      final past = DateTime(2020, 1, 1, 10, 30);
+      expect(reminderFireTime(task(dueAt: past, reminderMins: 15)),
+          DateTime(2020, 1, 1, 10, 15));
+    });
+  });
+
+  group('reminderBody', () {
+    test('a timed task starting on the day of the notification', () {
+      final t = task(dueAt: timed, reminderMins: 15);
+      expect(reminderBody(t, reminderFireTime(t)!), 'Starts at 10:30');
+    });
+
+    test('a timed task starting on a later day', () {
+      final t = task(dueAt: timed, reminderMins: 1440);
+      expect(reminderBody(t, reminderFireTime(t)!),
+          'Starts Fri 11 Dec at 10:30');
+    });
+
+    test('a time is shown with two digits', () {
+      final t = task(dueAt: DateTime(2026, 12, 11, 9, 5), reminderMins: 15);
+      expect(reminderBody(t, reminderFireTime(t)!), 'Starts at 09:05');
+    });
+
+    test('an all-day task on its own day', () {
+      final t = task(dueAt: allDay, reminderMins: 15);
+      expect(reminderBody(t, reminderFireTime(t)!), 'Due today');
+    });
+
+    test('an all-day task on a later day', () {
+      final t = task(dueAt: allDay, reminderMins: 1440);
+      expect(reminderBody(t, reminderFireTime(t)!), 'Due Fri 11 Dec');
+    });
+
+    test('a task with no due date has no text', () {
+      expect(reminderBody(task(reminderMins: 15), DateTime(2026, 12, 11)), '');
+    });
+  });
+}

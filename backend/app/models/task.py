@@ -17,6 +17,8 @@ class Task(Base):
     start_at      = Column(DateTime(timezone=True), nullable=True)
     due_at        = Column(DateTime(timezone=True), nullable=True)
     duration_mins = Column(Integer, nullable=True)
+    # Minutes before due_at at which to remind; null means no reminder.
+    reminder_mins = Column(Integer, nullable=True)
     category_id   = Column(String, ForeignKey("categories.id"), nullable=True)
     recurrence_id = Column(String, ForeignKey("recurrence_rules.id"), nullable=True)
     is_recurring  = Column(Boolean, nullable=False, default=False)

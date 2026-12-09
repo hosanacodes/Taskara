@@ -21,7 +21,7 @@ import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
-import '../screens/task/task_form_screen.dart';
+import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
@@ -54,21 +54,15 @@ abstract class AppRoutes {
   static const String needsAttentionList = '/needs-attention';
   static const String recurringList = '/recurring';
 
-  // Task screens — modals, outside the shell
+  // The task's own page, outside the shell. Adding and editing a task are
+  // sheets, not routes.
   static const String taskDetail = '/task/:id';
-  static const String taskNew    = '/task/new';
-  static const String taskEdit   = '/task/:id/edit';
 
   // Redesign preview — registered in debug builds only
   static const String designPreview = '/design-preview';
 
   // Helpers to build concrete paths
   static String taskDetailPath(String id) => '/task/$id';
-  static String taskEditPath(String id)   => '/task/$id/edit';
-
-  /// The new task form with [day] as its due date.
-  static String taskNewDuePath(DateTime day) =>
-      '$taskNew?due=${formatCalendarDate(day)}';
 
   // Routes that don't require authentication
   static const List<String> publicRoutes = [
@@ -135,6 +129,12 @@ class _RouterNotifier extends ChangeNotifier {
 
 // ── Router provider ───────────────────────────────────────────────────────────
 
+/// The key of the router's root navigator, so that something outside the widget
+/// tree, such as a tapped notification, can open a sheet over the whole app.
+final rootNavigatorKeyProvider = Provider<GlobalKey<NavigatorState>>((ref) {
+  return GlobalKey<NavigatorState>(debugLabel: 'root');
+});
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final notifier = _RouterNotifier(ref);
 
@@ -155,6 +155,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   }
 
   return GoRouter(
+    navigatorKey: ref.read(rootNavigatorKeyProvider),
     // Start on splash — it resolves auth and navigates from there
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: true,
@@ -302,19 +303,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
-      // ── Task screens — modal slide-up, outside shell ──────────────────────
-
-      // /task/new must come BEFORE /task/:id to prevent "new" matching as an id
-      GoRoute(
-        path: AppRoutes.taskNew,
-        pageBuilder: (context, state) => _slideUpModal(
-          state,
-          TaskFormScreen(
-            // Set by the Calendar's add button.
-            initialDueDate: parseCalendarDate(state.uri.queryParameters['due']),
-          ),
-        ),
-      ),
+      // ── Task page — outside shell ─────────────────────────────────────────
 
       // Task detail is mostly opened as a sheet via
       // TaskDetailScreen.show(context, id). Search opens this route instead,
@@ -326,17 +315,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _fadeTransition(
             state,
             TaskDetailScreen(taskId: taskId),
-          );
-        },
-      ),
-
-      GoRoute(
-        path: AppRoutes.taskEdit,
-        pageBuilder: (context, state) {
-          final taskId = state.pathParameters['id']!;
-          return _slideUpModal(
-            state,
-            TaskFormScreen(taskId: taskId),
           );
         },
       ),
@@ -411,7 +389,7 @@ CustomTransitionPage<void> _horizontalSlide(GoRouterState state, Widget child) {
   );
 }
 
-/// Slide up from bottom — used for task modals and register/forgot-password.
+/// Slide up from bottom — used for register and forgot-password.
 CustomTransitionPage<void> _slideUpModal(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -459,12 +437,11 @@ class MainShell extends ConsumerWidget {
       floatingActionButton: _showFab(currentIndex)
           ? TaskaraFab(
               // On the Calendar the new task is due on the selected day.
-              onTap: () => context.push(
-                currentIndex == 1
-                    ? AppRoutes.taskNewDuePath(
-                        ref.read(calendarSelectedDayProvider),
-                      )
-                    : AppRoutes.taskNew,
+              onTap: () => showTaskFormSheet(
+                context,
+                initialDueDate: currentIndex == 1
+                    ? ref.read(calendarSelectedDayProvider)
+                    : null,
               ),
             )
           : null,

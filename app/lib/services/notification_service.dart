@@ -7,6 +7,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz_data;
 
 import '../models/task.dart';
+import '../models/task_reminder.dart';
 import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 
 // ── Notification ID ranges ────────────────────────────────────────────────────
@@ -99,7 +100,6 @@ class NotificationService {
       await android.createNotificationChannel(_Channels.digest);
       await android.createNotificationChannel(_Channels.overdue);
       await android.createNotificationChannel(_Channels.rollover);
-      await android.requestExactAlarmsPermission();
     }
 
     _initialised = true;
@@ -114,34 +114,75 @@ class NotificationService {
     return true;
   }
 
+  bool _reminderPermissionsAsked = false;
+
+  /// Asks for what reminders need, for when the user sets one by hand: the
+  /// notification permission if it is not granted, then exact-alarm access if
+  /// the plugin says it is not allowed. A refusal is ignored; scheduling falls
+  /// back to an inexact alarm. Asks at most once per run of the app.
+  Future<void> ensureReminderPermissions() async {
+    if (_reminderPermissionsAsked) return;
+    _reminderPermissionsAsked = true;
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (android == null) return;
+      if (await android.areNotificationsEnabled() != true) {
+        await android.requestNotificationsPermission();
+      }
+      if (await android.canScheduleExactNotifications() != true) {
+        await android.requestExactAlarmsPermission();
+      }
+    } catch (_) {
+      // Refused or unavailable: reminders still go out, though less exactly.
+    }
+  }
+
+  /// The payload of the notification that started the app, or null when it was
+  /// started some other way.
+  Future<String?> launchPayload() async {
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details == null || !details.didNotificationLaunchApp) return null;
+    return details.notificationResponse?.payload;
+  }
+
   // ── Task Reminders ────────────────────────────────────────────────────────
 
-  /// Schedule reminders for a task based on its startAt time.
-  /// [reminderOffsets] — how far before startAt to fire (default: 1 hour).
-  Future<void> scheduleTaskReminders(
-    Task task, {
-    List<Duration> reminderOffsets = const [Duration(hours: 1)],
-  }) async {
-    if (task.startAt == null) return;
+  /// Puts [task]'s reminder in step with the task: the notification already
+  /// pending for it is cancelled, then, when the task has a reminder time that
+  /// is still ahead, one is scheduled for that instant.
+  Future<void> scheduleTaskReminder(Task task) async {
     await cancelTaskReminders(task.id);
 
-    for (final offset in reminderOffsets) {
-      final triggerAt = task.startAt!.subtract(offset);
-      if (!triggerAt.isAfter(DateTime.now())) continue;
+    final fireAt = reminderFireTime(task);
+    if (fireAt == null || !fireAt.isAfter(DateTime.now())) return;
 
-      await _scheduleExact(
-        id:      _NotifIds.forReminder(task.id),
-        title:   task.title,
-        body:    _offsetLabel(offset),
-        at:      triggerAt,
-        channel: _Channels.reminders,
-        payload: 'task:${task.id}',
-      );
-    }
+    await _scheduleExact(
+      id:      _NotifIds.forReminder(task.id),
+      title:   task.title,
+      body:    reminderBody(task, fireAt),
+      at:      fireAt,
+      channel: _Channels.reminders,
+      payload: 'task:${task.id}',
+    );
   }
 
   Future<void> cancelTaskReminders(String taskId) async {
     await _plugin.cancel(_NotifIds.forReminder(taskId));
+  }
+
+  /// Cancels every pending task reminder: the ones whose payload is
+  /// "task:<id>" and whose id is that task's reminder id. The digest, rollover,
+  /// overdue and 7-day notifications are left alone.
+  Future<void> cancelAllTaskReminders() async {
+    const prefix = 'task:';
+    for (final pending in await _plugin.pendingNotificationRequests()) {
+      final payload = pending.payload;
+      if (payload == null || !payload.startsWith(prefix)) continue;
+      if (pending.id == _NotifIds.forReminder(payload.substring(prefix.length))) {
+        await _plugin.cancel(pending.id);
+      }
+    }
   }
 
   // ── Overdue alerts ────────────────────────────────────────────────────────
@@ -399,15 +440,6 @@ class NotificationService {
   @pragma('vm:entry-point')
   static void _onBackgroundTap(NotificationResponse r) {
     _tapController.add(r.payload ?? '');
-  }
-
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
-  String _offsetLabel(Duration offset) {
-    if (offset.inMinutes < 60) return 'Starting in ${offset.inMinutes} minutes';
-    if (offset.inHours == 1)   return 'Starting in 1 hour';
-    if (offset.inHours < 24)   return 'Starting in ${offset.inHours} hours';
-    return 'Starting tomorrow';
   }
 }
 

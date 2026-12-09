@@ -1061,6 +1061,10 @@ abstract class TaskaraMetrics {
   /// Between the sheet's sides and its content.
   static const double sheetSidePadding = 16;
 
+  /// From the sheet's top line to where a sheet in keyboard mode cuts off the
+  /// content that scrolls up, clear of the handle.
+  static const double sheetScrollTop = 24;
+
   static const double sheetHandleWidth = 40;
   static const double sheetHandleHeight = 5;
   static const double sheetHandleRadius = 3;
@@ -1279,10 +1283,280 @@ abstract class TaskaraMetrics {
   /// 2 px at this size.
   static const double detailTitleStrike = 5 / 3;
 
+  // ── Add task sheet ────────────────────────────────────────────────────────
+
+  // What the sheet shares with the task detail sheet it takes from the
+  // `detail` values above.
+
+  /// Between the art tile and the category, between "Category" and its value,
+  /// and between the value and its chevron.
+  static const double taskFormHeaderGap = 12;
+  static const double taskFormCategoryValueTop = 3;
+  static const double taskFormCategoryChevronGap = 6;
+
+  /// The down chevron after a value that can be changed.
+  static const double taskFormChevronSize = 13;
+  static const double taskFormChevronStroke = 2.6;
+
+  /// How far the close X's tap area reaches past the content's right edge, so
+  /// that its strokes end 20 in from the screen's, as the bin's do. Its
+  /// strokes end 5 of its 24 units in from its box. Not a mockup value: the
+  /// mockup draws the X in a square.
+  static const double taskFormCloseBleed =
+      (sheetIconTapSize - sheetIconSize) / 2 +
+          sheetIconSize * 5 / 24 -
+          detailInset;
+
+  /// The opacities of the grey art shown before a category is chosen.
+  static const double taskFormArtStrongOpacity = 0.2;
+  static const double taskFormArtFaintOpacity = 0.12;
+
+  /// Above the title; its cursor; and its hint, which starts past the cursor.
+  static const double taskFormTitleTop = 16;
+  static const double taskFormCursorWidth = 2;
+  static const double taskFormCursorRadius = 1;
+  static const double taskFormCursorHeightFactor = 1.05;
+  static const double taskFormHintInset = 4;
+  static const double taskFormHintOpacity = 0.75;
+
+  /// Above the details card.
+  static const double taskFormDetailsTop = 14;
+
+  /// Above and below a cell of the details card, and right of a left cell's
+  /// chevron.
+  static const double taskFormCellPadding = 13;
+  static const double taskFormCellEnd = 14;
+
+  /// Under a card's 13 px heading. The mockup has 6 under "Notes" and 4 under
+  /// "Sub-tasks"; a row of that text is 16 high here and 15 in the browser, so
+  /// each gap is 1 short.
+  static const double taskFormNotesTextTop = 5;
+
+  static const EdgeInsets taskFormSubtasksPadding = EdgeInsets.fromLTRB(
+    detailCardSidePadding,
+    13,
+    detailCardSidePadding,
+    6,
+  );
+  static const double taskFormSubtaskRowsTop = 3;
+
+  /// The plus in the "Add a sub-task" circle.
+  static const double taskFormAddIconSize = 13;
+  static const double taskFormAddIconStroke = 2.8;
+
+  /// Above the tags; the height of a pill, border included; and the "+ Tag"
+  /// pill's plus.
+  static const double taskFormTagsTop = 12;
+  static const double taskFormTagHeight = 30;
+  static const double taskFormAddTagStart = 9;
+  static const double taskFormAddTagGap = 5;
+  static const double taskFormAddTagIconSize = 12;
+  static const double taskFormAddTagIconStroke = 2.8;
+
+  /// The longest tag name the field takes.
+  static const int taskFormTagMaxLength = 24;
+
+  /// When a sub-task or tag field is scrolled to again, after it opens: by
+  /// then a picker that was open has closed. Not a mockup value.
+  static const int taskFormEntryRevealMs = 300;
+
+  /// Where the fade behind the button reaches the sheet's fade colour, and
+  /// where it turns solid.
+  static const double taskFormBarFadeStop = 0.3;
+  static const double taskFormBarSolidStop = 0.6;
+
+  /// "Add task" with no title yet.
+  static const double taskFormDisabledOpacity = 0.4;
+
+  // ── Add task pickers ──────────────────────────────────────────────────────
+
+  /// How long a picker takes to open or close, and the sheet to scroll it into
+  /// view.
+  static const int taskPickerRevealMs = 200;
+
+  /// The rounding of the press feedback on a cell of the details card.
+  static const double taskPickerCellInkRadius = 12;
+
+  /// Round a picker, under the hairline that tops it.
+  static const EdgeInsets taskPickerPadding = EdgeInsets.fromLTRB(0, 14, 0, 16);
+
+  /// Between two pills, and between two lines of them.
+  static const double taskPickerPillGap = 8;
+
+  /// The date shortcuts.
+  static const double taskPickerShortcutHeight = 32;
+  static const double taskPickerShortcutSidePadding = 13;
+
+  /// The month and its arrows. The mockup has a line of text 16 under the
+  /// shortcuts and 10 above the weekdays; the row is made taller than that
+  /// line, round the same centre, so that the arrows can be pressed.
+  static const double taskPickerMonthRowTop = 6;
+  static const double taskPickerMonthRowHeight = 38;
+
+  /// In from the picker's sides: the month and the right arrow.
+  static const double taskPickerMonthInset = 4;
+
+  static const double taskPickerArrowSize = 16;
+  static const double taskPickerArrowStroke = 2.4;
+
+  /// Between the two arrows; half of it either side of one can be pressed.
+  static const double taskPickerArrowGap = 14;
+
+  /// Above the weeks, and between them. The mockup gives the first week a
+  /// margin too, which CSS folds into the one above it.
+  static const double taskPickerGridTop = 4;
+  static const double taskPickerWeekTop = 2;
+
+  static const double taskPickerDaySize = 34;
+  static const double taskPickerTodayRing = 1.5;
+  static const double taskPickerOtherMonthOpacity = 0.45;
+
+  /// Under the chosen day, in light and dark alike. The blur is the CSS value.
+  static const List<BoxShadow> taskPickerDayShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.30),
+      offset: Offset(0, 6),
+      blurRadius: 14,
+    ),
+  ];
+
+  /// The duration and priority pills.
+  static const double taskPickerChoiceHeight = 38;
+  static const double taskPickerDurationSidePadding = 12;
+  static const double taskPickerPrioritySidePadding = 15;
+
+  /// The least room between two duration pills, which are spread over the row.
+  static const double taskPickerDurationMinGap = 4;
+
+  /// The reminder pills, three to a row and as wide as their column, and the
+  /// line under them.
+  static const double taskPickerReminderSidePadding = 14;
+  static const double taskPickerNoteTop = 12;
+
+  /// Under the chosen pill, in light and dark alike.
+  static const List<BoxShadow> taskPickerChoiceShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 6),
+      blurRadius: 14,
+    ),
+  ];
+
+  /// The two time wheels: between each and the dash, under their headings, and
+  /// the height of a row, three of which show.
+  static const double taskPickerWheelGap = 14;
+  static const double taskPickerWheelLabelBottom = 6;
+  static const double taskPickerWheelRow = 38;
+  static const double taskPickerWheelRadius = 14;
+  static const double taskPickerWheelFaintOpacity = 0.6;
+
+  /// A wheel this much wider than it is tall reads as flat, as drawn.
+  static const double taskPickerWheelDiameterRatio = 100;
+  static const double taskPickerWheelPerspective = 0.0001;
+
+  /// "No time" and the duration, and the room left under them. The mockup has a
+  /// 15 high line 12 under the wheels and 16 above the picker's end; the row is
+  /// made taller than that line, round the same centre, so that "No time" can
+  /// be pressed.
+  static const double taskPickerFooterHeight = 39;
+  static const double taskPickerTimeBottom = 4;
+
+  // ── Add task repeat picker ────────────────────────────────────────────────
+
+  /// Round the picker, under its hairline. The lines at its foot have room of
+  /// their own below their text, so less is left under them.
+  static const EdgeInsets taskRepeatPadding = EdgeInsets.fromLTRB(0, 14, 0, 6);
+
+  /// Added under what ends in pills or the month grid instead, which gives the
+  /// other pickers' 16. Not a mockup value.
+  static const double taskRepeatBottomRoom = 10;
+
+  /// The frequency pills, and the two monthly ones. Their height is the other
+  /// pickers' [taskPickerChoiceHeight]. The mockup has 13 and 14: a label here
+  /// is rounded up to a whole width, which adds up along a row, so these follow
+  /// the render.
+  static const double taskRepeatPillSidePadding = 12.75;
+  static const double taskRepeatMonthlySidePadding = 13.75;
+
+  /// Above the weekdays or the monthly pills, and above the "Every" line.
+  static const double taskRepeatChoiceTop = 14;
+  static const double taskRepeatLinesTop = 8;
+
+  /// A weekday's circle.
+  static const double taskRepeatWeekdaySize = 36;
+
+  /// The "Every", "Ends" and "Times" lines.
+  static const double taskRepeatLineHeight = 44;
+
+  /// A minus or plus button, and the room between it and the value.
+  static const double taskRepeatStepSize = 30;
+  static const double taskRepeatStepRadius = 10;
+  static const double taskRepeatStepIconSize = 14;
+  static const double taskRepeatStepIconStroke = 2.6;
+  static const double taskRepeatStepGap = 12;
+
+  /// Between the "Ends" value and its chevron.
+  static const double taskRepeatChevronGap = 6;
+
+  // ── Add task category picker ──────────────────────────────────────────────
+
+  /// Above the card of category tiles that opens under the header, and round
+  /// the tiles inside it.
+  static const double taskFormCategoryCardTop = 14;
+  static const EdgeInsets taskFormCategoryCardPadding =
+      EdgeInsets.fromLTRB(14, 14, 14, 12);
+
+  /// A tile, the ring round the chosen one, and the room over its name.
+  static const double taskFormCategoryTileSize = 48;
+  static const double taskFormCategoryTileRadius = 16;
+  static const double taskFormCategoryRingWidth = 2;
+  static const double taskFormCategoryNameTop = 6;
+
+  /// Between the tiles of a row that scrolls. Up to five categories and "New"
+  /// are spread across the card instead, which at the mockup's width gives the
+  /// same.
+  static const double taskFormCategoryTileGap = 8;
+
+  /// How far a name may reach past each side of its tile before it is cut. Not
+  /// a mockup value: it keeps neighbouring names apart.
+  static const double taskFormCategoryNameOverhang = 3;
+
+  /// The plus on the "New" tile.
+  static const double taskFormCategoryPlusSize = 18;
+  static const double taskFormCategoryPlusStroke = 2.6;
+
+  // ── New category sheet ────────────────────────────────────────────────────
+
+  // The title's inset, the cards' radius and the gap between them, the tiles
+  // and the dimmed button are the add-task sheet's.
+
+  /// Round the content: 22 under the handle, the sheet's sides, and under the
+  /// button.
+  static const EdgeInsets newCategoryPadding =
+      EdgeInsets.fromLTRB(sheetSidePadding, 22, sheetSidePadding, 24);
+
+  /// Above the name card; inside it; and between "Name" and its field.
+  static const double newCategoryNameCardTop = 16;
+  static const EdgeInsets newCategoryNameCardPadding =
+      EdgeInsets.fromLTRB(18, 12, 18, 13);
+  static const double newCategoryFieldTop = 4;
+  static const int newCategoryNameMaxLength = 20;
+
+  /// Inside the icon card; above its grid; and the grid's shape.
+  static const EdgeInsets newCategoryIconCardPadding =
+      EdgeInsets.fromLTRB(12, 12, 12, 16);
+  static const double newCategoryGridTop = 10;
+  static const int newCategoryGridColumns = 6;
+  static const double newCategoryGridRowGap = 12;
+
+  /// Above the button, and between it and a message shown over it.
+  static const double newCategoryButtonTop = 18;
+  static const double newCategoryMessageGap = 8;
+
   // ── Delete confirmation ───────────────────────────────────────────────────
 
   /// Round the confirmation, under the handle. The system's bottom inset is
-  /// added below.
+  /// added below. The add-task sheet's discard question is laid out the same.
   static const EdgeInsets deleteSheetPadding = EdgeInsets.fromLTRB(24, 22, 24, 26);
 
   /// Under the title, under the body, and between the two actions.
@@ -1292,6 +1566,44 @@ abstract class TaskaraMetrics {
 
   /// The "Delete task" row.
   static const double deleteSheetRowHeight = 52;
+
+  // ── Delete a repeating task ───────────────────────────────────────────────
+
+  // Its "Delete task" row is [deleteSheetRowHeight] high, with no gap above.
+
+  /// Round the content, under the handle. The system's bottom inset is added
+  /// below. The title and the line under it sit [detailInset] further in.
+  static const EdgeInsets deleteChoicePadding =
+      EdgeInsets.fromLTRB(sheetSidePadding, 22, sheetSidePadding, 20);
+
+  /// Under the title, above the card of choices, and above "Keep task".
+  static const double deleteChoiceBodyTop = 6;
+  static const double deleteChoiceCardTop = 16;
+  static const double deleteChoiceActionsTop = 18;
+
+  /// Above the first choice and under the last, inside the card's border.
+  static const double sheetChoiceCardEnds = 2;
+
+  /// Round a choice. The hairline between two is as far in at its sides.
+  static const EdgeInsets sheetChoicePadding =
+      EdgeInsets.symmetric(horizontal: detailCardSidePadding, vertical: 13);
+
+  /// Between a choice's text and its circle.
+  static const double sheetChoiceGap = 14;
+
+  /// Under a choice's title. The mockup has 2; its second line is 15 high in
+  /// the browser and 16 here, so this is 1 short.
+  static const double sheetChoiceLineTop = 1;
+
+  /// The card has no backdrop blur of its own in the mockup.
+  static const double sheetChoiceBlurSigma = 0;
+
+  /// A choice's circle: the white middle of the chosen one, and the ring of
+  /// the other.
+  static const double sheetRadioSize = 22;
+  static const double sheetRadioDotSize = 8;
+  static const double sheetRadioRingWidth = 2;
+  static const double sheetRadioRingOpacity = 0.7;
 
   // ── Clearance under the floating nav ──────────────────────────────────────
 

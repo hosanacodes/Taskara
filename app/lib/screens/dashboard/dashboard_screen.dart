@@ -16,6 +16,7 @@ import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/router/app_router.dart';
 import 'package:taskara/screens/task/task_detail_screen.dart';
+import 'package:taskara/screens/task/task_form_sheet.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
@@ -126,7 +127,7 @@ class DashboardScreen extends ConsumerWidget {
                   children: [
                     const _Header(),
                     if (data.value?.hasAnyTask == false)
-                      EmptyHero(onAdd: () => context.push(AppRoutes.taskNew))
+                      EmptyHero(onAdd: () => showTaskFormSheet(context))
                     else
                       _Hero(data: data.value),
                     ...data.when(
