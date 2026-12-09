@@ -64,7 +64,19 @@ class SyncState {
 
 class SyncNotifier extends Notifier<SyncState> {
   @override
-  SyncState build() => const SyncState.idle();
+  SyncState build() {
+    // Signing out sends the status back to where it started, so that the next
+    // account does not show this one's last backup. It listens instead of
+    // watching: a watch would rebuild, and so reset, on every change of the
+    // auth state, a refreshed token included.
+    ref.listen<AuthState>(authProvider, (previous, next) {
+      if (next.status == AuthStatus.unauthenticated &&
+          previous?.status != AuthStatus.unauthenticated) {
+        state = const SyncState.idle();
+      }
+    });
+    return const SyncState.idle();
+  }
 
   // ── State setters (called internally + by SyncService) ───────────────────
 

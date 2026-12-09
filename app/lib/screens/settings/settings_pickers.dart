@@ -3,6 +3,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/auth_providers.dart';
 import '../../providers/notification_providers.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
@@ -16,7 +17,8 @@ import '../task/task_form_pickers.dart' show TimeWheel, reminderCellLabel;
 // the default reminder, and a time wheel for the start of the day and the
 // morning summary. No mockup draws them. Each is laid out as the delete sheet
 // of a repeating task is: a short sheet with its flat fill, a title, a card of
-// choices and, where one is needed, the primary button.
+// choices and, where one is needed, the primary button. The sign-out question
+// is not a picker: it is laid out as the delete-category confirmation is.
 
 /// What the default reminder is called: "None" for 0, else how long before.
 String defaultReminderLabel(int mins) =>
@@ -52,6 +54,15 @@ Future<TimeOfDay?> showTimeSheet(
       explanation: explanation,
       initial: initial,
     ),
+  );
+}
+
+/// Opens the "Sign out?" sheet. "Sign out" closes it and signs out; "Stay
+/// signed in", a tap outside and system back close it and change nothing.
+Future<void> showSignOutSheet(BuildContext context) {
+  return showTaskaraSheet<void>(
+    context,
+    builder: (_) => const _SignOutSheet(),
   );
 }
 
@@ -337,6 +348,110 @@ class _TimeSheetState extends State<_TimeSheet> {
         onTap: () => Navigator.pop(
           context,
           TimeOfDay(hour: _minutes ~/ 60, minute: _minutes % 60),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Sign out?", laid out as the delete-category confirmation is: the primary
+/// button, and under it a quiet text button.
+class _SignOutSheet extends ConsumerStatefulWidget {
+  const _SignOutSheet();
+
+  @override
+  ConsumerState<_SignOutSheet> createState() => _SignOutSheetState();
+}
+
+class _SignOutSheetState extends ConsumerState<_SignOutSheet> {
+  /// Set once a button has been pressed, so that a second press can neither
+  /// close whatever is under the sheet nor start a second sign-out.
+  bool _pressed = false;
+
+  void _stay() {
+    if (_pressed) return;
+    _pressed = true;
+    Navigator.of(context).pop();
+  }
+
+  /// Closes the sheet, then waits for the sign-out, which takes the signed-in
+  /// screens' place with the welcome screen.
+  Future<void> _signOut() async {
+    if (_pressed) return;
+    _pressed = true;
+    // Read before the sheet goes, which takes its ref with it.
+    final auth = ref.read(authProvider.notifier);
+    Navigator.of(context).pop();
+    try {
+      await auth.signOut();
+    } catch (error) {
+      debugPrint('Signing out failed: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return TaskaraSheet.short(
+      child: Padding(
+        padding: TaskaraMetrics.deleteSheetPadding +
+            EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Sign out?',
+                style: TaskaraText.sheetTitle.copyWith(color: tokens.ink),
+              ),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
+            Text(
+              'Your tasks stay on this phone. Sign in again to back them up.',
+              style: TaskaraText.sheetBody.copyWith(color: tokens.mut),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionsTop),
+            SheetActionButton.primary(label: 'Sign out', onTap: _signOut),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
+            _QuietTextButton(label: 'Stay signed in', onTap: _stay),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A text button under a sheet's main one, in the muted text colour: the
+/// delete-category sheet's red one, for an answer that is not a warning.
+class _QuietTextButton extends StatelessWidget {
+  const _QuietTextButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(TaskaraMetrics.sheetActionRadius),
+          child: SizedBox(
+            height: TaskaraMetrics.deleteSheetRowHeight,
+            child: Center(
+              child: Text(
+                label,
+                style: TaskaraText.sheetTextAction.copyWith(color: tokens.mut),
+              ),
+            ),
+          ),
         ),
       ),
     );

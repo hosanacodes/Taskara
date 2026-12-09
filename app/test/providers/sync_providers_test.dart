@@ -7,13 +7,16 @@ import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/services/sync_service.dart';
 
-/// A signed-in user, so that a sync runs.
+/// A signed-in user, so that a sync runs. A test moves the auth state on with
+/// [become], as sign-out, sign-in and a token refresh do.
 class _SignedIn extends AuthNotifier {
   @override
   AuthState build() => const AuthState(
         status: AuthStatus.authenticated,
         userId: 'user-1',
       );
+
+  void become(AuthState next) => state = next;
 }
 
 /// Finishes each sync with the result the test queued, when the test says so.
@@ -135,5 +138,74 @@ void main() {
 
     expect(state().status, SyncStatus.idle);
     expect(state().lastSyncedAt!.isAfter(first), isTrue);
+  });
+
+  group('when the user signs out', () {
+    void authBecomes(AuthState next) {
+      (container.read(authProvider.notifier) as _SignedIn).become(next);
+    }
+
+    test('the status returns to its starting state', () async {
+      await syncEndingWith(ServiceSyncResult.synced);
+      expect(state().lastSyncedAt, isNotNull);
+
+      authBecomes(const AuthState.unauthenticated());
+
+      expect(state().status, SyncStatus.idle);
+      expect(state().lastSyncedAt, isNull);
+      expect(state().errorMessage, isNull);
+      expect(state().pendingCount, 0);
+    });
+
+    test('a failed status goes too, with its message', () async {
+      await syncEndingWith(ServiceSyncResult.synced);
+      await syncEndingWith(ServiceSyncResult.error);
+      expect(state().status, SyncStatus.error);
+      expect(state().lastSyncedAt, isNotNull);
+
+      authBecomes(const AuthState.unauthenticated());
+
+      expect(state().status, SyncStatus.idle);
+      expect(state().errorMessage, isNull);
+      expect(state().lastSyncedAt, isNull);
+    });
+
+    test('an offline status goes too', () async {
+      await syncEndingWith(ServiceSyncResult.synced);
+      await syncEndingWith(ServiceSyncResult.offline);
+      expect(state().status, SyncStatus.offline);
+      expect(state().lastSyncedAt, isNotNull);
+
+      authBecomes(const AuthState.unauthenticated());
+
+      expect(state().status, SyncStatus.idle);
+      expect(state().lastSyncedAt, isNull);
+    });
+
+    test('the next account starts with no last sync time', () async {
+      await syncEndingWith(ServiceSyncResult.synced);
+
+      authBecomes(const AuthState.unauthenticated());
+      authBecomes(const AuthState(
+        status: AuthStatus.authenticated,
+        userId: 'user-2',
+      ));
+
+      expect(state().status, SyncStatus.idle);
+      expect(state().lastSyncedAt, isNull);
+    });
+
+    test('a refreshed token keeps the last sync time', () async {
+      await syncEndingWith(ServiceSyncResult.synced);
+      final last = state().lastSyncedAt;
+
+      authBecomes(const AuthState(
+        status: AuthStatus.authenticated,
+        userId: 'user-1',
+        accessToken: 'a new token',
+      ));
+
+      expect(state().lastSyncedAt, last);
+    });
   });
 }

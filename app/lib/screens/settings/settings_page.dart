@@ -31,8 +31,8 @@ const String _noName = '—';
 /// preferences in groups.
 ///
 /// The profile card, Sync now, the switch and the rows for the theme, the start
-/// of the day, the categories, the default reminder and the morning summary's
-/// time work; the other rows show their real value and open nothing yet.
+/// of the day, the categories, the default reminder, the morning summary's time
+/// and Sign out work; the other rows show their real value and open nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -177,16 +177,17 @@ class SettingsPage extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (auth.isAuthenticated) ...const [
-                  SettingsGroupHeading('Account'),
+                if (auth.isAuthenticated) ...[
+                  const SettingsGroupHeading('Account'),
                   SettingsCard(
                     rows: [
                       SettingsRow(
                         icon: SettingsIconKind.signOut,
                         label: 'Sign out',
                         explanation: 'Your tasks stay on this phone',
+                        onTap: () => showSignOutSheet(context),
                       ),
-                      SettingsRow(
+                      const SettingsRow(
                         icon: SettingsIconKind.bin,
                         label: 'Delete account',
                         explanation: 'Remove your account and synced tasks',
