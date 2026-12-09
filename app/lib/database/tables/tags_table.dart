@@ -12,7 +12,8 @@ class TagsTable extends Table {
 
   TextColumn get userId => text().named('user_id')();
 
-  // Tag names are unique per user — enforced at the backend level
+  // Neither this table nor the backend enforces unique names per user. Code
+  // matches a tag by its cleaned name (see cleanTagName).
   TextColumn get name => text()();
 
   @override
