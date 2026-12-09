@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../providers/auth_providers.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/notification_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
+import '../../services/export_service.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
@@ -31,8 +33,9 @@ const String _noName = '—';
 /// preferences in groups.
 ///
 /// The profile card, Sync now, the switch and the rows for the theme, the start
-/// of the day, the categories, the default reminder, the morning summary's time
-/// and Sign out work; the other rows show their real value and open nothing yet.
+/// of the day, the categories, the default reminder, the morning summary's time,
+/// Export my tasks and Sign out work; the other rows show their real value and
+/// open nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -157,16 +160,7 @@ class SettingsPage extends ConsumerWidget {
                   ],
                 ),
                 const SettingsGroupHeading('Your data'),
-                const SettingsCard(
-                  rows: [
-                    SettingsRow(
-                      icon: SettingsIconKind.export,
-                      label: 'Export my tasks',
-                      explanation: 'Save a copy as a file',
-                      chevron: true,
-                    ),
-                  ],
-                ),
+                const _ExportCard(),
                 const SettingsGroupHeading('About'),
                 const SettingsCard(
                   rows: [
@@ -458,6 +452,72 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
         ),
       SyncStatus.idle => (SettingsIconKind.cloudDone, tokens.green),
     };
+  }
+}
+
+/// The "Your data" card: its one row writes the user's tasks to a file and
+/// opens the phone's share sheet with it.
+class _ExportCard extends ConsumerStatefulWidget {
+  const _ExportCard();
+
+  @override
+  ConsumerState<_ExportCard> createState() => _ExportCardState();
+}
+
+class _ExportCardState extends ConsumerState<_ExportCard> {
+  /// True from the tap until the share sheet closes, so that a second tap does
+  /// nothing and a second sheet never opens over the first.
+  bool _busy = false;
+
+  Future<void> _export() async {
+    if (_busy) return;
+    _busy = true;
+    // Taken now: the awaits below can outlive this widget.
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final file = await ref.read(exportServiceProvider).exportTasks();
+      if (file == null) {
+        _say(messenger, 'You have no tasks to export yet.');
+        return;
+      }
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: 'Taskara tasks',
+        ),
+      );
+    } catch (error) {
+      debugPrint('Exporting tasks failed: $error');
+      _say(messenger, 'Could not export your tasks. Try again.');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void _say(ScaffoldMessengerState messenger, String message) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsCard(
+      rows: [
+        SettingsRow(
+          icon: SettingsIconKind.export,
+          label: 'Export my tasks',
+          explanation: 'Save a copy as a file',
+          chevron: true,
+          onTap: _export,
+        ),
+      ],
+    );
   }
 }
 
