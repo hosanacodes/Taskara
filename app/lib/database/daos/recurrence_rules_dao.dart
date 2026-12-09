@@ -33,6 +33,14 @@ class RecurrenceRulesDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// Removes every rule owned by [userId]. The tasks that follow them must be
+  /// removed by then.
+  Future<int> deleteRulesOwnedBy(String userId) {
+    return (delete(recurrenceRulesTable)
+          ..where((r) => r.userId.equals(userId)))
+        .go();
+  }
+
   /// Inserts [rule], or replaces the row with the same id.
   Future<void> upsertRule(RecurrenceRulesTableCompanion rule) {
     return into(recurrenceRulesTable).insertOnConflictUpdate(rule);

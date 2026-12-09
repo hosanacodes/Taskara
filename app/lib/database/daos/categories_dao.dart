@@ -91,6 +91,13 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
         .write(CategoriesTableCompanion(userId: Value(toUserId)));
   }
 
+  /// Removes every category row owned by [userId], deleted or not. Nothing is
+  /// queued for sync.
+  Future<int> deleteCategoriesOwnedBy(String userId) {
+    return (delete(categoriesTable)..where((c) => c.userId.equals(userId)))
+        .go();
+  }
+
   /// Removes a category row locally. Nothing is queued for sync.
   Future<int> hardDeleteCategory(String id) {
     return (delete(categoriesTable)..where((c) => c.id.equals(id))).go();

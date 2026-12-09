@@ -11,6 +11,21 @@ import '../../widgets/taskara/taskara_auth_widgets.dart';
 /// What a form screen is waiting for.
 enum AuthTask { form, google }
 
+/// Said after a sign-in that brought back an account deleted within its grace
+/// period.
+const String accountRestoredMessage = 'Welcome back. Your account was restored.';
+
+/// Shows [message] in the app's themed floating snackbar. It belongs to
+/// [messenger], the app's, so it is still there once the screen that asked for
+/// it has been left.
+void showAuthNotice(ScaffoldMessengerState messenger, String message) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+}
+
 /// What email sign-in and create account share: running a sign-in, what the
 /// buttons show meanwhile, the error snackbar and the back button.
 mixin AuthFormActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
@@ -20,8 +35,10 @@ mixin AuthFormActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   AuthTask? get pending => _pending;
   bool get busy => _pending != null;
 
-  /// Signs in or registers with what is in the form.
-  Future<void> submitForm(Future<void> Function(AuthNotifier auth) action) {
+  /// Signs in or registers with what is in the form. An [action] that returns
+  /// true has brought back a deleted account, which is said once the dashboard
+  /// is open.
+  Future<void> submitForm(Future<Object?> Function(AuthNotifier auth) action) {
     return _run(
       AuthTask.form,
       action,
@@ -65,15 +82,18 @@ mixin AuthFormActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   Future<void> _run(
     AuthTask task,
-    Future<void> Function(AuthNotifier auth) action,
+    Future<Object?> Function(AuthNotifier auth) action,
     String Function(Object error) message,
   ) async {
     if (busy) return;
     setState(() => _pending = task);
+    // Taken now: the dashboard takes this screen's place.
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      await action(ref.read(authStateProvider.notifier));
+      final restored = await action(ref.read(authStateProvider.notifier));
       // Google returns without signing in when its chooser is closed.
       if (mounted && ref.read(authStateProvider).isAuthenticated) {
+        if (restored == true) showAuthNotice(messenger, accountRestoredMessage);
         context.go(AppRoutes.dashboard);
       }
     } catch (error) {

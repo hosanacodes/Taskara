@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../repositories/account_repository.dart';
 import '../services/api_client.dart';
+import '../services/reminder_scheduler.dart';
 import 'category_providers.dart';
+import 'notification_providers.dart' show sharedPreferencesProvider;
+import 'task_providers.dart' show appDatabaseProvider;
 
 // ── Secure storage provider ───────────────────────────────────────────────────
 
@@ -124,9 +129,20 @@ class AuthState {
   }
 }
 
+// ── Account repository provider ───────────────────────────────────────────────
+
+/// What deleting an account removes from this phone.
+final accountRepositoryProvider = Provider<AccountRepository>((ref) {
+  return AccountRepository(
+    ref.read(appDatabaseProvider),
+    ref.read(sharedPreferencesProvider),
+  );
+});
+
 // ── Auth failure ──────────────────────────────────────────────────────────────
 
-/// An email sign-in or register request that failed, with the message to show.
+/// A sign-in, register or delete-account request that failed, with the message
+/// to show.
 class AuthFailure implements Exception {
   const AuthFailure(this.message);
 
@@ -198,17 +214,20 @@ class AuthNotifier extends Notifier<AuthState> {
 
   // ── Google Sign-In ────────────────────────────────────────────────────────
 
-  Future<void> signInWithGoogle() async {
+  /// Signs in with Google. Returns true when the server brought back an account
+  /// that was deleted and still within its grace period, and false otherwise,
+  /// also when the person closed Google's account chooser and nothing happened.
+  Future<bool> signInWithGoogle() async {
     try {
       final account = await _google.signIn();
-      if (account == null) return; // user cancelled
+      if (account == null) return false; // user cancelled
 
       final googleAuth = await account.authentication;
       final idToken    = googleAuth.idToken;
       if (idToken == null) throw Exception('Google did not return an ID token');
 
       final response = await _dio.post('/auth/google', data: {'id_token': idToken});
-      await _handleTokenResponse(
+      return await _handleTokenResponse(
         response.data,
         displayName: account.displayName,
         email:       account.email,
@@ -222,7 +241,9 @@ class AuthNotifier extends Notifier<AuthState> {
 
   // ── Email / Password Login ────────────────────────────────────────────────
 
-  Future<void> signInWithEmail({
+  /// Signs in with an email and password. Returns true when the server brought
+  /// back an account that was deleted and still within its grace period.
+  Future<bool> signInWithEmail({
     required String email,
     required String password,
   }) async {
@@ -231,7 +252,7 @@ class AuthNotifier extends Notifier<AuthState> {
         'email':    email,
         'password': password,
       });
-      await _handleTokenResponse(response.data, email: email);
+      return await _handleTokenResponse(response.data, email: email);
     } on DioException catch (e) {
       throw AuthFailure(_parseDioError(e));
     }
@@ -351,9 +372,51 @@ class AuthNotifier extends Notifier<AuthState> {
     state = const AuthState.unauthenticated();
   }
 
+  // ── Delete account ────────────────────────────────────────────────────────
+
+  static const _deleteFailedMessage = 'Could not delete your account. Try again.';
+
+  /// Deletes the signed-in account. The server keeps it for a grace period,
+  /// during which signing in brings it back. Once it has answered, this phone
+  /// forgets the account: its reminders are cancelled, its tasks and the rest
+  /// of its data are removed, and the person is signed out as by [signOut].
+  ///
+  /// If the server cannot be reached, or does not accept the request, nothing
+  /// changes: the person stays signed in with everything in place, and this
+  /// throws an [AuthFailure] with the message to show.
+  ///
+  /// Once the server has accepted the request, the sign-out always happens,
+  /// even if removing the data fails: the account is gone, and staying signed
+  /// in to it would only fail. Rows left behind belong to no signed-in user,
+  /// and are logged.
+  Future<void> deleteAccount() async {
+    final userId = state.userId;
+    if (!state.isAuthenticated || userId == null) {
+      throw const AuthFailure(_deleteFailedMessage);
+    }
+
+    try {
+      await _dio.delete('/auth/account');
+    } catch (error) {
+      debugPrint('Deleting the account failed: $error');
+      throw const AuthFailure(_deleteFailedMessage);
+    }
+
+    // A reminder for a task that is gone must not outlive it.
+    await ref.read(reminderSchedulerProvider).cancelAll();
+    try {
+      await ref.read(accountRepositoryProvider).removeLocalAccountData(userId);
+    } catch (error) {
+      debugPrint("Removing the deleted account's data failed: $error");
+    }
+    await signOut();
+  }
+
   // ── Private helpers ───────────────────────────────────────────────────────
 
-  Future<void> _handleTokenResponse(
+  /// Signs in with the tokens in [data]. Returns whether the server says it
+  /// restored the account: the response's optional `restored` flag.
+  Future<bool> _handleTokenResponse(
     Map<String, dynamic> data, {
     String? displayName,
     String? email,
@@ -375,6 +438,7 @@ class AuthNotifier extends Notifier<AuthState> {
       displayName:  _nameOrNull(displayName) ?? _nameOrNull(data['name']),
       email:        email,
     );
+    return data['restored'] == true;
   }
 
   /// [value] trimmed, or null when it is not a name.

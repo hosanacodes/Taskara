@@ -66,6 +66,16 @@ Future<void> showSignOutSheet(BuildContext context) {
   );
 }
 
+/// Opens the "Delete your account?" sheet. "Keep my account", a tap outside and
+/// system back close it and change nothing. "Delete account" deletes the
+/// account: the sheet stays open, and cannot be closed, until that is done.
+Future<void> showDeleteAccountSheet(BuildContext context) {
+  return showTaskaraSheet<void>(
+    context,
+    builder: (_) => const _DeleteAccountSheet(),
+  );
+}
+
 /// The title, the line under it, what the sheet is for and its button: the
 /// layout and the flat fill of the repeating task's delete sheet.
 class _PickerSheet extends StatelessWidget {
@@ -418,6 +428,168 @@ class _SignOutSheetState extends ConsumerState<_SignOutSheet> {
             const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
             _QuietTextButton(label: 'Stay signed in', onTap: _stay),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Said on the welcome screen once the account has been deleted.
+const String _accountDeletedMessage =
+    'Your account will be removed in 30 days. Sign in before then to keep it.';
+
+/// "Delete your account?", laid out as the delete-account mockup's sheet is,
+/// and as the delete-category confirmation is.
+class _DeleteAccountSheet extends ConsumerStatefulWidget {
+  const _DeleteAccountSheet();
+
+  @override
+  ConsumerState<_DeleteAccountSheet> createState() =>
+      _DeleteAccountSheetState();
+}
+
+class _DeleteAccountSheetState extends ConsumerState<_DeleteAccountSheet> {
+  /// True from the press of "Delete account" until the delete has failed or
+  /// the sheet has gone. Both buttons do nothing meanwhile, and so does every
+  /// way of closing the sheet.
+  bool _deleting = false;
+
+  /// Set once "Keep my account" has been pressed, so that a second press can
+  /// neither close whatever is under the sheet nor start a delete.
+  bool _closing = false;
+
+  /// Why the last delete failed, shown above the buttons; null before one has.
+  String? _failure;
+
+  void _keep() {
+    if (_deleting || _closing) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _delete() async {
+    if (_deleting || _closing) return;
+    setState(() {
+      _deleting = true;
+      _failure = null;
+    });
+    // Taken now: the sheet, and the page under it, are gone by the time the
+    // delete is done.
+    final auth = ref.read(authProvider.notifier);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await auth.deleteAccount();
+    } catch (error) {
+      debugPrint('Deleting the account failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _deleting = false;
+        _failure = error is AuthFailure
+            ? error.message
+            : 'Could not delete your account. Try again.';
+      });
+      return;
+    }
+    // The router takes the signed-in screens' place with the welcome screen,
+    // which shows the message: it belongs to the app's messenger, not to this
+    // sheet or the page under it.
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(_accountDeletedMessage),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    // The router may have taken the sheet away already.
+    if (mounted) navigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final failure = _failure;
+
+    return PopScope(
+      canPop: !_deleting,
+      child: TaskaraSheet.short(
+        child: Padding(
+          padding: TaskaraMetrics.deleteSheetPadding +
+              EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  'Delete your account?',
+                  style: TaskaraText.sheetTitle.copyWith(color: tokens.ink),
+                ),
+              ),
+              const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
+              Text(
+                'Your account and everything synced to it will be permanently '
+                'removed after a 30-day grace period. This cannot be undone '
+                'after that.',
+                style: TaskaraText.sheetBody.copyWith(color: tokens.mut),
+              ),
+              if (failure != null) ...[
+                const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
+                // The line the category sheet shows under a name that needs
+                // fixing.
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    failure,
+                    style: TaskaraText.fieldError.copyWith(color: tokens.red),
+                  ),
+                ),
+              ],
+              const SizedBox(height: TaskaraMetrics.deleteSheetActionsTop),
+              SheetActionButton.primary(label: 'Keep my account', onTap: _keep),
+              const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
+              _RedTextButton(
+                label: _deleting ? 'Deleting...' : 'Delete account',
+                onTap: _delete,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A red text button under a sheet's main one, as "Delete account" is drawn on
+/// the delete-account mockup's sheet: the delete-category sheet's.
+class _RedTextButton extends StatelessWidget {
+  const _RedTextButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(TaskaraMetrics.sheetActionRadius),
+          child: SizedBox(
+            height: TaskaraMetrics.deleteSheetRowHeight,
+            child: Center(
+              child: Text(
+                label,
+                style: TaskaraText.sheetTextAction.copyWith(color: tokens.red),
+              ),
+            ),
+          ),
         ),
       ),
     );

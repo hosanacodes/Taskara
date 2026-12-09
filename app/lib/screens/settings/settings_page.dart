@@ -34,8 +34,8 @@ const String _noName = '—';
 ///
 /// The profile card, Sync now, the switch and the rows for the theme, the start
 /// of the day, the categories, the default reminder, the morning summary's time,
-/// Export my tasks and Sign out work; the other rows show their real value and
-/// open nothing yet.
+/// Export my tasks, Sign out and Delete account work; the other rows show their
+/// real value and open nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -181,12 +181,13 @@ class SettingsPage extends ConsumerWidget {
                         explanation: 'Your tasks stay on this phone',
                         onTap: () => showSignOutSheet(context),
                       ),
-                      const SettingsRow(
+                      SettingsRow(
                         icon: SettingsIconKind.bin,
                         label: 'Delete account',
                         explanation: 'Remove your account and synced tasks',
                         chevron: true,
                         destructive: true,
+                        onTap: () => showDeleteAccountSheet(context),
                       ),
                     ],
                   ),
