@@ -31,8 +31,8 @@ const String _noName = '—';
 /// preferences in groups.
 ///
 /// The profile card, Sync now, the switch and the rows for the theme, the start
-/// of the day, the default reminder and the morning summary's time work; the
-/// other rows show their real value and open nothing yet.
+/// of the day, the categories, the default reminder and the morning summary's
+/// time work; the other rows show their real value and open nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -116,6 +116,7 @@ class SettingsPage extends ConsumerWidget {
                       label: 'Categories',
                       value: categoryCount?.toString(),
                       chevron: true,
+                      onTap: () => context.push(AppRoutes.settingsCategories),
                     ),
                     SettingsRow(
                       icon: SettingsIconKind.reminder,

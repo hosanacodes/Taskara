@@ -25,9 +25,31 @@ Future<String?> showNewCategorySheet(BuildContext context) {
   );
 }
 
+/// Opens the short sheet that edits [category]: the same sheet as the new one,
+/// filled in. Its "Delete category" closes it and asks before deleting.
+Future<void> showEditCategorySheet(
+  BuildContext context,
+  Category category,
+) async {
+  final delete = await showTaskaraSheet<bool>(
+    context,
+    builder: (_) => _NewCategorySheet(editing: category),
+  );
+  if (delete != true || !context.mounted) return;
+  await showTaskaraSheet<void>(
+    context,
+    builder: (_) => _DeleteCategorySheet(category: category),
+  );
+}
+
 /// The colour a category made with [kind] takes.
 Color _colourOf(CategoryArtKind kind) =>
     TaskaraAccents.categoryColours[kind.index];
+
+/// The art [category] shows: its saved icon, or what its name gives it.
+CategoryArtKind _kindOf(Category category) =>
+    categoryArtFor(category, fallback: _colourOf(CategoryArtKind.checklist))
+        .kind;
 
 /// [colour] as a category saves it, e.g. '#42A5F5'.
 String _hex(Color colour) {
@@ -35,8 +57,12 @@ String _hex(Color colour) {
   return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
 }
 
+/// The sheet that makes a category and, with [editing], changes one.
 class _NewCategorySheet extends ConsumerStatefulWidget {
-  const _NewCategorySheet();
+  const _NewCategorySheet({this.editing});
+
+  /// The category being changed; null for a new one.
+  final Category? editing;
 
   @override
   ConsumerState<_NewCategorySheet> createState() => _NewCategorySheetState();
@@ -49,13 +75,38 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
 
   late CategoryArtKind _kind;
 
+  /// The art the sheet opened on, when editing.
+  CategoryArtKind? _openedKind;
+
   /// Set once "Add category" has been taken up, so that it is taken up once.
   bool _saving = false;
+
+  /// Set when "Save changes" found the name on another category, until the name
+  /// changes.
+  bool _nameTaken = false;
+
+  /// The name the field held at the last change, to tell a change of the text
+  /// from a move of the cursor.
+  String _lastName = '';
+
+  bool get _isEdit => widget.editing != null;
 
   @override
   void initState() {
     super.initState();
-    _kind = _firstUnused(_categories);
+    final editing = widget.editing;
+    if (editing == null) {
+      _kind = _firstUnused(_categories);
+      return;
+    }
+    _kind = _kindOf(editing);
+    _openedKind = _kind;
+    _lastName = editing.name;
+    _name.value = TextEditingValue(
+      text: editing.name,
+      selection: TextSelection.collapsed(offset: editing.name.length),
+    );
+    _name.addListener(_nameChanged);
   }
 
   @override
@@ -71,15 +122,28 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
   /// The first art that none of [categories] shows, or the first of all when
   /// each is shown.
   static CategoryArtKind _firstUnused(List<Category> categories) {
-    final shown = {
-      for (final category in categories)
-        categoryArtFor(category, fallback: _colourOf(CategoryArtKind.checklist))
-            .kind,
-    };
+    final shown = {for (final category in categories) _kindOf(category)};
     return CategoryArtKind.values.firstWhere(
       (kind) => !shown.contains(kind),
       orElse: () => CategoryArtKind.values.first,
     );
+  }
+
+  void _nameChanged() {
+    if (_name.text == _lastName) return;
+    _lastName = _name.text;
+    if (_nameTaken) setState(() => _nameTaken = false);
+  }
+
+  /// Whether the button can be pressed with [text] in the name field. A new
+  /// category needs a name; a changed one a name that is not empty and a change
+  /// from what the sheet opened on.
+  bool _ready(String text) {
+    final name = text.trim();
+    if (name.isEmpty) return false;
+    final editing = widget.editing;
+    if (editing == null) return true;
+    return name != editing.name.trim() || _kind != _openedKind;
   }
 
   Future<void> _add() async {
@@ -118,12 +182,58 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
     }
   }
 
-  void _showFailure() {
+  /// Takes up "Save changes": keeps the new name, art and colour, unless
+  /// another category has the name.
+  Future<void> _save() async {
+    final editing = widget.editing;
+    final name = _name.text.trim();
+    if (editing == null || _saving || !_ready(name)) return;
+
+    final key = name.toLowerCase();
+    final taken = _categories.any(
+      (category) =>
+          category.id != editing.id &&
+          category.name.trim().toLowerCase() == key,
+    );
+    if (taken) {
+      setState(() => _nameTaken = true);
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await ref.read(categoryNotifierProvider.notifier).updateCategory(
+            editing.copyWith(
+              name: name,
+              colour: _hex(_colourOf(_kind)),
+              icon: _kind.name,
+            ),
+          );
+    } catch (error) {
+      debugPrint('Saving a category failed: $error');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _showFailure("Couldn't save changes. Try again.");
+      return;
+    }
+    // Not if the sheet is already on its way out.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  /// Closes the sheet, asking its opener to ask whether to delete.
+  void _delete() {
+    if (_saving) return;
+    Navigator.of(context).pop(true);
+  }
+
+  void _showFailure([String message = "Couldn't add category. Try again."]) {
     _messenger.currentState
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: const Text("Couldn't add category. Try again."),
+          content: Text(message),
           // Clear of the button, so that it can be pressed again.
           behavior: SnackBarBehavior.floating,
           margin: EdgeInsets.fromLTRB(
@@ -211,7 +321,7 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        'New category',
+                        _isEdit ? 'Edit category' : 'New category',
                         style: TaskaraText.newCategoryTitle.copyWith(
                           color: tokens.ink,
                         ),
@@ -219,7 +329,16 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
                     ),
                   ),
                   const SizedBox(height: TaskaraMetrics.newCategoryNameCardTop),
-                  _NameCard(controller: _name, focusNode: _nameFocus),
+                  _NameCard(
+                    controller: _name,
+                    focusNode: _nameFocus,
+                    // Editing a name is not what the sheet is mostly for, and
+                    // the keyboard would cover "Delete category".
+                    autofocus: !_isEdit,
+                    errorText: _nameTaken
+                        ? 'You already have a category with this name.'
+                        : null,
+                  ),
                   const SizedBox(height: TaskaraMetrics.detailCardGap),
                   _IconCard(selected: _kind, onSelect: _choose),
                 ],
@@ -234,11 +353,26 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
               // Nothing while the keyboard covers the system's inset.
               padding.bottom + MediaQuery.paddingOf(context).bottom,
             ),
-            // A node of its own, or a screen reader takes the whole sheet, which
-            // listens for pulls, to be the button.
-            child: Semantics(
-              container: true,
-              child: _AddButton(name: _name, onAdd: _add),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // A node of its own, or a screen reader takes the whole sheet,
+                // which listens for pulls, to be the button.
+                Semantics(
+                  container: true,
+                  child: _SaveButton(
+                    name: _name,
+                    label: _isEdit ? 'Save changes' : 'Add category',
+                    isReady: _ready,
+                    onTap: _isEdit ? _save : _add,
+                  ),
+                ),
+                if (_isEdit) ...[
+                  const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
+                  _RedTextButton(label: 'Delete category', onTap: _delete),
+                ],
+              ],
             ),
           ),
         ],
@@ -247,17 +381,27 @@ class _NewCategorySheetState extends ConsumerState<_NewCategorySheet> {
   }
 }
 
-/// "Name" over the field it is typed in, focused as the sheet opens.
+/// "Name" over the field it is typed in, focused as the sheet opens unless
+/// [autofocus] is false. A line under the field says what is wrong with the
+/// name, when [errorText] is given.
 class _NameCard extends StatelessWidget {
-  const _NameCard({required this.controller, required this.focusNode});
+  const _NameCard({
+    required this.controller,
+    required this.focusNode,
+    this.autofocus = true,
+    this.errorText,
+  });
 
   final TextEditingController controller;
   final FocusNode focusNode;
+  final bool autofocus;
+  final String? errorText;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final style = TaskaraText.newCategoryField.copyWith(color: tokens.ink);
+    final errorText = this.errorText;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -277,7 +421,7 @@ class _NameCard extends StatelessWidget {
             TextField(
               controller: controller,
               focusNode: focusNode,
-              autofocus: true,
+              autofocus: autofocus,
               keyboardType: TextInputType.text,
               textInputAction: TextInputAction.done,
               textCapitalization: TextCapitalization.sentences,
@@ -295,6 +439,17 @@ class _NameCard extends StatelessWidget {
               ),
               decoration: const InputDecoration.collapsed(hintText: null),
             ),
+            if (errorText != null) ...[
+              const SizedBox(height: TaskaraMetrics.fieldErrorGap),
+              // The line the auth fields show under a field that needs fixing.
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  errorText,
+                  style: TaskaraText.fieldError.copyWith(color: tokens.red),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -390,28 +545,140 @@ class _IconChoice extends StatelessWidget {
   }
 }
 
-/// "Add category", dimmed and off until the name says something.
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.name, required this.onAdd});
+/// "Add category" or "Save changes", dimmed and off until [isReady] says the
+/// sheet has something to take up for the name it is given.
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({
+    required this.name,
+    required this.label,
+    required this.isReady,
+    required this.onTap,
+  });
 
   final TextEditingController name;
-  final VoidCallback onAdd;
+  final String label;
+  final bool Function(String name) isReady;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: name,
       builder: (context, value, _) {
-        final ready = value.text.trim().isNotEmpty;
+        final ready = isReady(value.text);
         return Opacity(
           opacity: ready ? 1 : TaskaraMetrics.taskFormDisabledOpacity,
           child: SheetActionButton.primary(
-            label: 'Add category',
-            onTap: ready ? onAdd : null,
+            label: label,
+            onTap: ready ? onTap : null,
             flat: !ready,
           ),
         );
       },
+    );
+  }
+}
+
+/// A red text button under a sheet's main one, as "Delete account" is drawn
+/// on the delete-account mockup's sheet.
+class _RedTextButton extends StatelessWidget {
+  const _RedTextButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Semantics(
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(TaskaraMetrics.sheetActionRadius),
+          child: SizedBox(
+            height: TaskaraMetrics.deleteSheetRowHeight,
+            child: Center(
+              child: Text(
+                label,
+                style: TaskaraText.sheetTextAction.copyWith(color: tokens.red),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Delete this category?", laid out as the delete-account mockup's sheet is.
+class _DeleteCategorySheet extends ConsumerStatefulWidget {
+  const _DeleteCategorySheet({required this.category});
+
+  final Category category;
+
+  @override
+  ConsumerState<_DeleteCategorySheet> createState() =>
+      _DeleteCategorySheetState();
+}
+
+class _DeleteCategorySheetState extends ConsumerState<_DeleteCategorySheet> {
+  /// Set once a button has been pressed, so that a second press cannot close
+  /// whatever is under the sheet.
+  bool _closing = false;
+
+  void _keep() {
+    if (_closing) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _delete() async {
+    if (_closing) return;
+    _closing = true;
+    // Read before the sheet goes, which takes its ref with it.
+    final categories = ref.read(categoryNotifierProvider.notifier);
+    Navigator.of(context).pop();
+    try {
+      await categories.deleteCategory(widget.category.id);
+    } catch (error) {
+      debugPrint('Deleting a category failed: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return TaskaraSheet.short(
+      child: Padding(
+        padding: TaskaraMetrics.deleteSheetPadding +
+            EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Delete this category?',
+                style: TaskaraText.sheetTitle.copyWith(color: tokens.ink),
+              ),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetBodyTop),
+            Text(
+              'Tasks in it are kept, without a category.',
+              style: TaskaraText.sheetBody.copyWith(color: tokens.mut),
+            ),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionsTop),
+            SheetActionButton.primary(label: 'Keep category', onTap: _keep),
+            const SizedBox(height: TaskaraMetrics.deleteSheetActionGap),
+            _RedTextButton(label: 'Delete category', onTap: _delete),
+          ],
+        ),
+      ),
     );
   }
 }

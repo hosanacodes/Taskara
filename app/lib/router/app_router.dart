@@ -23,6 +23,7 @@ import '../screens/calendar/calendar_screen.dart';
 import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
+import '../screens/settings/settings_categories_screen.dart';
 import '../screens/settings/settings_page.dart';
 
 // ── Debug-only screens ────────────────────────────────────────────────────────
@@ -48,6 +49,9 @@ abstract class AppRoutes {
   static const String calendarDay   = '/calendar/day';
   static const String calendarWeek  = '/calendar/week';
   static const String calendarMonth = '/calendar/month';
+
+  // Opened from Settings, inside the shell, so the bottom nav stays
+  static const String settingsCategories = '/settings/categories';
 
   // Opened from the dashboard, outside the shell
   static const String overdueList = '/overdue';
@@ -267,13 +271,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
 
-          // Settings
+          // Settings, and the Categories screen over it. The screen is a child
+          // route, so it always has Settings under it to go back to.
           GoRoute(
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _tabPage(
               state,
               const SettingsPage(),
             ),
+            routes: [
+              GoRoute(
+                path: 'categories', // AppRoutes.settingsCategories
+                pageBuilder: (context, state) => _horizontalSlide(
+                  state,
+                  const SettingsCategoriesScreen(),
+                ),
+              ),
+            ],
           ),
         ],
       ),

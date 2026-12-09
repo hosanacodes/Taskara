@@ -24,6 +24,35 @@ abstract class SettingsMetrics {
   /// How far the last row scrolls clear of the bottom nav.
   static const double bottomClear = 20;
 
+  // ── Screen header ─────────────────────────────────────────────────────────
+
+  /// The back chevron's tap area, which is also the header's height. It is the
+  /// size of the square the mockup draws behind the chevron: 42 and its 1 px
+  /// border on each side. The chevron sits in the middle.
+  static const double backTapSize = 44;
+
+  /// From the screen's edge to the back square, and from the square to the
+  /// title.
+  static const double headerSide = TaskaraMetrics.screenMarginCard;
+  static const double headerTitleGap = 12;
+
+  /// From the bottom of the header to the card under it.
+  static const double headerToCard = 18;
+
+  // ── Rows of a list of things, such as the categories ──────────────────────
+
+  static const double listRowHeight = 52;
+  static const double listPaddingLeft = 12;
+
+  /// The width the row's picture is centred in, and the picture's own size.
+  static const double listIconBox = 28;
+  static const double listArtWidth = 26;
+  static const double listArtHeight = 23;
+
+  /// Where such a row's hairline starts, from the card's inner left edge.
+  static const double listHairlineInset =
+      listPaddingLeft + listIconBox + iconToText;
+
   // ── Group heading ─────────────────────────────────────────────────────────
 
   static const double headingTop = 18;
@@ -145,6 +174,17 @@ enum SettingsIconKind {
     stroke: 2.4,
   ),
 
+  /// The back chevron of a screen's header.
+  back(
+    '<path d="M15 5l-7 7 7 7"/>',
+    stroke: 2.4,
+  ),
+  plus(
+    '<path d="M12 5v14M5 12h14"/>',
+    size: 16,
+    stroke: 2.6,
+  ),
+
   // The backup line's cloud: bare, then with a mark for each state.
   cloud(_cloudShape, size: 18),
   cloudDone(
@@ -234,6 +274,74 @@ class SettingsGroupHeading extends StatelessWidget {
             height: SettingsMetrics.headingLineHeight /
                 SettingsMetrics.headingFontSize,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The top of a screen opened from Settings: a bare back chevron and the
+/// [title], placed as the Categories mockup places them. The mockup's square
+/// behind the chevron is left out.
+///
+/// It spans the screen's width, so a screen gives it no side padding of its
+/// own, and is [SettingsMetrics.backTapSize] high: the chevron's tap area is
+/// the square the mockup draws, in the same place.
+class SettingsScreenHeader extends StatelessWidget {
+  const SettingsScreenHeader({
+    super.key,
+    required this.title,
+    required this.onBack,
+  });
+
+  final String title;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return SizedBox(
+      height: SettingsMetrics.backTapSize,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: SettingsMetrics.headerSide,
+        ),
+        child: Row(
+          children: [
+            Semantics(
+              button: true,
+              label: 'Back',
+              child: SizedBox.square(
+                dimension: SettingsMetrics.backTapSize,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: onBack,
+                    customBorder: const CircleBorder(),
+                    child: Center(
+                      child: SettingsIcon(
+                        SettingsIconKind.back,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: SettingsMetrics.headerTitleGap),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TaskaraText.greeting.copyWith(color: tokens.ink),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
