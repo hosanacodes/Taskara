@@ -159,12 +159,6 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   ));
 });
 
-/// Single task by ID — watched by Task Detail screen.
-final taskByIdProvider =
-    StreamProvider.family<Task?, String>((ref, taskId) {
-  return ref.watch(taskRepositoryProvider).watchTaskById(taskId);
-});
-
 /// Task by ID that notifies on every emission; [Task] equality by id hides some.
 final taskDetailProvider =
     StreamProvider.family<TaskDetailSnapshot?, String>((ref, taskId) {
@@ -172,64 +166,6 @@ final taskDetailProvider =
       .watch(taskRepositoryProvider)
       .watchTaskById(taskId)
       .map((task) => task == null ? null : TaskDetailSnapshot(task));
-});
-
-// ── Search providers ──────────────────────────────────────────────────────────
-
-/// Holds the current search query string.
-class SearchQueryNotifier extends Notifier<String> {
-  @override
-  String build() => '';
-
-  void set(String query) => state = query;
-  void clear() => state = '';
-}
-
-final searchQueryProvider =
-    NotifierProvider<SearchQueryNotifier, String>(SearchQueryNotifier.new);
-
-/// Holds the active filter state for the Search screen.
-class SearchFiltersNotifier extends Notifier<TaskFilters> {
-  @override
-  TaskFilters build() => const TaskFilters();
-
-  void set(TaskFilters filters) => state = filters;
-
-  void updateStatus(String? status) =>
-      state = state.copyWith(status: status);
-
-  void updatePriority(String? priority) =>
-      state = state.copyWith(priority: priority);
-
-  void updateCategory(String? categoryId) =>
-      state = state.copyWith(categoryId: categoryId);
-
-  void clear() => state = const TaskFilters();
-}
-
-final searchFiltersProvider =
-    NotifierProvider<SearchFiltersNotifier, TaskFilters>(SearchFiltersNotifier.new);
-
-/// Search results — recomputes when query, filters, or user changes.
-final searchResultsProvider = FutureProvider<List<Task>>((ref) async {
-  final query   = ref.watch(searchQueryProvider);
-  final filters = ref.watch(searchFiltersProvider);
-  final userId  = _userId(ref);
-
-  if (query.isEmpty && filters.isEmpty) return [];
-
-  final repo = ref.read(taskRepositoryProvider);
-
-  if (query.isNotEmpty) {
-    return repo.searchTasks(query, userId);
-  }
-
-  return repo.filterTasks(
-    userId:     userId,
-    status:     filters.status,
-    priority:   filters.priority,
-    categoryId: filters.categoryId,
-  );
 });
 
 // ── Action notifier ───────────────────────────────────────────────────────────
@@ -323,28 +259,3 @@ class TaskNotifier extends AsyncNotifier<void> {
 /// The task notifier — screens use this to create, update, delete tasks.
 final taskNotifierProvider =
     AsyncNotifierProvider<TaskNotifier, void>(TaskNotifier.new);
-
-// ── Filter model ──────────────────────────────────────────────────────────────
-
-/// Holds the active filter state for the Search screen.
-class TaskFilters {
-  final String? status;
-  final String? priority;
-  final String? categoryId;
-
-  const TaskFilters({this.status, this.priority, this.categoryId});
-
-  bool get isEmpty => status == null && priority == null && categoryId == null;
-
-  TaskFilters copyWith({
-    String? status,
-    String? priority,
-    String? categoryId,
-  }) {
-    return TaskFilters(
-      status:     status     ?? this.status,
-      priority:   priority   ?? this.priority,
-      categoryId: categoryId ?? this.categoryId,
-    );
-  }
-}

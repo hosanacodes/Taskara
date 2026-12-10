@@ -1605,6 +1605,102 @@ abstract class TaskaraMetrics {
   static const double sheetRadioRingWidth = 2;
   static const double sheetRadioRingOpacity = 0.7;
 
+  // ── Search ────────────────────────────────────────────────────────────────
+  // From the Search mockups. A tile's art sits in a row tile: [rowTileSize]
+  // with [radiusRowTile].
+
+  static const double searchFieldHeight = 52;
+  static const double searchFieldRadius = 18;
+  static const double searchFieldSidePadding = 14;
+
+  /// Between the field's magnifier, its text and its clear button.
+  static const double searchFieldGap = 10;
+
+  static const double searchIconSize = 20;
+  static const double searchClearSize = 24;
+  static const double searchClearIconSize = 12;
+
+  /// Round a section label: above it, at its sides, and down to its tiles.
+  static const EdgeInsets searchLabelPadding =
+      EdgeInsets.fromLTRB(6, 16, 6, 10);
+
+  /// Between two tiles, across and down.
+  static const double searchGridGap = 10;
+
+  static const double searchTileRadius = 22;
+
+  /// Inside a tile's border.
+  static const EdgeInsets searchTilePadding =
+      EdgeInsets.fromLTRB(6, 14, 6, 13);
+
+  /// Above a tile's name, and above its count.
+  static const double searchTileNameTop = 10;
+  static const double searchTileCountTop = 1;
+
+  /// The open tile's chip in the field. Its ends are round, and its cross is
+  /// [searchClearIconSize].
+  static const double searchChipHeight = 32;
+  static const EdgeInsets searchChipPadding =
+      EdgeInsets.only(left: 12, right: 8);
+  static const double searchChipGap = 6;
+
+  /// Not in the mockup: a long name is cut off here, so words can still be
+  /// typed beside the chip.
+  static const double searchChipMaxWidth = 200;
+
+  /// The sliders beside "Filter and sort".
+  static const double searchFilterIconSize = 16;
+  static const double searchFilterIconGap = 6;
+
+  /// Inside the results card's border; the card's corners are
+  /// [radiusSectionCard].
+  static const EdgeInsets searchResultsPadding =
+      EdgeInsets.symmetric(horizontal: 16, vertical: 4);
+
+  /// Nothing found: the art well under the field, then three lines.
+  static const double searchEmptyTop = 96;
+  static const double searchEmptySidePadding = 24;
+  static const double searchEmptyArtSize = 112;
+  static const double searchEmptyArtRadius = 34;
+  static const double searchEmptyIconSize = 64;
+  static const double searchEmptyTitleTop = 24;
+  static const double searchEmptyTitleSpacing = -0.2; // -0.01em
+  static const double searchEmptyLineTop = 6;
+  static const double searchEmptyLineHeight = 1.4;
+  static const double searchEmptyLinkTop = 20;
+
+  /// How far "Clear search" takes taps above and below its words.
+  static const double searchEmptyLinkReach = 12;
+
+  /// The filter and sort sheet: its fill in dark, which no token holds, and
+  /// the space round its content, from under the handle down.
+  static const Color searchFilterDarkFill = Color(0xFF1C2046);
+  static const EdgeInsets searchFilterPadding =
+      EdgeInsets.fromLTRB(20, 16, 20, 26);
+  static const double searchFilterTitleSpacing = -0.2; // -0.01em
+
+  /// How far "Clear all" takes taps above, below and left of its words.
+  static const double searchFilterClearReach = 12;
+
+  /// Above each group, under its label, and between two pills.
+  static const double searchFilterGroupTop = 18;
+  static const double searchFilterLabelGap = 9;
+  static const double searchFilterPillGap = 8;
+
+  /// A pill's ends are round.
+  static const double searchFilterPillHeight = 38;
+  static const double searchFilterPillSidePadding = 15;
+
+  static const double searchFilterButtonTop = 24;
+  static const double searchFilterButtonHeight = 54;
+  static const List<BoxShadow> searchFilterButtonShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 8),
+      blurRadius: 18,
+    ),
+  ];
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits

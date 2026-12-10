@@ -229,6 +229,15 @@ class TaskRepository {
     return _db.tasksDao.watchHasAnyTask(userId);
   }
 
+  /// Stream of every non-deleted task of [userId], any status, without their
+  /// tags, sub-tasks or repeat rules, so they must not be saved back with
+  /// [updateTask], which would clear their tags. Powers Search.
+  Stream<List<Task>> watchAllTasks(String userId) {
+    return _db.tasksDao
+        .watchAllTasks(userId)
+        .map((rows) => [for (final row in rows) Task.fromRow(row)]);
+  }
+
   /// Stream of a single task by ID — watched by Task Detail screen. Emits
   /// again when the task, its sub-tasks or its tags change.
   Stream<Task?> watchTaskById(String id) {
@@ -295,12 +304,6 @@ class TaskRepository {
   }
 
   // ── One-shot reads ────────────────────────────────────────────────────────
-
-  /// Search tasks by title for [userId] — used by Search screen.
-  Future<List<Task>> searchTasks(String query, String userId) async {
-    final rows = await _db.tasksDao.searchTasks(query, userId);
-    return Future.wait(rows.map(_hydrate));
-  }
 
   /// Filter tasks by status, priority, category for [userId] — used by Search screen.
   Future<List<Task>> filterTasks({

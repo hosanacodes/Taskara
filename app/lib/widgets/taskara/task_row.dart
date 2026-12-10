@@ -90,6 +90,7 @@ class TaskaraTaskRow extends StatelessWidget {
     required this.secondMeta,
     required this.trailing,
     this.strike,
+    this.titleSpan,
   });
 
   final Widget tile;
@@ -98,6 +99,11 @@ class TaskaraTaskRow extends StatelessWidget {
   final String secondMeta;
   final Widget trailing;
   final Animation<double>? strike;
+
+  /// The title as rich text, shown in place of [title]; its words must be the
+  /// same. Such a row dims as a whole, the strike line with it, because the
+  /// span's own colours would not dim one by one.
+  final InlineSpan? titleSpan;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +136,9 @@ class TaskaraTaskRow extends StatelessWidget {
   Widget _text(BuildContext context, double struck) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final dim = 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck;
-    Color dimmed(Color color) => color.withValues(alpha: color.a * dim);
+    final titleSpan = this.titleSpan;
+    final colorDim = titleSpan == null ? dim : 1.0;
+    Color dimmed(Color color) => color.withValues(alpha: color.a * colorDim);
 
     final titleStyle = TaskaraText.rowTitle.copyWith(color: dimmed(tokens.ink));
     final metaStyle = TaskaraText.meta.copyWith(color: dimmed(tokens.mut2));
@@ -144,39 +152,57 @@ class TaskaraTaskRow extends StatelessWidget {
       );
     }
 
-    return Column(
+    // Its own width times [struck]: the line grows from the left end of the
+    // title to the right end.
+    Widget struckCopy() {
+      return ClipRect(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: struck,
+          // The text is clear: only the strike-through shows, in the full
+          // title colour.
+          child: line(
+            title,
+            titleStyle.copyWith(
+              color: tokens.ink.withValues(alpha: 0),
+              decoration: TextDecoration.lineThrough,
+              decorationColor: tokens.ink,
+              decorationThickness: TaskaraMetrics.taskRowStrikeThickness,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final lines = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Stack(
           clipBehavior: Clip.none,
           children: [
-            line(title, titleStyle),
+            if (titleSpan == null)
+              line(title, titleStyle)
+            else
+              Text.rich(
+                titleSpan,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
             if (struck > 0)
               Positioned(
                 left: 0,
                 top: 0,
+                // A rich title's line stops where the title is cut off.
+                right: titleSpan == null ? null : 0,
                 child: ExcludeSemantics(
-                  child: ClipRect(
-                    // Its own width times [struck]: the line grows from the
-                    // left end of the title to the right end.
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: struck,
-                      // The text is clear: only the strike-through shows, in
-                      // the full title colour.
-                      child: line(
-                        title,
-                        titleStyle.copyWith(
-                          color: tokens.ink.withValues(alpha: 0),
-                          decoration: TextDecoration.lineThrough,
-                          decorationColor: tokens.ink,
-                          decorationThickness:
-                              TaskaraMetrics.taskRowStrikeThickness,
+                  child: titleSpan == null
+                      ? struckCopy()
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: struckCopy(),
                         ),
-                      ),
-                    ),
-                  ),
                 ),
               ),
           ],
@@ -187,5 +213,8 @@ class TaskaraTaskRow extends StatelessWidget {
         line(secondMeta, metaStyle),
       ],
     );
+
+    if (titleSpan == null) return lines;
+    return Opacity(opacity: dim, child: lines);
   }
 }

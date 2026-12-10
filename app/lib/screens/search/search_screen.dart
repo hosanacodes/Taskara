@@ -1,46 +1,32 @@
-// lib/screens/search/search_screen.dart
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
-import 'package:taskara/models/task.dart';
-import 'package:taskara/models/category.dart';
-import 'package:taskara/providers/task_providers.dart';
-import 'package:taskara/providers/category_providers.dart';
-import 'package:taskara/theme/app_colors.dart';
-import 'package:taskara/router/app_router.dart';
-import 'package:taskara/widgets/task_card.dart';
-import 'package:taskara/widgets/status_badge.dart';
-import 'package:taskara/widgets/priority_badge.dart';
-import 'package:taskara/widgets/glass_container.dart';
+import '../../models/category.dart';
+import '../../models/dashboard_data.dart' show buildDashboardData;
+import '../../models/search_data.dart';
+import '../../models/task.dart';
+import '../../models/task_detail_data.dart' show detailDateLabel;
+import '../../providers/category_providers.dart';
+import '../../providers/search_providers.dart';
+import '../../providers/task_providers.dart' show dashboardClockProvider;
+import '../../theme/taskara_metrics.dart';
+import '../../theme/taskara_text.dart';
+import '../../theme/taskara_tokens.dart';
+import '../../widgets/taskara/calendar/category_art.dart';
+import '../../widgets/taskara/search/search_art.dart';
+import '../../widgets/taskara/search/search_filter_sheet.dart';
+import '../../widgets/taskara/search/search_pieces.dart';
+import '../../widgets/taskara/settings/settings_pieces.dart'
+    show SettingsMetrics;
+import '../../widgets/taskara/status_bar_strip.dart';
+import '../../widgets/taskara/taskara_background.dart';
+import '../dashboard/dashboard_screen.dart'
+    show TasksErrorCard, headerTopSpace;
 
-// ── Sort options ──────────────────────────────────────────────────────────────
-
-enum _SortBy { dueDate, priority, created, alphabetical }
-
-extension _SortByLabel on _SortBy {
-  String get label => switch (this) {
-        _SortBy.dueDate      => 'Due Date',
-        _SortBy.priority     => 'Priority',
-        _SortBy.created      => 'Created',
-        _SortBy.alphabetical => 'A – Z',
-      };
-}
-
-// ── Priority order helper ─────────────────────────────────────────────────────
-
-int _priorityOrder(String p) => switch (p) {
-      'urgent' => 0,
-      'high'   => 1,
-      'medium' => 2,
-      _        => 3,
-    };
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Screen
-// ─────────────────────────────────────────────────────────────────────────────
-
+/// The Search tab, at `/search`: the title and the search field over either a
+/// tile for each status and category, or, once something is typed or a tile is
+/// opened, the tasks found.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -49,634 +35,423 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  final _searchCtrl = TextEditingController();
-  _SortBy _sortBy   = _SortBy.dueDate;
+  late final TextEditingController _text;
+  final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
+
+  /// Tasks whose circle was tapped in this search. They stay listed even when
+  /// their new status no longer fits it, until the search changes.
+  final Set<String> _kept = {};
 
   @override
   void initState() {
     super.initState();
-    _searchCtrl.addListener(_onQueryChanged);
-    // Auto-focus the search bar when the tab opens
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) FocusScope.of(context).requestFocus(_focusNode);
-    });
-  }
-
-  final _focusNode = FocusNode();
-
-  void _onQueryChanged() {
-    ref.read(searchQueryProvider.notifier).set(_searchCtrl.text);
+    // The search outlives the page, so the field takes it up again.
+    _text = TextEditingController(text: ref.read(searchCriteriaProvider).query);
   }
 
   @override
   void dispose() {
-    _searchCtrl.removeListener(_onQueryChanged);
-    _searchCtrl.dispose();
-    _focusNode.dispose();
+    _text.dispose();
+    _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _clearQuery() {
-    _searchCtrl.clear();
-    ref.read(searchQueryProvider.notifier).clear();
+  SearchCriteriaNotifier get _criteria =>
+      ref.read(searchCriteriaProvider.notifier);
+
+  void _setQuery(String query) => _criteria.setQuery(query);
+
+  void _clear() {
+    _text.clear();
+    _setQuery('');
   }
 
-  void _clearFilters() {
-    ref.read(searchFiltersProvider.notifier).clear();
-    setState(() => _sortBy = _SortBy.dueDate);
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  List<Task> _sorted(List<Task> tasks) {
-    final list = [...tasks];
-    switch (_sortBy) {
-      case _SortBy.dueDate:
-        list.sort((a, b) {
-          if (a.dueAt == null && b.dueAt == null) return 0;
-          if (a.dueAt == null) return 1;
-          if (b.dueAt == null) return -1;
-          return a.dueAt!.compareTo(b.dueAt!);
-        });
-      case _SortBy.priority:
-        list.sort((a, b) =>
-            _priorityOrder(a.priority).compareTo(_priorityOrder(b.priority)));
-      case _SortBy.created:
-        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      case _SortBy.alphabetical:
-        list.sort((a, b) => a.title.compareTo(b.title));
-    }
-    return list;
+  void _open(SearchScope scope) {
+    _criteria.setScope(scope);
+    _toTop();
+  }
+
+  /// Back to the tiles.
+  void _reset() {
+    _criteria.reset();
+    _text.clear();
+    _toTop();
+  }
+
+  /// The system's back leaves a search before it leaves the page.
+  Future<bool> _onBack() async {
+    if (ref.read(searchCriteriaProvider).isBrowsing) return false;
+    // A sheet or dialog over the tabs takes the press itself.
+    final tabs = ModalRoute.of(Navigator.of(context).context);
+    if (tabs != null && !tabs.isCurrent) return false;
+    _reset();
+    return true;
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final secondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final topPad    = MediaQuery.of(context).padding.top;
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final criteria = ref.watch(searchCriteriaProvider);
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
+    ref.listen(searchCriteriaProvider, (_, __) => _kept.clear());
 
-    final query     = ref.watch(searchQueryProvider);
-    final filters   = ref.watch(searchFiltersProvider);
-    final results   = ref.watch(searchResultsProvider);
-    final categories = ref.watch(categoriesProvider).value ?? [];
+    final scope = criteria.scope;
+    final scopeName = scope == null ? null : _scopeName(scope, categories);
+    const side = EdgeInsets.symmetric(
+      horizontal: TaskaraMetrics.screenMarginCard,
+    );
 
-    final catMap = <String, Category>{
-      for (final c in categories) c.id: c,
+    return MediaQuery.withClampedTextScaling(
+      minScaleFactor: TaskaraMetrics.minTextScale,
+      maxScaleFactor: TaskaraMetrics.maxTextScale,
+      // Tells Android there is something to go back from; the listener below
+      // does the going back, as a tab's own routes are never asked.
+      child: PopScope(
+        canPop: criteria.isBrowsing,
+        child: BackButtonListener(
+          onBackButtonPressed: _onBack,
+          child: TaskaraBackground(
+            child: Material(
+              type: MaterialType.transparency,
+              child: StatusBarStrip(
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    SliverPadding(
+                      padding: side.copyWith(top: headerTopSpace(context)),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _title(tokens),
+                            const SizedBox(
+                              height: SettingsMetrics.titleToCard,
+                            ),
+                            SearchField(
+                              controller: _text,
+                              focusNode: _focus,
+                              onChanged: _setQuery,
+                              onClear: _clear,
+                              chip: scopeName,
+                              hint: switch (scope) {
+                                null => 'Search tasks',
+                                AllTasksScope() => 'Search all tasks',
+                                _ => 'Search in $scopeName',
+                              },
+                              onChipRemoved: () => _criteria.setScope(null),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    for (final sliver in criteria.isBrowsing
+                        ? _tiles(tokens, categories)
+                        : _results(criteria, categories))
+                      SliverPadding(padding: side, sliver: sliver),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: TaskaraMetrics.fabClearance(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Placed as the Settings tab's title is, in the Search mockup's larger size.
+  Widget _title(TaskaraTokens tokens) {
+    return Semantics(
+      header: true,
+      child: SizedBox(
+        height: SettingsMetrics.titleHeight,
+        child: Padding(
+          padding: const EdgeInsets.only(
+            left: TaskaraMetrics.screenMarginHeader -
+                TaskaraMetrics.screenMarginCard,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Search',
+              style: TaskaraText.detailTitle.copyWith(color: tokens.ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// What the chip calls an open tile.
+  String _scopeName(SearchScope scope, List<Category> categories) {
+    return switch (scope) {
+      AllTasksScope() => 'All tasks',
+      StatusScope(:final status) => switch (status) {
+          'ongoing' => 'Ongoing',
+          'done' => 'Done',
+          _ => 'Pending',
+        },
+      CategoryScope(:final categoryId) => categories
+              .where((category) => category.id == categoryId)
+              .firstOrNull
+              ?.name ??
+          'Deleted category',
+      NoCategoryScope() => 'No category',
     };
-
-    final hasActiveFilters = !filters.isEmpty ||
-        _sortBy != _SortBy.dueDate;
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Column(
-        children: [
-          SizedBox(height: topPad),
-
-          // ── Search bar ───────────────────────────────────────────────────
-          _SearchBar(
-            controller: _searchCtrl,
-            focusNode: _focusNode,
-            isDark: isDark,
-            primary: primary,
-            secondary: secondary,
-            onClear: _clearQuery,
-          ),
-
-          // ── Filter chips ─────────────────────────────────────────────────
-          _FilterChips(
-            filters: filters,
-            categories: categories,
-            secondary: secondary,
-            onStatusTap: (s) {
-              final current = filters.status;
-              ref.read(searchFiltersProvider.notifier).updateStatus(current == s ? null : s);
-            },
-            onPriorityTap: (p) {
-              final current = filters.priority;
-              ref.read(searchFiltersProvider.notifier).updatePriority(current == p ? null : p);
-            },
-            onCategoryTap: (id) {
-              final current = filters.categoryId;
-              ref.read(searchFiltersProvider.notifier).updateCategory(current == id ? null : id);
-            },
-          ),
-
-          // ── Sort row ─────────────────────────────────────────────────────
-          _SortRow(
-            sortBy: _sortBy,
-            resultCount: results.value?.length,
-            hasActiveFilters: hasActiveFilters,
-            secondary: secondary,
-            onSortChanged: (s) => setState(() => _sortBy = s),
-            onClearAll: _clearFilters,
-          ),
-
-          // ── Results ───────────────────────────────────────────────────────
-          Expanded(
-            child: results.when(
-              loading: () => const Center(
-                child: CircularProgressIndicator(color: AppColors.accent),
-              ),
-              error: (_, __) => _EmptyState(
-                icon: Icons.error_outline_rounded,
-                title: 'Something went wrong',
-                subtitle: 'Try a different search',
-                secondary: secondary,
-              ),
-              data: (tasks) {
-                if (query.isEmpty && filters.isEmpty) {
-                  return _EmptyState(
-                    icon: Icons.search_rounded,
-                    title: 'Search your tasks',
-                    subtitle: 'Search by title, or filter by status or priority',
-                    secondary: secondary,
-                  );
-                }
-
-                final sorted = _sorted(tasks);
-
-                if (sorted.isEmpty) {
-                  return _EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: 'No tasks found',
-                    subtitle: 'Try different filters',
-                    secondary: secondary,
-                  );
-                }
-
-                return ListView.separated(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-                  itemCount: sorted.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, i) {
-                    final task = sorted[i];
-                    final cat  = catMap[task.categoryId];
-                    return TaskCard(
-                      taskId: task.id,
-                      title: task.title,
-                      status: TaskStatus.values.firstWhere(
-                        (s) => s.name == task.status,
-                        orElse: () => TaskStatus.pending,
-                      ),
-                      priority: TaskPriority.values.firstWhere(
-                        (p) => p.name == task.priority,
-                        orElse: () => TaskPriority.medium,
-                      ),
-                      categoryName: cat?.name,
-                      categoryColor: cat?.flutterColor,
-                      dueAt: task.dueAt,
-                      isOverdue: task.isOverdue,
-                      isDone: task.isDone,
-                      onTap: () => ctx.push(AppRoutes.taskDetailPath(task.id)),
-                      onMarkDone: () => ref
-                          .read(taskNotifierProvider.notifier)
-                          .updateStatus(task.id, 'done'),
-                      onDelete: () => ref
-                          .read(taskNotifierProvider.notifier)
-                          .deleteTask(task.id),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Search bar
-// ─────────────────────────────────────────────────────────────────────────────
+  /// A failure to load, in place of whatever would be under the field.
+  List<Widget> _error() {
+    return const [
+      SliverPadding(
+        padding: EdgeInsets.only(top: TaskaraMetrics.heroTopGap),
+        sliver: SliverToBoxAdapter(child: TasksErrorCard()),
+      ),
+    ];
+  }
 
-class _SearchBar extends StatelessWidget {
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool isDark;
-  final Color primary;
-  final Color secondary;
-  final VoidCallback onClear;
-
-  const _SearchBar({
-    required this.controller,
-    required this.focusNode,
-    required this.isDark,
-    required this.primary,
-    required this.secondary,
-    required this.onClear,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Row(
-          children: [
-            Icon(Icons.search_rounded, size: 20, color: secondary),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 16,
-                  color: primary,
+  /// The tiles by status, then by category. Nothing until the tasks and
+  /// categories have loaded.
+  List<Widget> _tiles(TaskaraTokens tokens, List<Category> categories) {
+    return ref.watch(searchCountsProvider).when(
+          loading: () => const <Widget>[],
+          error: (_, __) => _error(),
+          data: (counts) => [
+            SliverToBoxAdapter(
+              child: RepaintBoundary(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SearchSectionLabel('Status'),
+                    _statusTiles(counts),
+                    const SearchSectionLabel('Categories'),
+                    _categoryTiles(tokens, counts, categories),
+                  ],
                 ),
-                decoration: InputDecoration(
-                  hintText: 'Search tasks...',
-                  hintStyle: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 16,
-                    color: secondary.withOpacity(0.5),
-                  ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                ),
-                textInputAction: TextInputAction.search,
               ),
             ),
-            if (controller.text.isNotEmpty)
-              GestureDetector(
-                onTap: onClear,
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 18,
-                  color: secondary.withOpacity(0.6),
-                ),
-              ),
           ],
-        ),
-      ),
-    );
+        );
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Filter chips — two scrollable rows
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _FilterChips extends StatelessWidget {
-  final TaskFilters filters;
-  final List<Category> categories;
-  final Color secondary;
-  final void Function(String?) onStatusTap;
-  final void Function(String?) onPriorityTap;
-  final void Function(String?) onCategoryTap;
-
-  const _FilterChips({
-    required this.filters,
-    required this.categories,
-    required this.secondary,
-    required this.onStatusTap,
-    required this.onPriorityTap,
-    required this.onCategoryTap,
-  });
-
-  static const _statuses = [
-    ('pending', 'Pending', AppColors.statusPending),
-    ('ongoing', 'Ongoing', AppColors.statusOngoing),
-    ('done',    'Done',    AppColors.statusDone),
-  ];
-
-  static const _priorities = [
-    ('low',    'Low',    AppColors.priorityLow),
-    ('medium', 'Medium', AppColors.priorityMedium),
-    ('high',   'High',   AppColors.priorityHigh),
-    ('urgent', 'Urgent', AppColors.priorityUrgent),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
+  Widget _statusTiles(SearchCounts counts) {
+    return SearchTileGrid(
       children: [
-        // Row 1: Status chips
-        SizedBox(
-          height: 36,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              // "All" chip
-              _FilterChip(
-                label: 'All',
-                isActive: filters.status == null &&
-                    filters.priority == null &&
-                    filters.categoryId == null,
-                color: secondary,
-                onTap: () {
-                  onStatusTap(null);
-                  onPriorityTap(null);
-                  onCategoryTap(null);
-                },
-              ),
-              const SizedBox(width: 6),
-              ..._statuses.map((s) => Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _FilterChip(
-                      label: s.$2,
-                      isActive: filters.status == s.$1,
-                      color: s.$3,
-                      onTap: () => onStatusTap(s.$1),
-                    ),
-                  )),
-            ],
-          ),
+        SearchTile(
+          art: const PendingArt(),
+          name: 'Pending',
+          count: counts.pending,
+          onTap: () => _open(const StatusScope('pending')),
         ),
-        const SizedBox(height: 4),
-        // Row 2: Priority + category chips
-        SizedBox(
-          height: 36,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              ..._priorities.map((p) => Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _FilterChip(
-                      label: p.$2,
-                      isActive: filters.priority == p.$1,
-                      color: p.$3,
-                      onTap: () => onPriorityTap(p.$1),
-                    ),
-                  )),
-              ...categories.map((cat) => Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _FilterChip(
-                      label: cat.name,
-                      isActive: filters.categoryId == cat.id,
-                      color: cat.flutterColor,
-                      onTap: () => onCategoryTap(cat.id),
-                    ),
-                  )),
-            ],
-          ),
+        SearchTile(
+          art: const OngoingArt(),
+          name: 'Ongoing',
+          count: counts.ongoing,
+          onTap: () => _open(const StatusScope('ongoing')),
+        ),
+        SearchTile(
+          art: const DoneArt(),
+          name: 'Done',
+          count: counts.done,
+          onTap: () => _open(const StatusScope('done')),
         ),
       ],
     );
   }
-}
 
-class _FilterChip extends StatelessWidget {
-  final String label;
-  final bool isActive;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _FilterChip({
-    required this.label,
-    required this.isActive,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isActive ? color.withOpacity(0.18) : color.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: isActive ? color.withOpacity(0.6) : color.withOpacity(0.25),
-            width: 1.5,
-          ),
+  Widget _categoryTiles(
+    TaskaraTokens tokens,
+    SearchCounts counts,
+    List<Category> categories,
+  ) {
+    return SearchTileGrid(
+      children: [
+        SearchTile(
+          art: const AllTasksArt(),
+          name: 'All tasks',
+          count: counts.all,
+          onTap: () => _open(const AllTasksScope()),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'Nunito',
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: isActive ? color : color.withOpacity(0.7),
+        for (final category in categories)
+          _categoryTile(tokens, category, counts.byCategory[category.id] ?? 0),
+        if (counts.noCategory > 0)
+          SearchTile(
+            art: const NoCategoryArt(),
+            name: 'No category',
+            count: counts.noCategory,
+            onTap: () => _open(const NoCategoryScope()),
           ),
-        ),
-      ),
+      ],
     );
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Sort row
-// ─────────────────────────────────────────────────────────────────────────────
+  Widget _categoryTile(TaskaraTokens tokens, Category category, int count) {
+    final art = categoryArtFor(category, fallback: tokens.indt);
 
-class _SortRow extends StatelessWidget {
-  final _SortBy sortBy;
-  final int? resultCount;
-  final bool hasActiveFilters;
-  final Color secondary;
-  final void Function(_SortBy) onSortChanged;
-  final VoidCallback onClearAll;
+    return SearchTile(
+      art: CategoryArt(kind: art.kind, color: art.color),
+      name: category.name,
+      count: count,
+      onTap: () => _open(CategoryScope(category.id)),
+    );
+  }
 
-  const _SortRow({
-    required this.sortBy,
-    required this.resultCount,
-    required this.hasActiveFilters,
-    required this.secondary,
-    required this.onSortChanged,
-    required this.onClearAll,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-      child: Row(
-        children: [
-          if (resultCount != null)
-            Text(
-              '$resultCount result${resultCount == 1 ? '' : 's'}',
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 12,
-                color: secondary,
-              ),
-            ),
-          const Spacer(),
-          if (hasActiveFilters)
-            GestureDetector(
-              onTap: onClearAll,
-              child: const Text(
-                'Clear all',
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.accent,
-                ),
-              ),
-            ),
-          if (hasActiveFilters) const SizedBox(width: 12),
-          // Sort dropdown
-          GestureDetector(
-            onTap: () => _showSortSheet(context),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Sort: ${sortBy.label}',
-                  style: TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: secondary,
+  /// The count and the card of tasks, or word that there are none. Nothing
+  /// until the tasks and categories have loaded.
+  List<Widget> _results(SearchCriteria criteria, List<Category> categories) {
+    return ref.watch(searchListProvider).when(
+          loading: () => const <Widget>[],
+          error: (_, __) => _error(),
+          data: (found) {
+            final tasks = _withKept(found, criteria, categories);
+            return [
+              // With filters on, the way to them stays even over no tasks.
+              if (tasks.isNotEmpty || _canHideTasks(criteria))
+                SliverToBoxAdapter(
+                  child: SearchMetaLine(
+                    count: tasks.length,
+                    filterCount: criteria.filterCount,
+                    onTap: () => showSearchFilterSheet(context),
                   ),
                 ),
-                const SizedBox(width: 2),
-                Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 16, color: secondary),
-              ],
-            ),
-          ),
-        ],
-      ),
+              if (tasks.isNotEmpty)
+                SearchResultsCard(sliver: _rows(tasks, criteria, categories))
+              else
+                SliverToBoxAdapter(child: _noResults(criteria)),
+            ];
+          },
+        );
+  }
+
+  /// [found], with the kept tasks that only their status now leaves out, in
+  /// their places.
+  List<Task> _withKept(
+    List<Task> found,
+    SearchCriteria criteria,
+    List<Category> categories,
+  ) {
+    if (_kept.isEmpty) return found;
+
+    var anyStatus = criteria.scope is StatusScope
+        ? criteria.withScope(const AllTasksScope())
+        : criteria;
+    for (final status in criteria.statuses) {
+      anyStatus = anyStatus.toggleStatus(status);
+    }
+    final listed = {for (final task in found) task.id};
+
+    return [
+      for (final task in searchResults(
+        ref.watch(allTasksProvider).value ?? found,
+        anyStatus,
+        {for (final category in categories) category.id},
+      ))
+        if (listed.contains(task.id) || _kept.contains(task.id)) task,
+    ];
+  }
+
+  Widget _rows(
+    List<Task> tasks,
+    SearchCriteria criteria,
+    List<Category> categories,
+  ) {
+    final byId = {for (final category in categories) category.id: category};
+    final places = {for (final (index, task) in tasks.indexed) task.id: index};
+    // The Dashboard's clock, so a task reads the same on both at any moment.
+    final now = ref.watch(dashboardClockProvider);
+
+    return SliverList.builder(
+      itemCount: tasks.length,
+      findChildIndexCallback: (key) => places[(key as ValueKey<String>).value],
+      itemBuilder: (context, index) {
+        final task = tasks[index];
+        final category = byId[task.categoryId];
+
+        return SearchResultRow(
+          key: ValueKey(task.id),
+          task: task,
+          category: category,
+          query: criteria.trimmedQuery,
+          firstMeta: category?.name ?? 'No category',
+          secondMeta: _whenLine(task, now),
+          separated: index > 0,
+          onStatusTap: () => _kept.add(task.id),
+        );
+      },
     );
   }
 
-  void _showSortSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _SortSheet(
-        current: sortBy,
-        onSelected: (s) {
-          Navigator.pop(context);
-          onSortChanged(s);
-        },
-      ),
-    );
-  }
-}
+  Widget _noResults(SearchCriteria criteria) {
+    // With filters on, they are what to loosen: the words and the tile stay.
+    if (_canHideTasks(criteria)) {
+      return SearchNoResults(
+        title: 'No tasks match these filters',
+        line: 'Try removing a filter.',
+        linkLabel: 'Clear filters',
+        onLink: _criteria.clearFilters,
+        // Under the meta line, where the card of results would start.
+        top: 0,
+      );
+    }
 
-class _SortSheet extends StatelessWidget {
-  final _SortBy current;
-  final void Function(_SortBy) onSelected;
+    final query = criteria.trimmedQuery;
 
-  const _SortSheet({required this.current, required this.onSelected});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark    = Theme.of(context).brightness == Brightness.dark;
-    final primary   = isDark ? AppColors.textPrimaryDark   : AppColors.textPrimaryLight;
-    final bottomPad = MediaQuery.of(context).padding.bottom;
-
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark
-              ? const Color(0xFF1A1A2E)
-              : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + bottomPad),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36, height: 4,
-                decoration: BoxDecoration(
-                  color: primary.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Sort by',
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: primary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            ..._SortBy.values.map((s) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    s.label,
-                    style: TextStyle(
-                      fontFamily: 'Nunito',
-                      fontWeight: s == current
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: s == current ? AppColors.accent : primary,
-                    ),
-                  ),
-                  trailing: s == current
-                      ? const Icon(Icons.check_rounded,
-                          color: AppColors.accent, size: 18)
-                      : null,
-                  onTap: () => onSelected(s),
-                )),
-          ],
-        ),
-      ),
+    return SearchNoResults(
+      title: query.isEmpty ? 'No tasks here' : 'No tasks match “$query”',
+      line: query.isEmpty
+          ? 'Nothing matches this view yet.'
+          : 'Check the spelling or try another word.',
+      linkLabel: 'Clear search',
+      onLink: _reset,
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Empty / prompt state
-// ─────────────────────────────────────────────────────────────────────────────
+/// Whether a status, priority or category filter is on. A sort hides nothing.
+bool _canHideTasks(SearchCriteria criteria) =>
+    criteria.statuses.isNotEmpty ||
+    criteria.priorities.isNotEmpty ||
+    criteria.categoryIds.isNotEmpty;
 
-class _EmptyState extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color secondary;
-
-  const _EmptyState({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.secondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 40, color: secondary.withOpacity(0.4)),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: secondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 13,
-                color: secondary.withOpacity(0.6),
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
+/// A result's last line: when it was done, how late it is, or when it is due.
+String _whenLine(Task task, DateTime now) {
+  if (task.isDone) {
+    final done = task.completedAt?.toLocal();
+    if (done == null) return 'Done';
+    // As the task sheet writes a day.
+    final day = DateFormat(
+      done.year == now.year ? 'EEE d MMM' : 'EEE d MMM y',
+    ).format(done);
+    return 'Done on $day';
   }
+
+  final due = task.dueAt?.toLocal();
+  if (due == null) return 'No date';
+  final time = DateFormat('HH:mm').format(due);
+
+  // As the Dashboard's overdue rows read: its own count of calendar days, and
+  // the time for a task that fell due earlier today.
+  final late = buildDashboardData([task], now, true).overdue.firstOrNull;
+  if (late != null) {
+    return switch (late.daysLate) {
+      0 => 'Today, $time',
+      1 => '1 day overdue',
+      final days => '$days days overdue',
+    };
+  }
+
+  final day =
+      DateUtils.isSameDay(due, now) ? 'Today' : detailDateLabel(task, now);
+  return task.isAllDay ? day : '$day, $time';
 }

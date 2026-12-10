@@ -20,7 +20,6 @@ import '../screens/auth/register_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/dashboard_task_list_screen.dart';
 import '../screens/calendar/calendar_screen.dart';
-import '../screens/task/task_detail_screen.dart';
 import '../screens/task/task_form_sheet.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/settings/edit_profile_screen.dart';
@@ -62,15 +61,8 @@ abstract class AppRoutes {
   static const String needsAttentionList = '/needs-attention';
   static const String recurringList = '/recurring';
 
-  // The task's own page, outside the shell. Adding and editing a task are
-  // sheets, not routes.
-  static const String taskDetail = '/task/:id';
-
   // Redesign preview — registered in debug builds only
   static const String designPreview = '/design-preview';
-
-  // Helpers to build concrete paths
-  static String taskDetailPath(String id) => '/task/$id';
 
   // Routes that don't require authentication
   static const List<String> publicRoutes = [
@@ -330,22 +322,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           const DashboardTaskListScreen(list: DashboardTaskList.recurring),
         ),
       ),
-
-      // ── Task page — outside shell ─────────────────────────────────────────
-
-      // Task detail is mostly opened as a sheet via
-      // TaskDetailScreen.show(context, id). Search opens this route instead,
-      // which renders the full page.
-      GoRoute(
-        path: AppRoutes.taskDetail,
-        pageBuilder: (context, state) {
-          final taskId = state.pathParameters['id']!;
-          return _fadeTransition(
-            state,
-            TaskDetailScreen(taskId: taskId),
-          );
-        },
-      ),
     ],
   );
 });
@@ -384,7 +360,7 @@ NoTransitionPage<void> _calendarPage(CalendarView view) {
   );
 }
 
-/// Fade — used for the splash, welcome and deep-linked task detail screens.
+/// Fade — used for the splash and welcome screens.
 CustomTransitionPage<void> _fadeTransition(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -450,7 +426,7 @@ class MainShell extends ConsumerWidget {
     return 0;
   }
 
-  bool _showFab(int index) => index == 0 || index == 1;
+  bool _showFab(int index) => index == 0 || index == 1 || index == 2;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
