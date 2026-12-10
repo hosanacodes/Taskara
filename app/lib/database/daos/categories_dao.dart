@@ -7,7 +7,7 @@ part 'categories_dao.g.dart';
 /// Data Access Object for categories.
 ///
 /// Categories are user-defined named + coloured groups.
-/// The Settings screen manages them; tasks reference them by ID.
+/// The Settings page's Categories screen manages them; tasks reference them by ID.
 @DriftAccessor(tables: [CategoriesTable])
 class CategoriesDao extends DatabaseAccessor<AppDatabase>
     with _$CategoriesDaoMixin {
@@ -89,6 +89,13 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase>
   Future<int> transferOwner(String fromUserId, String toUserId) {
     return (update(categoriesTable)..where((c) => c.userId.equals(fromUserId)))
         .write(CategoriesTableCompanion(userId: Value(toUserId)));
+  }
+
+  /// Removes every category row owned by [userId], deleted or not. Nothing is
+  /// queued for sync.
+  Future<int> deleteCategoriesOwnedBy(String userId) {
+    return (delete(categoriesTable)..where((c) => c.userId.equals(userId)))
+        .go();
   }
 
   /// Removes a category row locally. Nothing is queued for sync.

@@ -120,4 +120,14 @@ class SubtasksDao extends DatabaseAccessor<AppDatabase>
   Future<void> deleteSubtasksForTask(String taskId) {
     return (delete(subtasksTable)..where((s) => s.taskId.equals(taskId))).go();
   }
+
+  /// Removes every subtask row, deleted or not, of every task owned by
+  /// [userId].
+  Future<int> deleteSubtasksOwnedBy(String userId) {
+    final owned = selectOnly(tasksTable)
+      ..addColumns([tasksTable.id])
+      ..where(tasksTable.userId.equals(userId));
+    return (delete(subtasksTable)..where((s) => s.taskId.isInQuery(owned)))
+        .go();
+  }
 }

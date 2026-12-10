@@ -222,6 +222,21 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     return (delete(tasksTable)..where((t) => t.id.equals(id))).go();
   }
 
+  /// Removes every task row owned by [userId], deleted or not. The tag links
+  /// and sub-tasks of those tasks must be removed first.
+  Future<int> deleteTasksOwnedBy(String userId) {
+    return (delete(tasksTable)..where((t) => t.userId.equals(userId))).go();
+  }
+
+  /// Removes the tag links of every task owned by [userId].
+  Future<int> deleteTaskTagsOwnedBy(String userId) {
+    final owned = selectOnly(tasksTable)
+      ..addColumns([tasksTable.id])
+      ..where(tasksTable.userId.equals(userId));
+    return (delete(taskTagsTable)..where((tt) => tt.taskId.isInQuery(owned)))
+        .go();
+  }
+
   /// Gives [userId] to every task row with an empty user_id.
   Future<int> assignOwnerToUnowned(String userId) {
     return (update(tasksTable)..where((t) => t.userId.equals(''))).write(

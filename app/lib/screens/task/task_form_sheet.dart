@@ -201,8 +201,9 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   void _defaultReminder() {
     if (widget.task != null || _reminderChosen || _reminderDefaulted) return;
     _reminderDefaulted = true;
-    _reminderMins =
-        ref.read(notificationPreferencesProvider).defaultReminderMins;
+    final mins = ref.read(notificationPreferencesProvider).defaultReminderMins;
+    // 0 is what Settings stores for None.
+    _reminderMins = mins > 0 ? mins : null;
   }
 
   /// Sets what was chosen in a picker that one choice closes.

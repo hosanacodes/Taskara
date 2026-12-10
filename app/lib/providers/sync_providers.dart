@@ -33,45 +33,56 @@ class SyncState {
         errorMessage = null,
         pendingCount = pendingCount;
 
-  const SyncState.syncing()
+  // Syncing, offline and error keep the time of the last sync that worked, so
+  // that it changes only when a sync succeeds.
+  const SyncState.syncing({this.lastSyncedAt})
       : status       = SyncStatus.syncing,
-        lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
-  const SyncState.offline()
+  const SyncState.offline({this.lastSyncedAt})
       : status       = SyncStatus.offline,
-        lastSyncedAt = null,
         errorMessage = null,
         pendingCount = 0;
 
-  const SyncState.error(String message)
+  const SyncState.error(String message, {this.lastSyncedAt})
       : status       = SyncStatus.error,
-        lastSyncedAt = null,
         errorMessage = message,
         pendingCount = 0;
-
-  String get lastSyncedLabel {
-    if (lastSyncedAt == null) return 'Never';
-    final diff = DateTime.now().difference(lastSyncedAt!);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24)   return '${diff.inHours} hours ago';
-    return '${diff.inDays} days ago';
-  }
 }
 
 // ── Sync notifier ─────────────────────────────────────────────────────────────
 
 class SyncNotifier extends Notifier<SyncState> {
   @override
-  SyncState build() => const SyncState.idle();
+  SyncState build() {
+    // Signing out sends the status back to where it started, so that the next
+    // account does not show this one's last backup. It listens instead of
+    // watching: a watch would rebuild, and so reset, on every change of the
+    // auth state, a refreshed token included.
+    ref.listen<AuthState>(authProvider, (previous, next) {
+      if (next.status == AuthStatus.unauthenticated &&
+          previous?.status != AuthStatus.unauthenticated) {
+        state = const SyncState.idle();
+      }
+    });
+    return const SyncState.idle();
+  }
 
   // ── State setters (called internally + by SyncService) ───────────────────
 
-  void setSyncing()              => state = const SyncState.syncing();
-  void setOffline()              => state = const SyncState.offline();
-  void setError(String message)  => state = SyncState.error(message);
+  void setSyncing() {
+    state = SyncState.syncing(lastSyncedAt: state.lastSyncedAt);
+  }
+
+  void setOffline() {
+    state = SyncState.offline(lastSyncedAt: state.lastSyncedAt);
+  }
+
+  void setError(String message) {
+    state = SyncState.error(message, lastSyncedAt: state.lastSyncedAt);
+  }
+
   void setIdle({int pendingCount = 0}) {
     state = SyncState.idle(
       lastSyncedAt: DateTime.now(),
@@ -79,7 +90,7 @@ class SyncNotifier extends Notifier<SyncState> {
     );
   }
 
-  // ── Actions (called from main.dart and Settings screen) ──────────────────
+  // ── Actions (called from main.dart and the Settings page) ───────────────
 
   /// Called once after the user authenticates.
   /// Starts the connectivity listener, runs delta sync, then flushes queue.

@@ -92,6 +92,12 @@ class TagsDao extends DatabaseAccessor<AppDatabase> with _$TagsDaoMixin {
     return (select(tagsTable)..where((t) => t.userId.equals(userId))).get();
   }
 
+  /// Removes every tag row owned by [userId]. The links to them are removed
+  /// with the tasks that hold them.
+  Future<int> deleteTagsOwnedBy(String userId) {
+    return (delete(tagsTable)..where((t) => t.userId.equals(userId))).go();
+  }
+
   /// Moves every tag row owned by [fromUserId] to [toUserId].
   Future<int> transferOwner(String fromUserId, String toUserId) {
     return (update(tagsTable)..where((t) => t.userId.equals(fromUserId)))

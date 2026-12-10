@@ -11,6 +11,7 @@ import '../../providers/auth_providers.dart';
 import '../../router/app_router.dart';
 import '../../widgets/taskara/taskara_auth_widgets.dart';
 import '../../widgets/taskara/taskara_background.dart';
+import 'auth_actions.dart' show accountRestoredMessage, showAuthNotice;
 
 const String _title = 'Welcome to Taskara';
 const String _line =
@@ -35,11 +36,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
+    // Taken now: the dashboard takes this screen's place.
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(authStateProvider.notifier).signInWithGoogle();
+      final restored =
+          await ref.read(authStateProvider.notifier).signInWithGoogle();
       // It returns without signing in when the person closes Google's account
       // chooser; then there is nowhere to go.
       if (mounted && ref.read(authStateProvider).isAuthenticated) {
+        if (restored) showAuthNotice(messenger, accountRestoredMessage);
         context.go(AppRoutes.dashboard);
       }
     } catch (e) {
