@@ -59,12 +59,16 @@ class SyncService {
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
+  /// Called 2 seconds after the network last reported a connection. This
+  /// service starts no sync of its own: nothing happens while this is not set.
+  void Function()? onNetworkAvailable;
+
+  /// The wait after a network event; a further event starts it again.
+  Timer? _networkWait;
+
   /// The sync in progress, if any. A second caller waits for it and gets
   /// its real result instead of a made-up one.
   Future<ServiceSyncResult>? _running;
-
-  /// The signed-in user's id, set by [initialise] and [sync].
-  String? _userId;
 
   /// Whether the run in progress has changed a task on the device.
   bool _tasksChanged = false;
@@ -73,7 +77,6 @@ class SyncService {
 
   /// Starts the connectivity listener, then runs a full sync for [userId].
   Future<ServiceSyncResult> initialise(String userId) async {
-    _userId = userId;
     _connectivitySub?.cancel();
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
       if (results.any((r) => r != ConnectivityResult.none)) {
@@ -86,6 +89,8 @@ class SyncService {
   void dispose() {
     _connectivitySub?.cancel();
     _connectivitySub = null;
+    _networkWait?.cancel();
+    _networkWait = null;
   }
 
   // ── Full sync ─────────────────────────────────────────────────────────────
@@ -94,7 +99,6 @@ class SyncService {
   /// Returns [ServiceSyncResult.synced] only when the server was reached and
   /// both the pull and the push succeeded.
   Future<ServiceSyncResult> sync(String userId) {
-    _userId = userId;
     return _running ??= _runSync(userId).whenComplete(() => _running = null);
   }
 
@@ -508,10 +512,11 @@ class SyncService {
   }
 
   void _onCameOnline() {
-    Future.delayed(const Duration(seconds: 2), () async {
-      final userId = _userId;
-      if (userId != null) await sync(userId);
-    });
+    _networkWait?.cancel();
+    _networkWait = Timer(
+      const Duration(seconds: 2),
+      () => onNetworkAvailable?.call(),
+    );
   }
 
   /// Each account keeps its own pull marker; one never reads another's.

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskara/repositories/sync_repository.dart';
 import 'auth_providers.dart';
@@ -51,9 +55,44 @@ class SyncState {
         pendingCount = 0;
 }
 
+// ── Automatic sync timings ────────────────────────────────────────────────────
+
+/// How long after the last local save the app syncs.
+const _saveWait = Duration(seconds: 3);
+
+/// A return to the foreground syncs only when no run has ended this recently.
+const _resumeQuiet = Duration(seconds: 30);
+
+/// The waits before the retries of a failed sync. The last one repeats.
+const _retryWaits = [
+  Duration(seconds: 30),
+  Duration(minutes: 1),
+  Duration(minutes: 2),
+  Duration(minutes: 5),
+  Duration(minutes: 15),
+];
+
 // ── Sync notifier ─────────────────────────────────────────────────────────────
 
 class SyncNotifier extends Notifier<SyncState> {
+  /// The watch on the sync queue: set exactly while the app syncs by itself.
+  StreamSubscription<int?>? _queueWatch;
+  AppLifecycleListener? _lifecycle;
+
+  /// The service that was told to report the network.
+  SyncService? _service;
+
+  Timer? _saveTimer;
+  Timer? _retryTimer;
+
+  /// Retries timed since the last sync that worked.
+  int _retries = 0;
+
+  /// Whether a sync was asked for while one was running.
+  bool _followUp = false;
+
+  DateTime? _lastRunEnded;
+
   @override
   SyncState build() {
     // Signing out sends the status back to where it started, so that the next
@@ -63,9 +102,11 @@ class SyncNotifier extends Notifier<SyncState> {
     ref.listen<AuthState>(authProvider, (previous, next) {
       if (next.status == AuthStatus.unauthenticated &&
           previous?.status != AuthStatus.unauthenticated) {
+        _stopAutoSync();
         state = const SyncState.idle();
       }
     });
+    ref.onDispose(_stopAutoSync);
     return const SyncState.idle();
   }
 
@@ -93,7 +134,8 @@ class SyncNotifier extends Notifier<SyncState> {
   // ── Actions (called from main.dart and the Settings page) ───────────────
 
   /// Called once after the user authenticates.
-  /// Starts the connectivity listener, runs delta sync, then flushes queue.
+  /// Starts the automatic triggers and the connectivity listener, runs delta
+  /// sync, then flushes queue.
   Future<void> initialise() async {
     setSyncing();
     final userId = _signedInUserId();
@@ -101,16 +143,23 @@ class SyncNotifier extends Notifier<SyncState> {
       setError(_signInMessage);
       return;
     }
+    _startAutoSync();
     try {
       _apply(await ref.read(syncServiceProvider).initialise(userId));
     } catch (_) {
       setError('Sync failed on startup');
     }
+    _runEnded();
   }
 
-  /// Manual sync — triggered by pull-to-refresh or "Sync now" in Settings.
+  /// Syncs now: pull-to-refresh, the dashboard's cloud button, "Sync now" and
+  /// [requestAutoSync]. Asked while a run is going, it starts nothing yet but
+  /// has one more run follow that one.
   Future<void> sync() async {
-    if (state.status == SyncStatus.syncing) return;
+    if (state.status == SyncStatus.syncing) {
+      _followUp = true;
+      return;
+    }
     setSyncing();
     final userId = _signedInUserId();
     if (userId == null) {
@@ -122,6 +171,100 @@ class SyncNotifier extends Notifier<SyncState> {
     } catch (_) {
       setError('Sync failed — tap to retry');
     }
+    _runEnded();
+  }
+
+  /// A sync the app starts by itself. For a guest, or anyone else who cannot
+  /// sync, nothing happens and the status stays as it is.
+  Future<void> requestAutoSync() async {
+    if (_signedInUserId() == null) return;
+    await sync();
+  }
+
+  // ── After a run ───────────────────────────────────────────────────────────
+
+  void _runEnded() {
+    _lastRunEnded = DateTime.now();
+    // Read before a follow-up run changes the status.
+    if (state.status == SyncStatus.idle) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _retries = 0;
+    } else {
+      unawaited(_planRetry());
+    }
+    if (_followUp) {
+      _followUp = false;
+      unawaited(sync());
+    }
+  }
+
+  /// Times a retry of a failed run while changes are still queued. Only one
+  /// waits at a time, and none once the automatic triggers have stopped.
+  Future<void> _planRetry() async {
+    bool wanted() => _queueWatch != null && _retryTimer?.isActive != true;
+    if (!wanted()) return;
+    final queued = await ref.read(syncRepositoryProvider).getPendingCount();
+    if (queued == 0 || !wanted()) return;
+    final wait = _retryWaits[math.min(_retries, _retryWaits.length - 1)];
+    _retries++;
+    _retryTimer = Timer(wait, requestAutoSync);
+  }
+
+  // ── Automatic triggers ────────────────────────────────────────────────────
+
+  /// Starts what makes the app sync by itself: a local save, a return to the
+  /// foreground and the network. Does nothing when they are already on.
+  void _startAutoSync() {
+    if (_queueWatch != null) return;
+
+    // The first value is what was queued already. After it, a newer row is a
+    // save.
+    int? newest;
+    var first = true;
+    _queueWatch = ref
+        .read(syncRepositoryProvider)
+        .watchNewestQueuedAt()
+        .listen((value) {
+      final before = newest;
+      newest = value;
+      if (first) {
+        first = false;
+        return;
+      }
+      if (value == null || (before != null && value <= before)) return;
+      _saveTimer?.cancel();
+      _saveTimer = Timer(_saveWait, requestAutoSync);
+    });
+
+    _lifecycle = AppLifecycleListener(onResume: () {
+      final ended = _lastRunEnded;
+      if (ended != null && DateTime.now().difference(ended) < _resumeQuiet) {
+        return;
+      }
+      requestAutoSync();
+    });
+
+    final service = ref.read(syncServiceProvider);
+    service.onNetworkAvailable = requestAutoSync;
+    _service = service;
+  }
+
+  /// Ends all of that and forgets what was waiting.
+  void _stopAutoSync() {
+    _queueWatch?.cancel();
+    _queueWatch = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    _service?.onNetworkAvailable = null;
+    _service = null;
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retries = 0;
+    _followUp = false;
+    _lastRunEnded = null;
   }
 
   static const _signInMessage = 'Sign in to sync';

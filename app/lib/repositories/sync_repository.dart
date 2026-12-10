@@ -103,6 +103,15 @@ class SyncRepository {
     return rows.length;
   }
 
+  /// The newest created_at in the queue, or null while the queue is empty.
+  /// Emits again after each write to the queue.
+  Stream<int?> watchNewestQueuedAt() {
+    final newest = _db.syncQueueTable.createdAt.max();
+    return (_db.selectOnly(_db.syncQueueTable)..addColumns([newest]))
+        .watchSingle()
+        .map((row) => row.read(newest));
+  }
+
   // ── Writes ────────────────────────────────────────────────────────────────
 
   /// Remove a successfully synced item from the queue.
