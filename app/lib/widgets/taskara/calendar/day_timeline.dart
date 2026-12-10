@@ -21,7 +21,8 @@ import 'category_art.dart';
 /// A time as the dashboard's rows write it.
 String _time(DateTime time) => DateFormat('HH:mm').format(time.toLocal());
 
-/// "45m", "1h", "1h 30m": what a tall tile says.
+/// "45m", "1h", "1h 30m": what a tall tile says, and the time line of another
+/// tile from an hour up.
 String _durationLabel(int minutes) {
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
@@ -86,6 +87,15 @@ class DayTimeline extends StatelessWidget {
     final nowAt = day.date == today
         ? timed.where((entry) => !entry.start!.isAfter(now)).length
         : null;
+    // An open task of today's, from its start until its end.
+    bool running(CalendarEntry entry) =>
+        day.date == today &&
+        !entry.isProjected &&
+        !entry.isDone &&
+        (entry.task.durationMins ?? 0) > 0 &&
+        entry.end != null &&
+        !entry.start!.isAfter(now) &&
+        now.isBefore(entry.end!);
 
     final rows = <(Key, Widget)>[
       for (final entry in timed)
@@ -94,6 +104,7 @@ class DayTimeline extends StatelessWidget {
           _TimedRow(
             entry: entry,
             category: categories[entry.task.categoryId],
+            running: running(entry),
           ),
         ),
     ];
@@ -810,13 +821,20 @@ class RepeatingLine extends StatelessWidget {
 
 /// One timed task: its time, its tile on the line, its text and its circle.
 ///
-/// A task of [TaskaraMetrics.calendarTallMinutes] or longer gets a taller
-/// tile with the duration in it, and its end time under its start.
+/// A tile grows tall only while its task is running now: it then has the
+/// duration in it, and its end time under its start.
 class _TimedRow extends StatelessWidget {
-  const _TimedRow({required this.entry, required this.category});
+  const _TimedRow({
+    required this.entry,
+    required this.category,
+    required this.running,
+  });
 
   final CalendarEntry entry;
   final Category? category;
+
+  /// Whether the task is on at this moment.
+  final bool running;
 
   @override
   Widget build(BuildContext context) {
@@ -827,8 +845,7 @@ class _TimedRow extends StatelessWidget {
       final m? when m > 0 => m,
       _ => null,
     };
-    final tall =
-        minutes != null && minutes >= TaskaraMetrics.calendarTallMinutes;
+    final tall = minutes != null && running;
     final height = tall
         ? (TaskaraMetrics.calendarTallBase +
                 TaskaraMetrics.calendarTallPerMinute * minutes)
@@ -839,9 +856,11 @@ class _TimedRow extends StatelessWidget {
         : TaskaraMetrics.rowTileSize;
     final line = tall
         ? '${_time(start)} – ${_time(entry.end!)}'
-        : minutes != null
-            ? '${_time(start)} · $minutes min'
-            : _time(start);
+        : minutes == null
+            ? _time(start)
+            : minutes < 60
+                ? '${_time(start)} · $minutes min'
+                : '${_time(start)} · ${_durationLabel(minutes)}';
     final art = categoryArtFor(category, fallback: tokens.indt);
 
     return CompletableEntry(

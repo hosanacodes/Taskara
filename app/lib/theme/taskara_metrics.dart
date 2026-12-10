@@ -235,7 +235,8 @@ abstract class TaskaraMetrics {
   static const double calendarDashLength = 4;
   static const double calendarDashGap = 2;
 
-  /// A task this long or longer gets a tall tile.
+  /// A task this long or longer shows its time range. Only the Month day
+  /// card uses this now.
   static const int calendarTallMinutes = 45;
 
   /// A tall tile's height: the base plus so much a minute, within the limits.
