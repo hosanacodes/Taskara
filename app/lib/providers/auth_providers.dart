@@ -97,13 +97,6 @@ class AuthState {
     return isUuid ? '—' : id;
   }
 
-  /// First character for the avatar, uppercased.
-  String get avatarInitial {
-    final src = displayName ?? email;
-    if (src != null && src.isNotEmpty) return src.substring(0, 1).toUpperCase();
-    return '?';
-  }
-
   bool get isGuestOver7Days {
     if (guestStartedAt == null) return false;
     return DateTime.now().difference(guestStartedAt!) >= const Duration(days: 7);

@@ -188,6 +188,7 @@ void main() {
       expect(find.text('Change password'), findsOneWidget);
       expect(find.text('Current password'), findsOneWidget);
       expect(textOf(tester, 'Current password'), isEmpty);
+      expect(find.text('Enter your current password'), findsOneWidget);
       expect(find.text('New password'), findsOneWidget);
       expect(textOf(tester, 'New password'), isEmpty);
       expect(find.text('At least 8 characters'), findsOneWidget);
@@ -200,6 +201,61 @@ void main() {
       );
       // Only the name and the two passwords are inputs.
       expect(find.byType(TextField), findsNWidgets(3));
+    });
+
+    testWidgets(
+        'the Current password placeholder is drawn like the New password one, '
+        'goes when typing, and the eye still shows the text', (tester) async {
+      await openProfile(tester, auth);
+
+      TextField box(String label) => tester.widget<TextField>(input(label));
+      double hintOpacity(String label, String hint) => tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: field(label),
+                    matching: find.text(hint),
+                  ),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+
+      const placeholder = 'Enter your current password';
+      final current = box('Current password').decoration!;
+      final next = box('New password').decoration!;
+      expect(current.hintText, placeholder);
+      expect(current.hintStyle, isNotNull);
+      expect(current.hintStyle, next.hintStyle);
+      expect(hintOpacity('Current password', placeholder), 1);
+
+      await type(tester, 'Current password', 'abc');
+      await tester.pump(const Duration(seconds: 1));
+      expect(hintOpacity('Current password', placeholder), 0);
+      // The other field's placeholder is not touched.
+      expect(hintOpacity('New password', 'At least 8 characters'), 1);
+
+      await type(tester, 'Current password', '');
+      await tester.pump(const Duration(seconds: 1));
+      expect(hintOpacity('Current password', placeholder), 1);
+
+      // The eye on this field shows and hides what was typed.
+      await type(tester, 'Current password', 'abc');
+      final eye = find.descendant(
+        of: field('Current password'),
+        matching: find.byType(InkResponse),
+      );
+      expect(box('Current password').obscureText, isTrue);
+      await tester.tap(eye);
+      await tester.pump();
+      expect(box('Current password').obscureText, isFalse);
+      expect(textOf(tester, 'Current password'), 'abc');
+      await tester.tap(eye);
+      await tester.pump();
+      expect(box('Current password').obscureText, isTrue);
+      expect(box('New password').obscureText, isTrue);
     });
 
     testWidgets('asks the server about the profile once, on opening',

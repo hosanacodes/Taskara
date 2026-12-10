@@ -269,6 +269,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           label: 'Current password',
                           icon: SettingsIconKind.lock,
                           controller: _current,
+                          hint: 'Enter your current password',
                           password: true,
                           error: _currentError,
                           textInputAction: TextInputAction.next,

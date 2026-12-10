@@ -49,15 +49,6 @@ class SyncState {
       : status       = SyncStatus.error,
         errorMessage = message,
         pendingCount = 0;
-
-  String get lastSyncedLabel {
-    if (lastSyncedAt == null) return 'Never';
-    final diff = DateTime.now().difference(lastSyncedAt!);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24)   return '${diff.inHours} hours ago';
-    return '${diff.inDays} days ago';
-  }
 }
 
 // ── Sync notifier ─────────────────────────────────────────────────────────────
