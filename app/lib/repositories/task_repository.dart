@@ -914,8 +914,10 @@ class TaskRepository {
   /// Soft-delete a task and enqueue deletion for sync.
   Future<void> deleteTask(String id) async {
     final now = _now;
-    await _db.tasksDao.softDeleteTask(id, now);
-    await _enqueue(id, 'delete', {'id': id});
+    await _db.transaction(() async {
+      await _db.tasksDao.softDeleteTask(id, now);
+      await _enqueue(id, 'delete', {'id': id});
+    });
   }
 
   /// Deletes this task alone, as [deleteTask] does, and keeps its series

@@ -93,8 +93,6 @@ class CategoryRepository {
       updatedAt: Value(now),
     );
 
-    await _db.categoriesDao.insertCategory(companion);
-
     final category = Category(
       id: id,
       userId: userId,
@@ -105,7 +103,10 @@ class CategoryRepository {
       updatedAt: DateTime.fromMillisecondsSinceEpoch(now),
     );
 
-    await _enqueue(id, 'create', category.toJson());
+    await _db.transaction(() async {
+      await _db.categoriesDao.insertCategory(companion);
+      await _enqueue(id, 'create', category.toJson());
+    });
     return category;
   }
 
@@ -148,18 +149,21 @@ class CategoryRepository {
       updatedAt: Value(now),
     );
 
-    await _db.categoriesDao.updateCategory(companion);
-
     final updated = category.copyWith(
         updatedAt: DateTime.fromMillisecondsSinceEpoch(now));
-    await _enqueue(category.id, 'update', updated.toJson());
+    await _db.transaction(() async {
+      await _db.categoriesDao.updateCategory(companion);
+      await _enqueue(category.id, 'update', updated.toJson());
+    });
     return updated;
   }
 
   /// Soft-delete a category and enqueue for sync.
   Future<void> deleteCategory(String id) async {
     final now = _now;
-    await _db.categoriesDao.softDeleteCategory(id, now);
-    await _enqueue(id, 'delete', {'id': id});
+    await _db.transaction(() async {
+      await _db.categoriesDao.softDeleteCategory(id, now);
+      await _enqueue(id, 'delete', {'id': id});
+    });
   }
 }
