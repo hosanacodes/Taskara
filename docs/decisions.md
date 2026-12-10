@@ -362,6 +362,20 @@
 - Settings counts the waiting changes when idle or offline. When
   unreachable it says "Can't reach the server. Trying again soon."
   with the error icon. The status line may take two lines.
+- A request sent with a token and refused with 401 renews it. Requests
+  refused while a renewal runs wait for that one and share its outcome.
+- Renewed (a 2xx with an access token, tokens saved): the request is
+  sent once more, and its caller gets that answer or that error.
+- Rejected (the renewal got a 401, or no refresh token is stored): the
+  app runs the normal sign-out.
+- Failed (anything else: no reply, a timeout, a 5xx, another status, an
+  unreadable body, a token that cannot be saved): nothing is deleted,
+  and the request fails with the renewal's error where it has one, so
+  no reply or a 5xx reads as unreachable.
+- Only a rejection signs the user out. A network or server fault never
+  does, and neither does a 401 for a refresh token that is no longer
+  the stored one.
+- That sign-out keeps the local data and the sync queue on the phone.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
