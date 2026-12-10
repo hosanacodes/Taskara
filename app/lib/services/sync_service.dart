@@ -19,7 +19,7 @@ import 'api_client.dart';
 import 'reminder_scheduler.dart';
 
 // Result type returned by sync() — SyncNotifier maps this to SyncState
-enum ServiceSyncResult { synced, offline, error }
+enum ServiceSyncResult { synced, offline, unreachable, error }
 
 // ── SyncService ───────────────────────────────────────────────────────────────
 
@@ -72,6 +72,9 @@ class SyncService {
 
   /// Whether the run in progress has changed a task on the device.
   bool _tasksChanged = false;
+
+  /// Whether a request of the run in progress got no reply at all.
+  bool _noReply = false;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -126,8 +129,11 @@ class SyncService {
       return ServiceSyncResult.error;
     }
 
+    _noReply = false;
     final pull = await deltaSync(userId);
-    if (pull == ServiceSyncResult.offline) return pull;
+    // With no reply there is no one to push to. After any reply, a 5xx
+    // included, the push is still tried.
+    if (_noReply) return pull;
 
     // Guest rows join the account once its own data has been pulled, so
     // same-named categories can be merged into the account's.
@@ -153,7 +159,10 @@ class SyncService {
     }
 
     final push = await processQueue(userId);
-    if (push == ServiceSyncResult.offline) return push;
+    if (pull == ServiceSyncResult.unreachable ||
+        push == ServiceSyncResult.unreachable) {
+      return ServiceSyncResult.unreachable;
+    }
     if (pull == ServiceSyncResult.error || push == ServiceSyncResult.error) {
       return ServiceSyncResult.error;
     }
@@ -483,9 +492,17 @@ class SyncService {
     return userId;
   }
 
-  /// No connection at all means offline; a reply from the server is an error.
+  /// No reply at all, or a 5xx, means the server cannot be reached; any other
+  /// reply is an error. Offline is only what [_isOnline] says before a run.
   ServiceSyncResult _resultFor(DioException e) {
-    return e.response == null ? ServiceSyncResult.offline : ServiceSyncResult.error;
+    final response = e.response;
+    if (response == null) {
+      _noReply = true;
+      return ServiceSyncResult.unreachable;
+    }
+    return (response.statusCode ?? 0) >= 500
+        ? ServiceSyncResult.unreachable
+        : ServiceSyncResult.error;
   }
 
   static final _isoDateTime = RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}');

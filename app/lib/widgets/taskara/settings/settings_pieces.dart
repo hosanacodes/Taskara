@@ -247,6 +247,10 @@ enum SettingsIconKind {
     '$_cloudShape<path d="M9.5 13.5l2 2 3.5-3.6"/>',
     size: 18,
   ),
+  cloudWaiting(
+    '$_cloudShape<path d="M12 15.5v-4M10 13.5l2-2 2 2"/>',
+    size: 18,
+  ),
   cloudSyncing(
     // Thinner than the cloud, so the two arrows stay apart.
     '$_cloudShape<path stroke-width="1.5" d="M10 15.4v-4M8.6 12.8l1.4-1.4 '

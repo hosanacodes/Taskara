@@ -112,6 +112,55 @@ class SyncRepository {
         .map((row) => row.read(newest));
   }
 
+  /// How many queued changes are [userId]'s, by the rule of
+  /// [getPendingItemsFor]: the local row an item refers to, deleted or not,
+  /// belongs to [userId], a sub-task going by its task. A pure read: nothing
+  /// is removed, and an item whose row is gone is not counted. Emits again
+  /// after each write to the queue.
+  Stream<int> watchPendingCountFor(String userId) {
+    final queue = _db.syncQueueTable;
+    final tasks = _db.tasksTable;
+    final subtasks = _db.subtasksTable;
+    final rules = _db.recurrenceRulesTable;
+    final tags = _db.tagsTable;
+    final categories = _db.categoriesTable;
+
+    // One statement for each list: a statement is not used twice.
+    final taskIds = _db.selectOnly(tasks)
+      ..addColumns([tasks.id])
+      ..where(tasks.userId.equals(userId));
+    final tasksOfUser = _db.selectOnly(tasks)
+      ..addColumns([tasks.id])
+      ..where(tasks.userId.equals(userId));
+    final subtaskIds = _db.selectOnly(subtasks)
+      ..addColumns([subtasks.id])
+      ..where(subtasks.taskId.isInQuery(tasksOfUser));
+    final ruleIds = _db.selectOnly(rules)
+      ..addColumns([rules.id])
+      ..where(rules.userId.equals(userId));
+    final tagIds = _db.selectOnly(tags)
+      ..addColumns([tags.id])
+      ..where(tags.userId.equals(userId));
+    final categoryIds = _db.selectOnly(categories)
+      ..addColumns([categories.id])
+      ..where(categories.userId.equals(userId));
+
+    Expression<bool> owned(String type, BaseSelectStatement ids) =>
+        queue.entityType.equals(type) & queue.entityId.isInQuery(ids);
+
+    final count = queue.id.count();
+    final query = _db.selectOnly(queue)
+      ..addColumns([count])
+      ..where(
+        owned('task', taskIds) |
+            owned('category', categoryIds) |
+            owned('tag', tagIds) |
+            owned(recurrenceRuleEntity, ruleIds) |
+            owned(subtaskEntity, subtaskIds),
+      );
+    return query.watchSingle().map((row) => row.read(count) ?? 0);
+  }
+
   // ── Writes ────────────────────────────────────────────────────────────────
 
   /// Remove a successfully synced item from the queue.

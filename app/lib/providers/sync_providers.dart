@@ -16,12 +16,14 @@ final syncRepositoryProvider = Provider<SyncRepository>((ref) {
 
 // ── Sync status ───────────────────────────────────────────────────────────────
 
-enum SyncStatus { idle, syncing, offline, error }
+enum SyncStatus { idle, syncing, offline, unreachable, error }
 
 class SyncState {
   final SyncStatus status;
   final DateTime?  lastSyncedAt;
   final String?    errorMessage;
+
+  /// The changes still queued for the signed-in user.
   final int        pendingCount;
 
   const SyncState({
@@ -37,22 +39,26 @@ class SyncState {
         errorMessage = null,
         pendingCount = pendingCount;
 
-  // Syncing, offline and error keep the time of the last sync that worked, so
-  // that it changes only when a sync succeeds.
-  const SyncState.syncing({this.lastSyncedAt})
+  // Syncing, offline, unreachable and error keep the time of the last sync that
+  // worked, so that it changes only when a sync succeeds.
+  const SyncState.syncing({this.lastSyncedAt, this.pendingCount = 0})
       : status       = SyncStatus.syncing,
-        errorMessage = null,
-        pendingCount = 0;
+        errorMessage = null;
 
-  const SyncState.offline({this.lastSyncedAt})
+  const SyncState.offline({this.lastSyncedAt, this.pendingCount = 0})
       : status       = SyncStatus.offline,
-        errorMessage = null,
-        pendingCount = 0;
+        errorMessage = null;
 
-  const SyncState.error(String message, {this.lastSyncedAt})
-      : status       = SyncStatus.error,
-        errorMessage = message,
-        pendingCount = 0;
+  const SyncState.unreachable({this.lastSyncedAt, this.pendingCount = 0})
+      : status       = SyncStatus.unreachable,
+        errorMessage = null;
+
+  const SyncState.error(
+    String message, {
+    this.lastSyncedAt,
+    this.pendingCount = 0,
+  })  : status       = SyncStatus.error,
+        errorMessage = message;
 }
 
 // ── Automatic sync timings ────────────────────────────────────────────────────
@@ -77,6 +83,9 @@ const _retryWaits = [
 class SyncNotifier extends Notifier<SyncState> {
   /// The watch on the sync queue: set exactly while the app syncs by itself.
   StreamSubscription<int?>? _queueWatch;
+
+  /// The watch on the signed-in user's waiting changes, kept alongside it.
+  StreamSubscription<int>? _pendingWatch;
   AppLifecycleListener? _lifecycle;
 
   /// The service that was told to report the network.
@@ -113,21 +122,48 @@ class SyncNotifier extends Notifier<SyncState> {
   // ── State setters (called internally + by SyncService) ───────────────────
 
   void setSyncing() {
-    state = SyncState.syncing(lastSyncedAt: state.lastSyncedAt);
+    state = SyncState.syncing(
+      lastSyncedAt: state.lastSyncedAt,
+      pendingCount: state.pendingCount,
+    );
   }
 
   void setOffline() {
-    state = SyncState.offline(lastSyncedAt: state.lastSyncedAt);
+    state = SyncState.offline(
+      lastSyncedAt: state.lastSyncedAt,
+      pendingCount: state.pendingCount,
+    );
+  }
+
+  void setUnreachable() {
+    state = SyncState.unreachable(
+      lastSyncedAt: state.lastSyncedAt,
+      pendingCount: state.pendingCount,
+    );
   }
 
   void setError(String message) {
-    state = SyncState.error(message, lastSyncedAt: state.lastSyncedAt);
+    state = SyncState.error(
+      message,
+      lastSyncedAt: state.lastSyncedAt,
+      pendingCount: state.pendingCount,
+    );
   }
 
-  void setIdle({int pendingCount = 0}) {
+  void setIdle() {
     state = SyncState.idle(
       lastSyncedAt: DateTime.now(),
-      pendingCount: pendingCount,
+      pendingCount: state.pendingCount,
+    );
+  }
+
+  void _setPendingCount(int count) {
+    if (count == state.pendingCount) return;
+    state = SyncState(
+      status:       state.status,
+      lastSyncedAt: state.lastSyncedAt,
+      errorMessage: state.errorMessage,
+      pendingCount: count,
     );
   }
 
@@ -143,7 +179,7 @@ class SyncNotifier extends Notifier<SyncState> {
       setError(_signInMessage);
       return;
     }
-    _startAutoSync();
+    _startAutoSync(userId);
     try {
       _apply(await ref.read(syncServiceProvider).initialise(userId));
     } catch (_) {
@@ -191,7 +227,9 @@ class SyncNotifier extends Notifier<SyncState> {
       _retryTimer = null;
       _retries = 0;
     } else {
-      unawaited(_planRetry());
+      unawaited(_planRetry(
+        evenIfEmpty: state.status == SyncStatus.unreachable,
+      ));
     }
     if (_followUp) {
       _followUp = false;
@@ -199,13 +237,16 @@ class SyncNotifier extends Notifier<SyncState> {
     }
   }
 
-  /// Times a retry of a failed run while changes are still queued. Only one
-  /// waits at a time, and none once the automatic triggers have stopped.
-  Future<void> _planRetry() async {
+  /// Times a retry of a failed run while changes are still queued, or whatever
+  /// is queued when [evenIfEmpty]. Only one waits at a time, and none once the
+  /// automatic triggers have stopped.
+  Future<void> _planRetry({required bool evenIfEmpty}) async {
     bool wanted() => _queueWatch != null && _retryTimer?.isActive != true;
     if (!wanted()) return;
-    final queued = await ref.read(syncRepositoryProvider).getPendingCount();
-    if (queued == 0 || !wanted()) return;
+    if (!evenIfEmpty) {
+      final queued = await ref.read(syncRepositoryProvider).getPendingCount();
+      if (queued == 0 || !wanted()) return;
+    }
     final wait = _retryWaits[math.min(_retries, _retryWaits.length - 1)];
     _retries++;
     _retryTimer = Timer(wait, requestAutoSync);
@@ -214,9 +255,15 @@ class SyncNotifier extends Notifier<SyncState> {
   // ── Automatic triggers ────────────────────────────────────────────────────
 
   /// Starts what makes the app sync by itself: a local save, a return to the
-  /// foreground and the network. Does nothing when they are already on.
-  void _startAutoSync() {
+  /// foreground and the network; and the count of [userId]'s waiting changes.
+  /// Does nothing when they are already on.
+  void _startAutoSync(String userId) {
     if (_queueWatch != null) return;
+
+    _pendingWatch = ref
+        .read(syncRepositoryProvider)
+        .watchPendingCountFor(userId)
+        .listen(_setPendingCount);
 
     // The first value is what was queued already. After it, a newer row is a
     // save.
@@ -254,6 +301,8 @@ class SyncNotifier extends Notifier<SyncState> {
   void _stopAutoSync() {
     _queueWatch?.cancel();
     _queueWatch = null;
+    _pendingWatch?.cancel();
+    _pendingWatch = null;
     _lifecycle?.dispose();
     _lifecycle = null;
     _service?.onNetworkAvailable = null;
@@ -284,6 +333,8 @@ class SyncNotifier extends Notifier<SyncState> {
         setIdle();
       case ServiceSyncResult.offline:
         setOffline();
+      case ServiceSyncResult.unreachable:
+        setUnreachable();
       case ServiceSyncResult.error:
         setError('Sync failed — tap to retry');
     }
