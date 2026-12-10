@@ -1672,6 +1672,35 @@ abstract class TaskaraMetrics {
   /// How far "Clear search" takes taps above and below its words.
   static const double searchEmptyLinkReach = 12;
 
+  /// The filter and sort sheet: its fill in dark, which no token holds, and
+  /// the space round its content, from under the handle down.
+  static const Color searchFilterDarkFill = Color(0xFF1C2046);
+  static const EdgeInsets searchFilterPadding =
+      EdgeInsets.fromLTRB(20, 16, 20, 26);
+  static const double searchFilterTitleSpacing = -0.2; // -0.01em
+
+  /// How far "Clear all" takes taps above, below and left of its words.
+  static const double searchFilterClearReach = 12;
+
+  /// Above each group, under its label, and between two pills.
+  static const double searchFilterGroupTop = 18;
+  static const double searchFilterLabelGap = 9;
+  static const double searchFilterPillGap = 8;
+
+  /// A pill's ends are round.
+  static const double searchFilterPillHeight = 38;
+  static const double searchFilterPillSidePadding = 15;
+
+  static const double searchFilterButtonTop = 24;
+  static const double searchFilterButtonHeight = 54;
+  static const List<BoxShadow> searchFilterButtonShadow = [
+    BoxShadow(
+      color: Color.fromRGBO(74, 77, 226, 0.28),
+      offset: Offset(0, 8),
+      blurRadius: 18,
+    ),
+  ];
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits

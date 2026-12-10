@@ -551,22 +551,31 @@ class SearchMetaLine extends StatelessWidget {
       1 => '1 filter',
       _ => '$filterCount filters',
     };
+    const around = TaskaraMetrics.searchLabelPadding;
 
-    return Padding(
-      padding: TaskaraMetrics.searchLabelPadding,
-      child: Row(
-        children: [
-          Expanded(
+    return Row(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: around.left,
+              top: around.top,
+              bottom: around.bottom,
+            ),
             child: _Line(
               _taskCount(count),
               style: TaskaraText.fieldLabel.copyWith(color: tokens.mut),
             ),
           ),
-          Semantics(
-            button: onTap != null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
+        ),
+        Semantics(
+          button: onTap != null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            // The space round the words takes the tap too.
+            child: Padding(
+              padding: around,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -584,7 +593,110 @@ class SearchMetaLine extends StatelessWidget {
               ),
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A group of the filter sheet: a small label over pills that wrap.
+class SearchFilterGroup extends StatelessWidget {
+  const SearchFilterGroup({
+    super.key,
+    required this.label,
+    required this.pills,
+  });
+
+  final String label;
+  final List<Widget> pills;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: _Line(
+            label,
+            style: TaskaraText.fieldLabel.copyWith(color: tokens.mut),
+          ),
+        ),
+        const SizedBox(height: TaskaraMetrics.searchFilterLabelGap),
+        Wrap(
+          spacing: TaskaraMetrics.searchFilterPillGap,
+          runSpacing: TaskaraMetrics.searchFilterPillGap,
+          children: pills,
+        ),
+      ],
+    );
+  }
+}
+
+/// A choice of the filter sheet: solid indigo when chosen, outlined when not.
+class SearchFilterPill extends StatelessWidget {
+  const SearchFilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final radius =
+        BorderRadius.circular(TaskaraMetrics.searchFilterPillHeight / 2);
+
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Container(
+          height: TaskaraMetrics.searchFilterPillHeight,
+          decoration: BoxDecoration(
+            color: selected ? tokens.sheetAction : tokens.btn,
+            borderRadius: radius,
+            border: selected
+                ? null
+                : Border.all(
+                    color: tokens.btnline,
+                    width: TaskaraMetrics.buttonBorderWidth,
+                  ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: radius,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TaskaraMetrics.searchFilterPillSidePadding,
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TaskaraText.authSwitchAction.copyWith(
+                      color: selected
+                          ? TaskaraAccents.primaryButtonText
+                          : tokens.mut,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

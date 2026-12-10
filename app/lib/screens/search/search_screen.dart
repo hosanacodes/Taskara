@@ -3,16 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/category.dart';
+import '../../models/dashboard_data.dart' show buildDashboardData;
 import '../../models/search_data.dart';
 import '../../models/task.dart';
 import '../../models/task_detail_data.dart' show detailDateLabel;
 import '../../providers/category_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../providers/task_providers.dart' show dashboardClockProvider;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/calendar/category_art.dart';
 import '../../widgets/taskara/search/search_art.dart';
+import '../../widgets/taskara/search/search_filter_sheet.dart';
 import '../../widgets/taskara/search/search_pieces.dart';
 import '../../widgets/taskara/settings/settings_pieces.dart'
     show SettingsMetrics;
@@ -320,7 +323,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: SearchMetaLine(
                   count: tasks.length,
                   filterCount: criteria.filterCount,
-                  onTap: null,
+                  onTap: () => showSearchFilterSheet(context),
                 ),
               ),
               SearchResultsCard(sliver: _rows(tasks, criteria, categories)),
@@ -363,7 +366,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   ) {
     final byId = {for (final category in categories) category.id: category};
     final places = {for (final (index, task) in tasks.indexed) task.id: index};
-    final now = DateTime.now();
+    // The Dashboard's clock, so a task reads the same on both at any moment.
+    final now = ref.watch(dashboardClockProvider);
 
     return SliverList.builder(
       itemCount: tasks.length,
@@ -411,17 +415,22 @@ String _whenLine(Task task, DateTime now) {
     return 'Done on $day';
   }
 
-  if (task.isOverdue) {
-    return switch (task.daysOverdue) {
-      0 => 'Overdue',
+  final due = task.dueAt?.toLocal();
+  if (due == null) return 'No date';
+  final time = DateFormat('HH:mm').format(due);
+
+  // As the Dashboard's overdue rows read: its own count of calendar days, and
+  // the time for a task that fell due earlier today.
+  final late = buildDashboardData([task], now, true).overdue.firstOrNull;
+  if (late != null) {
+    return switch (late.daysLate) {
+      0 => 'Today, $time',
       1 => '1 day overdue',
       final days => '$days days overdue',
     };
   }
 
-  final due = task.dueAt?.toLocal();
-  if (due == null) return 'No date';
   final day =
       DateUtils.isSameDay(due, now) ? 'Today' : detailDateLabel(task, now);
-  return task.isAllDay ? day : '$day, ${DateFormat('HH:mm').format(due)}';
+  return task.isAllDay ? day : '$day, $time';
 }
