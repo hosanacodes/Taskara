@@ -52,6 +52,18 @@ final _secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
 
 // ── Auth interceptor ──────────────────────────────────────────────────────────
 
+/// The ways a token renewal can end. Rejected: the server answered it with a
+/// 401, or there is no refresh token to send. Failed: anything else that left
+/// the app without new tokens, which says nothing against the session.
+enum _RenewalOutcome { renewed, rejected, failed }
+
+/// How a renewal ended. [error] is the renewal request's own, when it failed
+/// with one.
+typedef _Renewal = ({_RenewalOutcome outcome, DioException? error});
+
+/// Marks a request that has had its one retry.
+const _retriedKey = 'retried_after_renewal';
+
 class _AuthInterceptor extends Interceptor {
   _AuthInterceptor({
     required Dio dio,
@@ -65,7 +77,9 @@ class _AuthInterceptor extends Interceptor {
   final FlutterSecureStorage _storage;
   final Ref _ref;
 
-  bool _isRefreshing = false;
+  /// The renewal in progress, if any. Every request refused while it runs
+  /// waits for this one and takes its outcome.
+  Future<_Renewal>? _renewing;
 
   @override
   Future<void> onRequest(
@@ -84,49 +98,85 @@ class _AuthInterceptor extends Interceptor {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    if (err.response?.statusCode != 401 || _isRefreshing) {
+    final options = err.requestOptions;
+    // A request sent without a token has none to renew.
+    if (err.response?.statusCode != 401 ||
+        options.headers['Authorization'] == null ||
+        options.extra[_retriedKey] == true) {
       handler.next(err);
       return;
     }
 
-    _isRefreshing = true;
     try {
-      final refreshed = await _tryRefresh();
-      if (refreshed) {
-        // Retry the original request with the new token
-        final newToken = await _storage.read(key: AuthKeys.accessToken);
-        final opts = err.requestOptions;
-        opts.headers['Authorization'] = 'Bearer $newToken';
-        final response = await _dio.fetch(opts);
-        handler.resolve(response);
-      } else {
-        // Refresh failed — clear tokens, router will redirect to login
-        await _storage.delete(key: AuthKeys.accessToken);
-        await _storage.delete(key: AuthKeys.refreshToken);
-        handler.next(err);
+      final renewal = await _sharedRenewal();
+      switch (renewal.outcome) {
+        case _RenewalOutcome.renewed:
+          // Retry the original request once, with the new token
+          final newToken = await _storage.read(key: AuthKeys.accessToken);
+          options.headers['Authorization'] = 'Bearer $newToken';
+          options.extra[_retriedKey] = true;
+          handler.resolve(await _dio.fetch(options));
+        case _RenewalOutcome.rejected:
+          // AuthNotifier has been told, and signs out. The tokens go with
+          // that sign-out, not here.
+          handler.next(err);
+        case _RenewalOutcome.failed:
+          // The session is kept: nothing is deleted.
+          handler.next(renewal.error ?? err);
       }
+    } on DioException catch (retryError) {
+      handler.next(retryError);
     } catch (_) {
       handler.next(err);
-    } finally {
-      _isRefreshing = false;
     }
   }
 
-  Future<bool> _tryRefresh() async {
+  Future<_Renewal> _sharedRenewal() {
+    return _renewing ??= _renewAndReport().whenComplete(() => _renewing = null);
+  }
+
+  /// Renews, and tells AuthNotifier of a rejection: once for each renewal,
+  /// however many requests are waiting on it.
+  Future<_Renewal> _renewAndReport() async {
+    final renewal = await _renew();
+    if (renewal.outcome == _RenewalOutcome.rejected) {
+      await _ref.read(authProvider.notifier).onSessionExpired();
+    }
+    return renewal;
+  }
+
+  Future<_Renewal> _renew() async {
+    const rejected = (outcome: _RenewalOutcome.rejected, error: null);
+    const failed   = (outcome: _RenewalOutcome.failed, error: null);
+
     try {
-      final refreshToken = await _storage.read(key: AuthKeys.refreshToken);
-      if (refreshToken == null) return false;
+      final sent = await _storage.read(key: AuthKeys.refreshToken);
+      if (sent == null) return rejected;
 
       // Use a plain Dio (no interceptors) to avoid infinite loop
-      final plain = Dio(BaseOptions(baseUrl: _baseUrl));
-      final res   = await plain.post('/auth/refresh', data: {
-        'refresh_token': refreshToken,
-      });
+      final plain = Dio(BaseOptions(
+        baseUrl:        _baseUrl,
+        connectTimeout: _dio.options.connectTimeout,
+        receiveTimeout: _dio.options.receiveTimeout,
+      ));
+      final Response<dynamic> res;
+      try {
+        res = await plain.post('/auth/refresh', data: {'refresh_token': sent});
+      } on DioException catch (e) {
+        // A 401 for a token that is no longer the stored one says nothing
+        // about whoever is signed in now.
+        if (e.response?.statusCode == 401 && await _isStillStored(sent)) {
+          return rejected;
+        }
+        return (outcome: _RenewalOutcome.failed, error: e);
+      }
 
       final newAccess  = res.data['access_token']  as String?;
       final newRefresh = res.data['refresh_token'] as String?;
 
-      if (newAccess == null) return false;
+      if (newAccess == null) return failed;
+      // Signed out, or in as someone else, while the answer was on its way.
+      if (!await _isStillStored(sent)) return failed;
 
       await _storage.write(key: AuthKeys.accessToken,  value: newAccess);
       if (newRefresh != null) {
@@ -135,9 +185,13 @@ class _AuthInterceptor extends Interceptor {
 
       // Keep AuthNotifier in sync
       _ref.read(authProvider.notifier).onTokenRefresh(newAccess);
-      return true;
+      return (outcome: _RenewalOutcome.renewed, error: null);
     } catch (_) {
-      return false;
+      return failed;
     }
+  }
+
+  Future<bool> _isStillStored(String refreshToken) async {
+    return await _storage.read(key: AuthKeys.refreshToken) == refreshToken;
   }
 }

@@ -334,6 +334,13 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(accessToken: newAccessToken);
   }
 
+  /// The server will not renew the session: signs out as [signOut] does, if
+  /// someone is signed in.
+  Future<void> onSessionExpired() async {
+    if (!state.isAuthenticated) return;
+    await signOut();
+  }
+
   Future<String?> getRefreshToken() {
     return _storage.read(key: _refreshTokenKey);
   }
