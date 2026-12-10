@@ -224,9 +224,8 @@
   device, Doze, and a refused notification permission.
 - Two app cards can appear in recents after a notification tap.
 - Morning digest is never scheduled; overdue alerts have no caller;
-  the rollover notification cancels itself; Settings writes
-  wakeup_hour while the rollover reads wake_up_hour; the rollover
-  counts today's all-day tasks as overdue.
+  the rollover notification cancels itself; the rollover counts
+  today's all-day tasks as overdue.
 - Search keeps listing a task deleted from the full page until the
   query changes.
 - TaskRepository.createTask and updateTask are used only by tests.
@@ -238,3 +237,86 @@
   would wipe local tags.
 - The next backend deploy runs migrations a7c3e19d5b42, c4d8f2a61b93
   and 2d4fcc40c9b9.
+
+# Decisions - 2026-12-10
+
+## Settings page
+- Settings is one grouped page: General, Tasks, Notifications, Your
+  data, About and Account.
+- A profile card at the top shows the backup status and Sync now.
+  Guests see a guest card and no Account group.
+- Rate Taskara and Privacy policy are left out until a store listing
+  and a policy page exist.
+- The Categories and Edit profile headers use a bare back chevron
+  although the mockups draw a square.
+
+## Pickers
+- Theme, Reminder for new tasks, Start of my day and the Morning
+  summary time each open a short sheet.
+- Reminder for new tasks offers None (stored as 0), 15 min, 30 min,
+  1 hour, 2 hours and 1 day.
+- Start of my day is saved under wake_up_hour and wake_up_minute and
+  applies at the next app start.
+- On Morning summary the row opens the time; only the switch turns it
+  on or off.
+
+## Categories
+- Categories have their own screen under Settings.
+- Adding uses the task form's new category sheet. Editing reuses it:
+  the colour follows the icon and a duplicate name is refused.
+- Deleting asks first. The category's tasks are kept and show no
+  category; their stored category id is not cleared.
+
+## Sign out
+- Sign out asks first. Local data stays on the phone under the
+  account, and the backup status resets.
+
+## Export
+- Export uses share_plus 12.0.2; 13.x conflicts with
+  flutter_secure_storage_windows.
+- It writes one JSON file of tasks and categories, with no ids, and
+  shares it through the phone's share sheet. Guests can export.
+
+## Delete account
+- For 30 days after a delete, signing in by email or Google restores
+  the account, and registering with that email is refused.
+- After 30 days the account and all its data are permanently removed,
+  by the daily cleanup inside the backend (at start and every
+  ACCOUNT_PURGE_INTERVAL_HOURS) or when that email is used again.
+- After a successful delete the app removes the account's local data
+  and signs out.
+
+## Edit profile
+- Name and password are changed through PATCH /auth/me and POST
+  /auth/password. Errors come back as 400 with plain text.
+- Accounts that sign in with Google see no password section
+  (has_password).
+- The server's name wins at sign-in.
+- Navigation refreshes only when the sign-in status changes.
+
+## Known issues, not fixed
+- Morning summary and Overdue alerts still send nothing.
+- A restore makes tokens issued before the deletion work again.
+- Changing the password does not sign other devices out.
+- Register has no minimum password length on the server.
+- After sign-out a guest sees no tasks, because they stay under the
+  account.
+- Failed sync items are retried forever.
+- A sync running during a delete could write rows back.
+- The delete sheet can be pulled down while deleting.
+- Screens using headerTopSpace sit about 4 dp lower than the mockups
+  on the Redmi.
+- A purge failure log can include the database host name.
+- With more than one server process, each would run its own cleanup
+  loop.
+- Google sign-in with an email already registered by password is not
+  handled.
+- The nudge-banner state in auth_providers.dart is unused.
+- Not checked on a device: the "Backup failed" and older backup-time
+  wordings, and the Google-only Edit profile state.
+
+## Deploy order
+- Deploy the backend before any app build from main talks to
+  production.
+- That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93 and
+  2d4fcc40c9b9. This work added no migration.

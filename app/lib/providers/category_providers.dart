@@ -14,7 +14,7 @@ final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
 // ── Stream providers ──────────────────────────────────────────────────────────
 
 /// Stream of the current user's non-deleted categories, alphabetically sorted.
-/// Watched by the task form category picker, Settings screen,
+/// Watched by the task form category picker, the Settings page,
 /// and any widget that renders category chips.
 final categoriesProvider = StreamProvider<List<Category>>((ref) {
   final userId = ref.watch(currentUserIdProvider) ?? 'guest';
@@ -66,6 +66,7 @@ class CategoryNotifier extends AsyncNotifier<void> {
   }
 }
 
-/// The category notifier — Settings screen uses this to manage categories.
+/// The category notifier — the Settings page's Categories screen uses this
+/// to manage categories.
 final categoryNotifierProvider =
     AsyncNotifierProvider<CategoryNotifier, void>(CategoryNotifier.new);

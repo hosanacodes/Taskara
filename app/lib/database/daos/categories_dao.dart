@@ -7,7 +7,7 @@ part 'categories_dao.g.dart';
 /// Data Access Object for categories.
 ///
 /// Categories are user-defined named + coloured groups.
-/// The Settings screen manages them; tasks reference them by ID.
+/// The Settings page's Categories screen manages them; tasks reference them by ID.
 @DriftAccessor(tables: [CategoriesTable])
 class CategoriesDao extends DatabaseAccessor<AppDatabase>
     with _$CategoriesDaoMixin {

@@ -90,7 +90,7 @@ class SyncNotifier extends Notifier<SyncState> {
     );
   }
 
-  // ── Actions (called from main.dart and Settings screen) ──────────────────
+  // ── Actions (called from main.dart and the Settings page) ───────────────
 
   /// Called once after the user authenticates.
   /// Starts the connectivity listener, runs delta sync, then flushes queue.

@@ -117,7 +117,7 @@ class NotificationPreferences {
 // ── Notification notifier ─────────────────────────────────────────────────────
 
 /// Reads and writes notification preferences to SharedPreferences.
-/// Settings screen uses this to update wake-up time, digest time, etc.
+/// The Settings page uses this to update wake-up time, digest time, etc.
 class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> {
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -176,7 +176,7 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
   }
 }
 
-/// The notification preferences provider — watched by Settings screen
+/// The notification preferences provider — watched by the Settings page
 /// and used by NotificationService to schedule notifications.
 final notificationPreferencesProvider =
     NotifierProvider<NotificationPreferencesNotifier, NotificationPreferences>(
