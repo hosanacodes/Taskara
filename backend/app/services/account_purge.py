@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -12,9 +13,17 @@ from app.models.subtask import Subtask
 from app.models.tag import Tag, task_tags
 from app.models.task import Task
 from app.models.user import User
+from app.services.database import SessionLocal
 
 # Only counts and user ids are logged here: never an email or a name.
 logger = logging.getLogger(__name__)
+
+# The one line per scheduled run goes to uvicorn's logger: the app sets up no
+# logging of its own, so an INFO line on [logger] is not shown by the server.
+run_logger = logging.getLogger("uvicorn.error")
+
+# Shortest wait between two runs, so a zero or negative setting cannot spin.
+_MIN_INTERVAL_SECONDS = 1.0
 
 
 def _grace_period() -> timedelta:
@@ -117,3 +126,30 @@ def purge_expired(db: Session, now: Optional[datetime] = None) -> int:
 
     logger.info("Purged %d of %d expired accounts", purged, len(due))
     return purged
+
+
+def _purge_once() -> int:
+    """One run in its own session. Blocking: call it from a worker thread."""
+    db = SessionLocal()
+    try:
+        return purge_expired(db)
+    finally:
+        db.close()
+
+
+async def run_purge_loop() -> None:
+    """
+    Purge expired accounts now, then every ACCOUNT_PURGE_INTERVAL_HOURS, until
+    cancelled. Each run is in a worker thread, so requests are not held up. A
+    run that fails is logged by exception type only (the message can name the
+    database host) and the loop goes on to the next run.
+    """
+    while True:
+        try:
+            purged = await asyncio.to_thread(_purge_once)
+            run_logger.info("Account purge run: %d expired accounts purged", purged)
+        except Exception as exc:
+            run_logger.error("Account purge run failed: %s", type(exc).__name__)
+        await asyncio.sleep(
+            max(_MIN_INTERVAL_SECONDS, settings.ACCOUNT_PURGE_INTERVAL_HOURS * 3600)
+        )
