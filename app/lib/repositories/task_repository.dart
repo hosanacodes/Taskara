@@ -305,12 +305,6 @@ class TaskRepository {
 
   // ── One-shot reads ────────────────────────────────────────────────────────
 
-  /// Search tasks by title for [userId] — used by Search screen.
-  Future<List<Task>> searchTasks(String query, String userId) async {
-    final rows = await _db.tasksDao.searchTasks(query, userId);
-    return Future.wait(rows.map(_hydrate));
-  }
-
   /// Filter tasks by status, priority, category for [userId] — used by Search screen.
   Future<List<Task>> filterTasks({
     required String userId,

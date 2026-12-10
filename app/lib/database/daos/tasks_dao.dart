@@ -157,17 +157,6 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .getSingleOrNull();
   }
 
-  Future<List<TaskRow>> searchTasks(String query, String userId) {
-    final pattern = '%$query%';
-    return (select(tasksTable)
-          ..where((t) =>
-              t.deletedAt.isNull() &
-              t.userId.equals(userId) &
-              t.title.like(pattern))
-          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
-        .get();
-  }
-
   Future<List<TaskRow>> filterTasks({
     required String userId,
     String? status,
