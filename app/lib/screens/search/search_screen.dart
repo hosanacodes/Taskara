@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../models/category.dart';
 import '../../models/search_data.dart';
+import '../../models/task.dart';
+import '../../models/task_detail_data.dart' show detailDateLabel;
 import '../../providers/category_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../theme/taskara_metrics.dart';
@@ -18,8 +21,9 @@ import '../../widgets/taskara/taskara_background.dart';
 import '../dashboard/dashboard_screen.dart'
     show TasksErrorCard, headerTopSpace;
 
-/// The Search tab, at `/search`: the title, the search field and, while nothing
-/// is asked for, a tile for each status and category with its count of tasks.
+/// The Search tab, at `/search`: the title and the search field over either a
+/// tile for each status and category, or, once something is typed or a tile is
+/// opened, the tasks found.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -30,6 +34,11 @@ class SearchScreen extends ConsumerStatefulWidget {
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   late final TextEditingController _text;
   final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
+
+  /// Tasks whose circle was tapped in this search. They stay listed even when
+  /// their new status no longer fits it, until the search changes.
+  final Set<String> _kept = {};
 
   @override
   void initState() {
@@ -42,50 +51,115 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void dispose() {
     _text.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _setQuery(String query) {
-    ref.read(searchCriteriaProvider.notifier).setQuery(query);
-  }
+  SearchCriteriaNotifier get _criteria =>
+      ref.read(searchCriteriaProvider.notifier);
+
+  void _setQuery(String query) => _criteria.setQuery(query);
 
   void _clear() {
     _text.clear();
     _setQuery('');
   }
 
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _open(SearchScope scope) {
+    _criteria.setScope(scope);
+    _toTop();
+  }
+
+  /// Back to the tiles.
+  void _reset() {
+    _criteria.reset();
+    _text.clear();
+    _toTop();
+  }
+
+  /// The system's back leaves a search before it leaves the page.
+  Future<bool> _onBack() async {
+    if (ref.read(searchCriteriaProvider).isBrowsing) return false;
+    // A sheet or dialog over the tabs takes the press itself.
+    final tabs = ModalRoute.of(Navigator.of(context).context);
+    if (tabs != null && !tabs.isCurrent) return false;
+    _reset();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final browsing = ref.watch(
-      searchCriteriaProvider.select((criteria) => criteria.isBrowsing),
+    final criteria = ref.watch(searchCriteriaProvider);
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
+    ref.listen(searchCriteriaProvider, (_, __) => _kept.clear());
+
+    final scope = criteria.scope;
+    final scopeName = scope == null ? null : _scopeName(scope, categories);
+    const side = EdgeInsets.symmetric(
+      horizontal: TaskaraMetrics.screenMarginCard,
     );
 
     return MediaQuery.withClampedTextScaling(
       minScaleFactor: TaskaraMetrics.minTextScale,
       maxScaleFactor: TaskaraMetrics.maxTextScale,
-      child: TaskaraBackground(
-        child: Material(
-          type: MaterialType.transparency,
-          child: StatusBarStrip(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                TaskaraMetrics.screenMarginCard,
-                headerTopSpace(context),
-                TaskaraMetrics.screenMarginCard,
-                TaskaraMetrics.fabClearance(context),
-              ),
-              children: [
-                _title(tokens),
-                const SizedBox(height: SettingsMetrics.titleToCard),
-                SearchField(
-                  controller: _text,
-                  focusNode: _focus,
-                  onChanged: _setQuery,
-                  onClear: _clear,
+      // Tells Android there is something to go back from; the listener below
+      // does the going back, as a tab's own routes are never asked.
+      child: PopScope(
+        canPop: criteria.isBrowsing,
+        child: BackButtonListener(
+          onBackButtonPressed: _onBack,
+          child: TaskaraBackground(
+            child: Material(
+              type: MaterialType.transparency,
+              child: StatusBarStrip(
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    SliverPadding(
+                      padding: side.copyWith(top: headerTopSpace(context)),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _title(tokens),
+                            const SizedBox(
+                              height: SettingsMetrics.titleToCard,
+                            ),
+                            SearchField(
+                              controller: _text,
+                              focusNode: _focus,
+                              onChanged: _setQuery,
+                              onClear: _clear,
+                              chip: scopeName,
+                              hint: switch (scope) {
+                                null => 'Search tasks',
+                                AllTasksScope() => 'Search all tasks',
+                                _ => 'Search in $scopeName',
+                              },
+                              onChipRemoved: () => _criteria.setScope(null),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    for (final sliver in criteria.isBrowsing
+                        ? _tiles(tokens, categories)
+                        : _results(criteria, categories))
+                      SliverPadding(padding: side, sliver: sliver),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: TaskaraMetrics.fabClearance(context),
+                      ),
+                    ),
+                  ],
                 ),
-                if (browsing) ..._tiles(tokens),
-              ],
+              ),
             ),
           ),
         ),
@@ -116,23 +190,54 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
+  /// What the chip calls an open tile.
+  String _scopeName(SearchScope scope, List<Category> categories) {
+    return switch (scope) {
+      AllTasksScope() => 'All tasks',
+      StatusScope(:final status) => switch (status) {
+          'ongoing' => 'Ongoing',
+          'done' => 'Done',
+          _ => 'Pending',
+        },
+      CategoryScope(:final categoryId) => categories
+              .where((category) => category.id == categoryId)
+              .firstOrNull
+              ?.name ??
+          'Deleted category',
+      NoCategoryScope() => 'No category',
+    };
+  }
+
+  /// A failure to load, in place of whatever would be under the field.
+  List<Widget> _error() {
+    return const [
+      SliverPadding(
+        padding: EdgeInsets.only(top: TaskaraMetrics.heroTopGap),
+        sliver: SliverToBoxAdapter(child: TasksErrorCard()),
+      ),
+    ];
+  }
+
   /// The tiles by status, then by category. Nothing until the tasks and
   /// categories have loaded.
-  List<Widget> _tiles(TaskaraTokens tokens) {
-    final categories =
-        ref.watch(categoriesProvider).value ?? const <Category>[];
-
+  List<Widget> _tiles(TaskaraTokens tokens, List<Category> categories) {
     return ref.watch(searchCountsProvider).when(
           loading: () => const <Widget>[],
-          error: (_, __) => const [
-            SizedBox(height: TaskaraMetrics.heroTopGap),
-            TasksErrorCard(),
-          ],
+          error: (_, __) => _error(),
           data: (counts) => [
-            const SearchSectionLabel('Status'),
-            _statusTiles(counts),
-            const SearchSectionLabel('Categories'),
-            _categoryTiles(tokens, counts, categories),
+            SliverToBoxAdapter(
+              child: RepaintBoundary(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SearchSectionLabel('Status'),
+                    _statusTiles(counts),
+                    const SearchSectionLabel('Categories'),
+                    _categoryTiles(tokens, counts, categories),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
   }
@@ -144,19 +249,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           art: const PendingArt(),
           name: 'Pending',
           count: counts.pending,
-          onTap: null,
+          onTap: () => _open(const StatusScope('pending')),
         ),
         SearchTile(
           art: const OngoingArt(),
           name: 'Ongoing',
           count: counts.ongoing,
-          onTap: null,
+          onTap: () => _open(const StatusScope('ongoing')),
         ),
         SearchTile(
           art: const DoneArt(),
           name: 'Done',
           count: counts.done,
-          onTap: null,
+          onTap: () => _open(const StatusScope('done')),
         ),
       ],
     );
@@ -173,7 +278,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           art: const AllTasksArt(),
           name: 'All tasks',
           count: counts.all,
-          onTap: null,
+          onTap: () => _open(const AllTasksScope()),
         ),
         for (final category in categories)
           _categoryTile(tokens, category, counts.byCategory[category.id] ?? 0),
@@ -182,7 +287,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             art: const NoCategoryArt(),
             name: 'No category',
             count: counts.noCategory,
-            onTap: null,
+            onTap: () => _open(const NoCategoryScope()),
           ),
       ],
     );
@@ -195,7 +300,128 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       art: CategoryArt(kind: art.kind, color: art.color),
       name: category.name,
       count: count,
-      onTap: null,
+      onTap: () => _open(CategoryScope(category.id)),
     );
   }
+
+  /// The count and the card of tasks, or word that there are none. Nothing
+  /// until the tasks and categories have loaded.
+  List<Widget> _results(SearchCriteria criteria, List<Category> categories) {
+    return ref.watch(searchListProvider).when(
+          loading: () => const <Widget>[],
+          error: (_, __) => _error(),
+          data: (found) {
+            final tasks = _withKept(found, criteria, categories);
+            if (tasks.isEmpty) {
+              return [SliverToBoxAdapter(child: _noResults(criteria))];
+            }
+            return [
+              SliverToBoxAdapter(
+                child: SearchMetaLine(
+                  count: tasks.length,
+                  filterCount: criteria.filterCount,
+                  onTap: null,
+                ),
+              ),
+              SearchResultsCard(sliver: _rows(tasks, criteria, categories)),
+            ];
+          },
+        );
+  }
+
+  /// [found], with the kept tasks that only their status now leaves out, in
+  /// their places.
+  List<Task> _withKept(
+    List<Task> found,
+    SearchCriteria criteria,
+    List<Category> categories,
+  ) {
+    if (_kept.isEmpty) return found;
+
+    var anyStatus = criteria.scope is StatusScope
+        ? criteria.withScope(const AllTasksScope())
+        : criteria;
+    for (final status in criteria.statuses) {
+      anyStatus = anyStatus.toggleStatus(status);
+    }
+    final listed = {for (final task in found) task.id};
+
+    return [
+      for (final task in searchResults(
+        ref.watch(allTasksProvider).value ?? found,
+        anyStatus,
+        {for (final category in categories) category.id},
+      ))
+        if (listed.contains(task.id) || _kept.contains(task.id)) task,
+    ];
+  }
+
+  Widget _rows(
+    List<Task> tasks,
+    SearchCriteria criteria,
+    List<Category> categories,
+  ) {
+    final byId = {for (final category in categories) category.id: category};
+    final places = {for (final (index, task) in tasks.indexed) task.id: index};
+    final now = DateTime.now();
+
+    return SliverList.builder(
+      itemCount: tasks.length,
+      findChildIndexCallback: (key) => places[(key as ValueKey<String>).value],
+      itemBuilder: (context, index) {
+        final task = tasks[index];
+        final category = byId[task.categoryId];
+
+        return SearchResultRow(
+          key: ValueKey(task.id),
+          task: task,
+          category: category,
+          query: criteria.trimmedQuery,
+          firstMeta: category?.name ?? 'No category',
+          secondMeta: _whenLine(task, now),
+          separated: index > 0,
+          onStatusTap: () => _kept.add(task.id),
+        );
+      },
+    );
+  }
+
+  Widget _noResults(SearchCriteria criteria) {
+    final query = criteria.trimmedQuery;
+
+    return SearchNoResults(
+      title: query.isEmpty ? 'No tasks here' : 'No tasks match “$query”',
+      line: query.isEmpty
+          ? 'Nothing matches this view yet.'
+          : 'Check the spelling or try another word.',
+      onClear: _reset,
+    );
+  }
+}
+
+/// A result's last line: when it was done, how late it is, or when it is due.
+String _whenLine(Task task, DateTime now) {
+  if (task.isDone) {
+    final done = task.completedAt?.toLocal();
+    if (done == null) return 'Done';
+    // As the task sheet writes a day.
+    final day = DateFormat(
+      done.year == now.year ? 'EEE d MMM' : 'EEE d MMM y',
+    ).format(done);
+    return 'Done on $day';
+  }
+
+  if (task.isOverdue) {
+    return switch (task.daysOverdue) {
+      0 => 'Overdue',
+      1 => '1 day overdue',
+      final days => '$days days overdue',
+    };
+  }
+
+  final due = task.dueAt?.toLocal();
+  if (due == null) return 'No date';
+  final day =
+      DateUtils.isSameDay(due, now) ? 'Today' : detailDateLabel(task, now);
+  return task.isAllDay ? day : '$day, ${DateFormat('HH:mm').format(due)}';
 }

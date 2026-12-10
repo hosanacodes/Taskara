@@ -60,6 +60,23 @@ class NoCategoryArt extends StatelessWidget {
   }
 }
 
+/// The art for a search that found nothing: a magnifier with a faint dash in
+/// its glass.
+class NoResultsArt extends StatelessWidget {
+  const NoResultsArt({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    return ExcludeSemantics(
+      child: CustomPaint(
+        size: const Size.square(TaskaraMetrics.searchEmptyIconSize),
+        painter: _NoResultsPainter(tokens.ink, tokens.indt),
+      ),
+    );
+  }
+}
+
 /// A painter in the art's box. Decoration only, so screen readers skip it.
 class _Art extends StatelessWidget {
   const _Art(this.painter);
@@ -214,4 +231,32 @@ class _NoCategoryPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NoCategoryPainter old) => old.ink != ink;
+}
+
+/// The mockup's SVG, in its 64 x 64 view box.
+class _NoResultsPainter extends CustomPainter {
+  const _NoResultsPainter(this.ink, this.indigo);
+
+  final Color ink;
+  final Color indigo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..drawCircle(const Offset(28, 28), 17, _stroke(indigo, 6))
+      ..drawLine(
+        const Offset(41, 41),
+        const Offset(54, 54),
+        _stroke(indigo, 7),
+      )
+      ..drawLine(
+        const Offset(20, 28),
+        const Offset(36, 28),
+        _stroke(ink, 5, 0.16),
+      );
+  }
+
+  @override
+  bool shouldRepaint(_NoResultsPainter old) =>
+      old.ink != ink || old.indigo != indigo;
 }

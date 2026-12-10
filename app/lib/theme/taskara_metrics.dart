@@ -1637,6 +1637,41 @@ abstract class TaskaraMetrics {
   static const double searchTileNameTop = 10;
   static const double searchTileCountTop = 1;
 
+  /// The open tile's chip in the field. Its ends are round, and its cross is
+  /// [searchClearIconSize].
+  static const double searchChipHeight = 32;
+  static const EdgeInsets searchChipPadding =
+      EdgeInsets.only(left: 12, right: 8);
+  static const double searchChipGap = 6;
+
+  /// Not in the mockup: a long name is cut off here, so words can still be
+  /// typed beside the chip.
+  static const double searchChipMaxWidth = 200;
+
+  /// The sliders beside "Filter and sort".
+  static const double searchFilterIconSize = 16;
+  static const double searchFilterIconGap = 6;
+
+  /// Inside the results card's border; the card's corners are
+  /// [radiusSectionCard].
+  static const EdgeInsets searchResultsPadding =
+      EdgeInsets.symmetric(horizontal: 16, vertical: 4);
+
+  /// Nothing found: the art well under the field, then three lines.
+  static const double searchEmptyTop = 96;
+  static const double searchEmptySidePadding = 24;
+  static const double searchEmptyArtSize = 112;
+  static const double searchEmptyArtRadius = 34;
+  static const double searchEmptyIconSize = 64;
+  static const double searchEmptyTitleTop = 24;
+  static const double searchEmptyTitleSpacing = -0.2; // -0.01em
+  static const double searchEmptyLineTop = 6;
+  static const double searchEmptyLineHeight = 1.4;
+  static const double searchEmptyLinkTop = 20;
+
+  /// How far "Clear search" takes taps above and below its words.
+  static const double searchEmptyLinkReach = 12;
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits
