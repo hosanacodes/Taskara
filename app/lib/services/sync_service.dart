@@ -286,6 +286,13 @@ class SyncService {
 
   // ── Remote → local merge ──────────────────────────────────────────────────
 
+  /// Whether the server copy [r] is strictly newer than a local row updated at
+  /// [localMs]. A missing or unreadable updated_at is not newer.
+  bool _isNewer(Map<String, dynamic> r, int localMs) {
+    final remoteMs = _parseMs(r['updated_at']);
+    return remoteMs != null && remoteMs > localMs;
+  }
+
   Future<void> _mergeRemoteTask(Map<String, dynamic> r, String userId) async {
     final id = r['id'] as String?;
     if (id == null) return;
@@ -303,15 +310,16 @@ class SyncService {
       return;
     }
 
-    final remoteMs = _parseMs(r['updated_at']);
-    if (remoteMs != null && remoteMs > existing.updatedAt) {
+    if (_isNewer(r, existing.updatedAt)) {
       await _writeRemoteTask(r, userId, existing: existing);
     }
   }
 
   /// Writes the server copy [r] of a task over the local row, and its tags in
   /// the same transaction: see [SyncRepository.writeRemoteTaskTags].
-  /// A deleted task stays deleted, and the owner is never blanked.
+  /// Nothing is written when the local row is as new as [r] or newer, unless
+  /// [r] is a deletion. A deleted task stays deleted, and the owner is never
+  /// blanked.
   Future<void> _writeRemoteTask(
     Map<String, dynamic> r,
     String userId, {
@@ -319,36 +327,41 @@ class SyncService {
   }) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    existing ??= await _db.tasksDao.getTaskById(id);
 
-    final remoteDeletedMs = _parseMs(r['deleted_at']);
-    if (remoteDeletedMs != null) {
-      if (existing != null && existing.deletedAt == null) {
-        await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
-        _tasksChanged = true;
+    // Read, compare and write together, so that no edit lands in between.
+    final changed = await _db.transaction(() async {
+      final local = existing ?? await _db.tasksDao.getTaskById(id);
+      if (r['deleted_at'] == null &&
+          local != null &&
+          !_isNewer(r, local.updatedAt)) {
+        return false;
       }
-      return;
-    }
 
-    final owner = _owner(r['user_id'], existing?.userId, userId);
-    final companion = _taskCompanion(r, owner).copyWith(
-      deletedAt: Value(existing?.deletedAt),
-      syncedAt:  Value(existing?.syncedAt),
-      // The server does not store rules yet; never blank the local link.
-      recurrenceId: Value(
-        r['recurrence_id'] as String? ?? existing?.recurrenceId,
-      ),
-    );
-    final isNew = existing == null;
-    await _db.transaction(() async {
-      if (isNew) {
+      final remoteDeletedMs = _parseMs(r['deleted_at']);
+      if (remoteDeletedMs != null) {
+        if (local == null || local.deletedAt != null) return false;
+        await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
+        return true;
+      }
+
+      final owner = _owner(r['user_id'], local?.userId, userId);
+      final companion = _taskCompanion(r, owner).copyWith(
+        deletedAt: Value(local?.deletedAt),
+        syncedAt:  Value(local?.syncedAt),
+        // The server does not store rules yet; never blank the local link.
+        recurrenceId: Value(
+          r['recurrence_id'] as String? ?? local?.recurrenceId,
+        ),
+      );
+      if (local == null) {
         await _db.tasksDao.insertTask(companion);
       } else {
         await _db.tasksDao.updateTask(companion);
       }
       await _syncRepository.writeRemoteTaskTags(id, owner, r['tags']);
+      return true;
     });
-    _tasksChanged = true;
+    if (changed) _tasksChanged = true;
   }
 
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
@@ -369,14 +382,15 @@ class SyncService {
       return;
     }
 
-    final remoteMs = _parseMs(r['updated_at']);
-    if (remoteMs != null && remoteMs > existing.updatedAt) {
+    if (_isNewer(r, existing.updatedAt)) {
       await _writeRemoteCategory(r, userId, existing: existing);
     }
   }
 
   /// Writes the server copy [r] of a category over the local row.
-  /// A deleted category stays deleted, and the owner is never blanked.
+  /// Nothing is written when the local row is as new as [r] or newer, unless
+  /// [r] is a deletion. A deleted category stays deleted, and the owner is
+  /// never blanked.
   Future<void> _writeRemoteCategory(
     Map<String, dynamic> r,
     String userId, {
@@ -384,24 +398,34 @@ class SyncService {
   }) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    existing ??= await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
 
-    final remoteDeletedMs = _parseMs(r['deleted_at']);
-    if (remoteDeletedMs != null) {
-      if (existing != null && existing.deletedAt == null) {
-        await _db.categoriesDao.softDeleteCategory(id, remoteDeletedMs);
+    // Read, compare and write together, so that no edit lands in between.
+    await _db.transaction(() async {
+      final local = existing ??
+          await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
+      if (r['deleted_at'] == null &&
+          local != null &&
+          !_isNewer(r, local.updatedAt)) {
+        return;
       }
-      return;
-    }
 
-    final owner = _owner(r['user_id'], existing?.userId, userId);
-    final companion = _categoryCompanion(r, owner, existing?.icon)
-        .copyWith(deletedAt: Value(existing?.deletedAt));
-    if (existing == null) {
-      await _db.categoriesDao.insertCategory(companion);
-    } else {
-      await _db.categoriesDao.updateCategory(companion);
-    }
+      final remoteDeletedMs = _parseMs(r['deleted_at']);
+      if (remoteDeletedMs != null) {
+        if (local != null && local.deletedAt == null) {
+          await _db.categoriesDao.softDeleteCategory(id, remoteDeletedMs);
+        }
+        return;
+      }
+
+      final owner = _owner(r['user_id'], local?.userId, userId);
+      final companion = _categoryCompanion(r, owner, local?.icon)
+          .copyWith(deletedAt: Value(local?.deletedAt));
+      if (local == null) {
+        await _db.categoriesDao.insertCategory(companion);
+      } else {
+        await _db.categoriesDao.updateCategory(companion);
+      }
+    });
   }
 
   // ── Companion builders ────────────────────────────────────────────────────

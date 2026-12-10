@@ -366,7 +366,8 @@ class SyncRepository {
 
   /// Writes the server copy [r] of a sub-task over the local row, or inserts
   /// it. Nothing is written when [r] is malformed, when its task is not on
-  /// this device, or when the local row belongs to another task.
+  /// this device, when the local row belongs to another task, or when the
+  /// local row is as new as [r] or newer and [r] is not a deletion.
   Future<void> writeRemoteSubtask(
     Map<String, dynamic> r, {
     SubtaskRow? existing,
@@ -378,21 +379,30 @@ class SyncRepository {
     if (id is! String || taskId is! String || title is! String) return;
     if (updatedAt == null) return;
 
-    existing ??= await _db.subtasksDao.getSubtaskById(id);
-    if (existing != null && existing.taskId != taskId) return;
-    if (await _db.tasksDao.getTaskById(taskId) == null) return;
+    // Read, compare and write together, so that no edit lands in between.
+    await _db.transaction(() async {
+      final local = existing ?? await _db.subtasksDao.getSubtaskById(id);
+      if (local != null && local.taskId != taskId) return;
+      // The same comparison as the pull in mergeRemoteSubtasks.
+      if (r['deleted_at'] == null &&
+          local != null &&
+          updatedAt <= local.updatedAt) {
+        return;
+      }
+      if (await _db.tasksDao.getTaskById(taskId) == null) return;
 
-    await _db.subtasksDao.upsertSubtask(SubtasksTableCompanion(
-      id: Value(id),
-      taskId: Value(taskId),
-      title: Value(title),
-      isDone: Value(r['is_done'] as bool? ?? false),
-      position: Value(r['position'] as int? ?? 0),
-      createdAt: Value(
-          _parseMs(r['created_at']) ?? existing?.createdAt ?? updatedAt),
-      updatedAt: Value(updatedAt),
-      deletedAt: Value(_parseMs(r['deleted_at'])),
-    ));
+      await _db.subtasksDao.upsertSubtask(SubtasksTableCompanion(
+        id: Value(id),
+        taskId: Value(taskId),
+        title: Value(title),
+        isDone: Value(r['is_done'] as bool? ?? false),
+        position: Value(r['position'] as int? ?? 0),
+        createdAt: Value(
+            _parseMs(r['created_at']) ?? local?.createdAt ?? updatedAt),
+        updatedAt: Value(updatedAt),
+        deletedAt: Value(_parseMs(r['deleted_at'])),
+      ));
+    });
   }
 
   /// Queues a create for every live sub-task of [userId]'s live tasks that
