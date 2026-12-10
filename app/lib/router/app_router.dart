@@ -450,7 +450,7 @@ class MainShell extends ConsumerWidget {
     return 0;
   }
 
-  bool _showFab(int index) => index == 0 || index == 1;
+  bool _showFab(int index) => index == 0 || index == 1 || index == 2;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

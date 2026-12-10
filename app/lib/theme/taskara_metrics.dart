@@ -1605,6 +1605,38 @@ abstract class TaskaraMetrics {
   static const double sheetRadioRingWidth = 2;
   static const double sheetRadioRingOpacity = 0.7;
 
+  // ── Search ────────────────────────────────────────────────────────────────
+  // From the Search mockups. A tile's art sits in a row tile: [rowTileSize]
+  // with [radiusRowTile].
+
+  static const double searchFieldHeight = 52;
+  static const double searchFieldRadius = 18;
+  static const double searchFieldSidePadding = 14;
+
+  /// Between the field's magnifier, its text and its clear button.
+  static const double searchFieldGap = 10;
+
+  static const double searchIconSize = 20;
+  static const double searchClearSize = 24;
+  static const double searchClearIconSize = 12;
+
+  /// Round a section label: above it, at its sides, and down to its tiles.
+  static const EdgeInsets searchLabelPadding =
+      EdgeInsets.fromLTRB(6, 16, 6, 10);
+
+  /// Between two tiles, across and down.
+  static const double searchGridGap = 10;
+
+  static const double searchTileRadius = 22;
+
+  /// Inside a tile's border.
+  static const EdgeInsets searchTilePadding =
+      EdgeInsets.fromLTRB(6, 14, 6, 13);
+
+  /// Above a tile's name, and above its count.
+  static const double searchTileNameTop = 10;
+  static const double searchTileCountTop = 1;
+
   // ── Clearance under the floating nav ──────────────────────────────────────
 
   /// Bottom space a screen inside the main shell leaves clear so nothing sits
