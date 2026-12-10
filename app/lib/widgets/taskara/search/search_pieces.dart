@@ -1131,20 +1131,28 @@ class SearchNoResults extends StatelessWidget {
     super.key,
     required this.title,
     required this.line,
-    required this.onClear,
+    required this.linkLabel,
+    required this.onLink,
+    this.top = TaskaraMetrics.searchEmptyTop,
   });
 
   final String title;
   final String line;
-  final VoidCallback onClear;
+
+  /// The way out, and what a tap on it does.
+  final String linkLabel;
+  final VoidCallback onLink;
+
+  /// The space above the magnifier.
+  final double top;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
     return Padding(
-      padding: const EdgeInsets.only(
-        top: TaskaraMetrics.searchEmptyTop,
+      padding: EdgeInsets.only(
+        top: top,
         left: TaskaraMetrics.searchEmptySidePadding,
         right: TaskaraMetrics.searchEmptySidePadding,
       ),
@@ -1189,13 +1197,13 @@ class SearchNoResults extends StatelessWidget {
             button: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: onClear,
+              onTap: onLink,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   vertical: TaskaraMetrics.searchEmptyLinkReach,
                 ),
                 child: Text(
-                  'Clear search',
+                  linkLabel,
                   style: TaskaraText.authLink.copyWith(color: tokens.indt),
                 ),
               ),

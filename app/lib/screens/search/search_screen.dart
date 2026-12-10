@@ -315,18 +315,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           error: (_, __) => _error(),
           data: (found) {
             final tasks = _withKept(found, criteria, categories);
-            if (tasks.isEmpty) {
-              return [SliverToBoxAdapter(child: _noResults(criteria))];
-            }
             return [
-              SliverToBoxAdapter(
-                child: SearchMetaLine(
-                  count: tasks.length,
-                  filterCount: criteria.filterCount,
-                  onTap: () => showSearchFilterSheet(context),
+              // With filters on, the way to them stays even over no tasks.
+              if (tasks.isNotEmpty || _canHideTasks(criteria))
+                SliverToBoxAdapter(
+                  child: SearchMetaLine(
+                    count: tasks.length,
+                    filterCount: criteria.filterCount,
+                    onTap: () => showSearchFilterSheet(context),
+                  ),
                 ),
-              ),
-              SearchResultsCard(sliver: _rows(tasks, criteria, categories)),
+              if (tasks.isNotEmpty)
+                SearchResultsCard(sliver: _rows(tasks, criteria, categories))
+              else
+                SliverToBoxAdapter(child: _noResults(criteria)),
             ];
           },
         );
@@ -391,6 +393,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _noResults(SearchCriteria criteria) {
+    // With filters on, they are what to loosen: the words and the tile stay.
+    if (_canHideTasks(criteria)) {
+      return SearchNoResults(
+        title: 'No tasks match these filters',
+        line: 'Try removing a filter.',
+        linkLabel: 'Clear filters',
+        onLink: _criteria.clearFilters,
+        // Under the meta line, where the card of results would start.
+        top: 0,
+      );
+    }
+
     final query = criteria.trimmedQuery;
 
     return SearchNoResults(
@@ -398,10 +412,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       line: query.isEmpty
           ? 'Nothing matches this view yet.'
           : 'Check the spelling or try another word.',
-      onClear: _reset,
+      linkLabel: 'Clear search',
+      onLink: _reset,
     );
   }
 }
+
+/// Whether a status, priority or category filter is on. A sort hides nothing.
+bool _canHideTasks(SearchCriteria criteria) =>
+    criteria.statuses.isNotEmpty ||
+    criteria.priorities.isNotEmpty ||
+    criteria.categoryIds.isNotEmpty;
 
 /// A result's last line: when it was done, how late it is, or when it is due.
 String _whenLine(Task task, DateTime now) {
