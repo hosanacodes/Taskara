@@ -349,6 +349,19 @@
   more run, however many times it was asked.
 - Guests never sync automatically.
 - Nothing syncs while the app is closed.
+- Offline means the phone has no network when a sync starts.
+  Unreachable means a request got no reply or a 5xx. Any other failure
+  is an error.
+- A sync that ends unreachable is retried on the same waits even with
+  nothing queued.
+- Waiting changes are the queued changes of the signed-in account.
+- The dashboard cloud shows a tick only when nothing is waiting and a
+  sync has worked. With changes waiting it shows an up arrow, and
+  before the first sync that works, no mark. Unreachable and error
+  both show the exclamation mark.
+- Settings counts the waiting changes when idle or offline. When
+  unreachable it says "Can't reach the server. Trying again soon."
+  with the error icon. The status line may take two lines.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
