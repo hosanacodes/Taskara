@@ -87,7 +87,7 @@
   the selected day.
 - Month labels are the task title clipped to the cell; there is no
   short-title field.
-- Tall tiles in the Day view start at 45 minutes.
+- Tall tiles in the Day view start at 45 minutes. Superseded on 2026-12-10, see below.
 - The month title opens the Material date picker; a month picker is
   not designed.
 - Tapping a task opens the existing task detail; the redesigned detail
@@ -320,6 +320,15 @@
 - Search's overdue line uses the Dashboard's calendar-day count and
   wording.
 - A task whose category was deleted counts under No category.
+
+## Calendar
+- Day view tall tiles: a tile grows tall only while its task is
+  running now (today, not done, not a projected repeat, has a
+  duration, start <= now < end). A running task of any length grows.
+  Overlapping running tasks all grow. Tasks with a time but no
+  duration never grow. Other tasks show their length in the grey
+  line. Known limits: a task that runs past midnight is not tall after
+  midnight; the height changes at the minute tick without animation.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
