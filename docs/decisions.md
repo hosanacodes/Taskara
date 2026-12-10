@@ -330,6 +330,15 @@
   line. Known limits: a task that runs past midnight is not tall after
   midnight; the height changes at the minute tick without animation.
 
+## Sync
+- A server copy returned on push replaces the local row only when its
+  updated_at is strictly newer than the local row's. An equal or older
+  copy is ignored and the queue item is still removed.
+- The conflict rule is unchanged: the latest edit wins, a delete beats
+  an edit.
+- Cause: a resent change got "server_newer" back and overwrote a newer
+  local edit.
+
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
 - A restore makes tokens issued before the deletion work again.
