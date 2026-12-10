@@ -294,6 +294,33 @@
 - The server's name wins at sign-in.
 - Navigation refreshes only when the sign-in status changes.
 
+## Search page redesign
+- Search rests on a tile grid: three status tiles, then All tasks,
+  each category and, only when such tasks exist, No category. Counts
+  are live.
+- Results come from one live stream of the account's tasks, filtered
+  and sorted in Dart. The old one-shot search query and filter
+  providers are removed.
+- Search matches the task title only, in any letter case. Every match
+  in a title is highlighted.
+- A typed word, an open tile and the filters all combine. An open tile
+  shows as a removable chip in the field.
+- Filters allow several values per group. The sheet hides the group an
+  open tile already fixes. Clear all resets filters and puts the sort
+  back to due date.
+- The filter message for an empty list shows only for status, priority
+  or category filters, never for a sort alone.
+- Done tasks stay in the list, struck through. A row stays in a status
+  view after its circle is tapped, until the view is left; changing
+  the search or tile counts as leaving.
+- Rows open the task detail sheet. The old full task page and the
+  /task/:id route are removed.
+- Search no longer focuses its field on open, and the New task button
+  shows on the Search tab.
+- Search's overdue line uses the Dashboard's calendar-day count and
+  wording.
+- A task whose category was deleted counts under No category.
+
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
 - A restore makes tokens issued before the deletion work again.
