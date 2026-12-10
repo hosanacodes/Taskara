@@ -338,6 +338,17 @@
   an edit.
 - Cause: a resent change got "server_newer" back and overwrote a newer
   local edit.
+- For a signed-in user the app also syncs by itself, and the status on
+  screen follows: 3 seconds after the last local save; on return to
+  the foreground, unless a sync ended in the last 30 seconds; and 2
+  seconds after the last network report of a connection.
+- A sync that ends offline or failed with changes still queued is
+  retried after 30 seconds, 1 minute, 2 minutes, 5 minutes, then 15
+  minutes for every later try. A sync that works resets the waits.
+- A sync asked for while one is running is followed by exactly one
+  more run, however many times it was asked.
+- Guests never sync automatically.
+- Nothing syncs while the app is closed.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
