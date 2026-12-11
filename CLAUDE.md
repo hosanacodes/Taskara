@@ -7,12 +7,7 @@ Taskara is a local-first Android task app.
 
 ## Docs index
 Read only what a task needs. If a listed file does not exist yet, say so; do not guess its contents.
-- `docs/architecture.md`
-- `docs/srs.md`
-- `docs/file-structure.md`
-- `docs/progress.md`
-- `docs/prompting-guide.md`
-- `docs/decisions.md`
+- `docs/decisions.md` is the only doc in the repo.
 
 ## Design handoff
 - The redesign source of truth is `Designs/taskara-design-handoff/docs/ui-spec.md`.
@@ -52,8 +47,6 @@ Read only what a task needs. If a listed file does not exist yet, say so; do not
 Existing rule breaks as of 2026-11-30. Do not copy them or fix them unless asked.
 They alone are not a reason to stop.
 - Layering, in `app/lib/`:
-  - `screens/task/task_detail_screen.dart` calls `subtasksDao` directly.
-  - `screens/task/task_form_screen.dart` calls the task repository directly.
   - `services/sync_service.dart` and `services/rollover_service.dart` call DAOs directly.
 - Theme: many screens, widgets and the router use literal colours (`Color(0x...)`, `Colors.`)
   and literal spacing numbers.

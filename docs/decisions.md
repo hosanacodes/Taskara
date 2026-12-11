@@ -399,6 +399,8 @@
 - A delete the server accepts also removes what was queued for the same
   record at or before it, and for a task what was queued for its
   sub-tasks by then.
+- A create or update the server accepts also removes the refused changes
+  queued for the same record at or before it.
 - A change the server refuses does not fail the sync: a run in which
   every request got a reply ends as synced. The refusal is counted on
   the queued change.
@@ -419,6 +421,8 @@
 - Last write wins still uses updated_at from the editing device.
 - That migration stamps every existing row, so everything is sent to
   each device again, once.
+- A sign-in or sign-up whose access token carries no user id fails, and
+  nothing is stored.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
