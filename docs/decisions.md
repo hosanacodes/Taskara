@@ -376,6 +376,20 @@
   does, and neither does a 401 for a refresh token that is no longer
   the stored one.
 - That sign-out keeps the local data and the sync queue on the phone.
+- A sync run is for one account. Asked for the same account while it
+  runs, the app joins it; asked for another, it waits for the run to
+  end and then starts that account's.
+- A run checks that its account is still the signed-in one before the
+  owner repair; before the pull and after its reply; before the pull
+  marker is saved, before missing rules are queued, before guest data
+  is adopted and before the sub-task backfill; and before each push
+  batch and after its reply.
+- A run that fails a check is cancelled: it writes nothing more, and
+  changes no status, backup time, retry or follow-up. Queue items it
+  had not cleared stay queued.
+- Sync requests are not sent, or replayed after a renewal, under
+  another account's token: each is held back unless its account is the
+  one stored on the phone.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
