@@ -334,6 +334,13 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(accessToken: newAccessToken);
   }
 
+  /// The server will not renew the session: signs out as [signOut] does, if
+  /// someone is signed in.
+  Future<void> onSessionExpired() async {
+    if (!state.isAuthenticated) return;
+    await signOut();
+  }
+
   Future<String?> getRefreshToken() {
     return _storage.read(key: _refreshTokenKey);
   }
@@ -556,7 +563,12 @@ class AuthNotifier extends Notifier<AuthState> {
       throw Exception('Invalid response from server');
     }
 
-    final userId = _decodeUserIdFromJwt(accessToken) ?? 'unknown';
+    // Thrown before anything is stored.
+    final userId = _decodeUserIdFromJwt(accessToken);
+    if (userId == null) {
+      throw Exception('Invalid response from server');
+    }
+
     await onLoginSuccess(
       userId:       userId,
       accessToken:  accessToken,

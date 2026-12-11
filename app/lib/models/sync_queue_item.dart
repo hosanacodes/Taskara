@@ -2,12 +2,12 @@ import 'package:taskara/database/app_database.dart';
 
 /// App-level model for a single item in the local sync queue.
 ///
-/// Every offline create/update/delete operation gets added to the queue
-/// as a SyncQueueItem. The SyncService reads this and sends each item
-/// to POST /sync on the backend when the device is online.
+/// A create, update or delete made on the device is queued whether or not the
+/// device is online. SyncService reads the signed-in user's items and sends
+/// them to POST /sync on the backend in batches.
 ///
-/// Mirrors the sync_queue table and the batch sync payload format
-/// the backend expects in sync.py.
+/// Mirrors a row of the sync_queue table. SyncService builds each change of the
+/// request from these fields, sending [payload] decoded from its JSON string.
 class SyncQueueItem {
   final String id;
 

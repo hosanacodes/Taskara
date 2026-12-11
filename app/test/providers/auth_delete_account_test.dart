@@ -299,8 +299,11 @@ void main() {
   });
 
   group('signInWithEmail', () {
+    // The app reads the user id from the access token's `sub`.
+    final claims = base64Url.encode(utf8.encode(jsonEncode({'sub': 'user-1'})));
+
     Map<String, Object?> tokens({Object? restored}) => {
-          'access_token': 'a.b.c',
+          'access_token': 'a.$claims.c',
           'refresh_token': 'refresh',
           'name': 'Test',
           if (restored != null) 'restored': restored,

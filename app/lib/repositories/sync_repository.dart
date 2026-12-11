@@ -15,12 +15,16 @@ import 'package:taskara/repositories/task_repository.dart'
 
 const _uuid = Uuid();
 
-/// Repository for sync queue operations.
+/// A user's queued changes: see [SyncRepository.watchPendingCountFor].
+typedef PendingCounts = ({int waiting, int refused});
+
+/// Repository for the sync queue and for some of the local writes a sync makes.
 ///
-/// The SyncService (Step 9) reads this repository to get pending
-/// items, mark them as synced, and record failures.
-/// This repository never writes tasks or categories directly —
-/// that happens in TaskRepository and CategoryRepository.
+/// SyncService reads the pending items through it, removes them or records
+/// failures, and stores pulled recurrence rules, sub-tasks and task tags;
+/// SyncNotifier watches and counts the queue. Guest adoption, here too, changes
+/// tasks, categories, tags and rules. SyncService writes pulled tasks and
+/// categories itself.
 class SyncRepository {
   final AppDatabase _db;
 
@@ -28,8 +32,8 @@ class SyncRepository {
 
   // ── Reads ─────────────────────────────────────────────────────────────────
 
-  /// Get all pending sync queue items ordered by creation time.
-  /// The SyncService processes these in order (oldest first).
+  /// Every queued item, of every user, oldest first. A push does not send this
+  /// list as it is: [getPendingItemsFor] filters and reorders it.
   Future<List<SyncQueueItem>> getPendingItems() async {
     final rows = await (_db.select(_db.syncQueueTable)
           ..orderBy([(s) => OrderingTerm.asc(s.createdAt)]))
@@ -89,7 +93,7 @@ class SyncRepository {
     }
   }
 
-  /// Get items that have failed 3+ times — used for diagnostics.
+  /// Items that have failed 3 times or more. Nothing calls this.
   Future<List<SyncQueueItem>> getStuckItems() async {
     final rows = await (_db.select(_db.syncQueueTable)
           ..where((s) => s.attempts.isBiggerOrEqualValue(3)))
@@ -97,10 +101,85 @@ class SyncRepository {
     return rows.map(SyncQueueItem.fromRow).toList();
   }
 
-  /// Count of pending items — used by sync status provider.
+  /// Count of every queued item, of every user, refused ones included. Only
+  /// pendingSyncCountProvider calls this, and nothing reads that provider.
   Future<int> getPendingCount() async {
     final rows = await _db.select(_db.syncQueueTable).get();
     return rows.length;
+  }
+
+  /// Count of queued items the server has never refused: what a retry is for.
+  Future<int> getWaitingCount() async {
+    final rows = await (_db.select(_db.syncQueueTable)
+          ..where((s) => s.attempts.equals(0)))
+        .get();
+    return rows.length;
+  }
+
+  /// The newest created_at in the queue, or null while the queue is empty.
+  /// Emits again after each write to the queue.
+  Stream<int?> watchNewestQueuedAt() {
+    final newest = _db.syncQueueTable.createdAt.max();
+    return (_db.selectOnly(_db.syncQueueTable)..addColumns([newest]))
+        .watchSingle()
+        .map((row) => row.read(newest));
+  }
+
+  /// How many queued changes are [userId]'s, by the rule of
+  /// [getPendingItemsFor]: the local row an item refers to, deleted or not,
+  /// belongs to [userId], a sub-task going by its task. Counted apart: those
+  /// waiting, never refused, and those refused at least once. A pure read:
+  /// nothing is removed, and an item whose row is gone is not counted. Emits
+  /// again after each write to the queue.
+  Stream<PendingCounts> watchPendingCountFor(String userId) {
+    final queue = _db.syncQueueTable;
+    final tasks = _db.tasksTable;
+    final subtasks = _db.subtasksTable;
+    final rules = _db.recurrenceRulesTable;
+    final tags = _db.tagsTable;
+    final categories = _db.categoriesTable;
+
+    // One statement for each list: a statement is not used twice.
+    final taskIds = _db.selectOnly(tasks)
+      ..addColumns([tasks.id])
+      ..where(tasks.userId.equals(userId));
+    final tasksOfUser = _db.selectOnly(tasks)
+      ..addColumns([tasks.id])
+      ..where(tasks.userId.equals(userId));
+    final subtaskIds = _db.selectOnly(subtasks)
+      ..addColumns([subtasks.id])
+      ..where(subtasks.taskId.isInQuery(tasksOfUser));
+    final ruleIds = _db.selectOnly(rules)
+      ..addColumns([rules.id])
+      ..where(rules.userId.equals(userId));
+    final tagIds = _db.selectOnly(tags)
+      ..addColumns([tags.id])
+      ..where(tags.userId.equals(userId));
+    final categoryIds = _db.selectOnly(categories)
+      ..addColumns([categories.id])
+      ..where(categories.userId.equals(userId));
+
+    Expression<bool> owned(String type, BaseSelectStatement ids) =>
+        queue.entityType.equals(type) & queue.entityId.isInQuery(ids);
+
+    final waiting = queue.id.count(filter: queue.attempts.equals(0));
+    final refused =
+        queue.id.count(filter: queue.attempts.isBiggerThanValue(0));
+    final query = _db.selectOnly(queue)
+      ..addColumns([waiting, refused])
+      ..where(
+        owned('task', taskIds) |
+            owned('category', categoryIds) |
+            owned('tag', tagIds) |
+            owned(recurrenceRuleEntity, ruleIds) |
+            owned(subtaskEntity, subtaskIds),
+      );
+    return query.watchSingle().map(
+          (row) => (
+            waiting: row.read(waiting) ?? 0,
+            refused: row.read(refused) ?? 0,
+          ),
+        );
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────
@@ -110,6 +189,46 @@ class SyncRepository {
     await (_db.delete(_db.syncQueueTable)
           ..where((s) => s.id.equals(id)))
         .go();
+  }
+
+  /// Removes [item], a delete the server accepted, with everything queued for
+  /// the same record at or before it, and for a task what was queued for its
+  /// sub-tasks by then, all in one transaction.
+  Future<void> removeAcceptedDelete(SyncQueueItem item) {
+    final queuedAt = item.createdAt.millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(item.entityType) &
+                s.entityId.equals(item.entityId) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt)))
+          .go();
+      if (item.entityType != 'task') return;
+      final subtasks = await _db.subtasksDao
+          .getSubtasksForTaskIncludingDeleted(item.entityId);
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(subtaskEntity) &
+                s.entityId.isIn([for (final row in subtasks) row.id]) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt)))
+          .go();
+    });
+  }
+
+  /// Removes [item], a create or update the server accepted, with the refused
+  /// items queued for the same record at or before it, all in one transaction.
+  Future<void> removeAcceptedChange(SyncQueueItem item) {
+    final queuedAt = item.createdAt.millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      await removeItem(item.id);
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(item.entityType) &
+                s.entityId.equals(item.entityId) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt) &
+                s.attempts.isBiggerThanValue(0)))
+          .go();
+    });
   }
 
   /// Record a failed attempt — increments attempts and saves the error.
@@ -129,8 +248,7 @@ class SyncRepository {
     );
   }
 
-  /// Clear all items from the sync queue — used after a successful
-  /// full sync where the server has confirmed all changes.
+  /// Removes every item from the sync queue. Nothing calls this.
   Future<void> clearAll() async {
     await _db.delete(_db.syncQueueTable).go();
   }
@@ -366,7 +484,8 @@ class SyncRepository {
 
   /// Writes the server copy [r] of a sub-task over the local row, or inserts
   /// it. Nothing is written when [r] is malformed, when its task is not on
-  /// this device, or when the local row belongs to another task.
+  /// this device, when the local row belongs to another task, or when the
+  /// local row is as new as [r] or newer and [r] is not a deletion.
   Future<void> writeRemoteSubtask(
     Map<String, dynamic> r, {
     SubtaskRow? existing,
@@ -378,21 +497,30 @@ class SyncRepository {
     if (id is! String || taskId is! String || title is! String) return;
     if (updatedAt == null) return;
 
-    existing ??= await _db.subtasksDao.getSubtaskById(id);
-    if (existing != null && existing.taskId != taskId) return;
-    if (await _db.tasksDao.getTaskById(taskId) == null) return;
+    // Read, compare and write together, so that no edit lands in between.
+    await _db.transaction(() async {
+      final local = existing ?? await _db.subtasksDao.getSubtaskById(id);
+      if (local != null && local.taskId != taskId) return;
+      // The same comparison as the pull in mergeRemoteSubtasks.
+      if (r['deleted_at'] == null &&
+          local != null &&
+          updatedAt <= local.updatedAt) {
+        return;
+      }
+      if (await _db.tasksDao.getTaskById(taskId) == null) return;
 
-    await _db.subtasksDao.upsertSubtask(SubtasksTableCompanion(
-      id: Value(id),
-      taskId: Value(taskId),
-      title: Value(title),
-      isDone: Value(r['is_done'] as bool? ?? false),
-      position: Value(r['position'] as int? ?? 0),
-      createdAt: Value(
-          _parseMs(r['created_at']) ?? existing?.createdAt ?? updatedAt),
-      updatedAt: Value(updatedAt),
-      deletedAt: Value(_parseMs(r['deleted_at'])),
-    ));
+      await _db.subtasksDao.upsertSubtask(SubtasksTableCompanion(
+        id: Value(id),
+        taskId: Value(taskId),
+        title: Value(title),
+        isDone: Value(r['is_done'] as bool? ?? false),
+        position: Value(r['position'] as int? ?? 0),
+        createdAt: Value(
+            _parseMs(r['created_at']) ?? local?.createdAt ?? updatedAt),
+        updatedAt: Value(updatedAt),
+        deletedAt: Value(_parseMs(r['deleted_at'])),
+      ));
+    });
   }
 
   /// Queues a create for every live sub-task of [userId]'s live tasks that
@@ -449,11 +577,7 @@ class SyncRepository {
     );
   }
 
-  /// Update the last sync timestamp stored in the local database.
-  /// This timestamp is sent to GET /sync/delta on next app launch.
-  Future<void> updateLastSyncTime(int timestamp) async {
-    // Stored as a simple key-value in a dedicated preferences mechanism.
-    // For now we write it to a known sync queue marker row.
-    // In Step 9 this will be replaced with shared_preferences.
-  }
+  /// Does nothing, and nothing calls it. SyncService keeps each account's pull
+  /// marker in SharedPreferences.
+  Future<void> updateLastSyncTime(int timestamp) async {}
 }

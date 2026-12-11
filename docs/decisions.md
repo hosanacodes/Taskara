@@ -158,7 +158,8 @@
 - A sub-task cannot be renamed or removed from the sheet.
 - A change made offline and pushed late can be missed by another
   device, because the delta compares client times with a server
-  marker.
+  marker. Fixed by pulling on server_updated_at; see Decisions -
+  2026-12-10, Sync.
 - Migrations a7c3e19d5b42 and c4d8f2a61b93 have not been run on
   production.
 
@@ -330,6 +331,102 @@
   line. Known limits: a task that runs past midnight is not tall after
   midnight; the height changes at the minute tick without animation.
 
+## Sync
+- A server copy returned on push replaces the local row only when its
+  updated_at is strictly newer than the local row's. An equal or older
+  copy is ignored and the queue item is still removed.
+- The conflict rule is unchanged: the latest edit wins, a delete beats
+  an edit.
+- Cause: a resent change got "server_newer" back and overwrote a newer
+  local edit.
+- For a signed-in user the app also syncs by itself, and the status on
+  screen follows: 3 seconds after the last local save; on return to
+  the foreground, unless a sync ended in the last 30 seconds; and 2
+  seconds after the last network report of a connection.
+- A sync that ends offline or failed is retried when any account on the
+  phone has changes waiting, not only the signed-in account: after 30
+  seconds, 1 minute, 2 minutes, 5 minutes, then 15 minutes for every
+  later try. A sync that works resets the waits.
+- A sync asked for while one is running is followed by exactly one
+  more run, however many times it was asked.
+- Guests never sync automatically.
+- Nothing syncs while the app is closed.
+- Offline means the phone has no network when a sync starts.
+  Unreachable means a request got no reply or a 5xx. Any other failure
+  is an error.
+- A sync that ends unreachable is retried on the same waits even with
+  nothing queued.
+- Waiting changes are the queued changes of the signed-in account.
+- The dashboard cloud shows a tick only when nothing is waiting and a
+  sync has worked. With changes waiting it shows an up arrow, and
+  before the first sync that works, no mark. Unreachable and error
+  both show the exclamation mark.
+- Settings counts the waiting changes when idle or offline. When
+  unreachable it says "Can't reach the server. Trying again soon."
+  with the error icon. The status line may take two lines.
+- A request sent with a token and refused with 401 renews it. Requests
+  refused while a renewal runs wait for that one and share its outcome.
+- Renewed (a 2xx with an access token, tokens saved): the request is
+  sent once more, and its caller gets that answer or that error.
+- Rejected (the renewal got a 401, or no refresh token is stored): the
+  app runs the normal sign-out.
+- Failed (anything else: no reply, a timeout, a 5xx, another status, an
+  unreadable body, a token that cannot be saved): nothing is deleted,
+  and the request fails with the renewal's error where it has one, so
+  no reply or a 5xx reads as unreachable.
+- Only a rejection signs the user out. A network or server fault never
+  does, and neither does a 401 for a refresh token that is no longer
+  the stored one.
+- That sign-out keeps the local data and the sync queue on the phone.
+- A sync run is for one account. Asked for the same account while it
+  runs, the app joins it; asked for another, it waits for the run to
+  end and then starts that account's.
+- A run checks that its account is still the signed-in one before the
+  owner repair; before the pull and after its reply; before the pull
+  marker is saved, before missing rules are queued, before guest data
+  is adopted and before the sub-task backfill; and before each push
+  batch and after its reply.
+- A run that fails a check is cancelled: it writes nothing more, and
+  changes no status, backup time, retry or follow-up. Queue items it
+  had not cleared stay queued.
+- Sync requests are not sent, or replayed after a renewal, under
+  another account's token: each is held back unless its account is the
+  one stored on the phone.
+- A new task pushed with one of the user's own deleted categories, or
+  a task moved to one, is stored with no category. An update that
+  keeps the category already stored on the task keeps it, even if that
+  category has since been deleted. Unknown categories and other users'
+  categories are still refused.
+- A repeating task's next occurrence gets no category when the one it
+  would copy is deleted or missing on the phone.
+- A delete the server accepts also removes what was queued for the same
+  record at or before it, and for a task what was queued for its
+  sub-tasks by then.
+- A create or update the server accepts also removes the refused changes
+  queued for the same record at or before it.
+- A change the server refuses does not fail the sync: a run in which
+  every request got a reply ends as synced. The refusal is counted on
+  the queued change.
+- A change refused 5 times or more is parked: it is resent only in the
+  first sync after the app starts and after each sign-in.
+- A refused change is not counted as waiting and is no reason for a
+  retry.
+- When idle with a refused change, the dashboard cloud shows the
+  exclamation mark, labelled "Some changes could not be backed up", and
+  Settings says "N changes could not be backed up." ("1 change" for
+  one) with the error icon and colour. This comes before the waiting
+  and backed up states.
+- The pull returns tasks, categories and sub-tasks by
+  server_updated_at, the time the database stored them, and looks back
+  120 seconds before the marker. Backend migration 9f1c6b2e4a87.
+- The pull's server_time comes from the database clock, read before its
+  queries.
+- Last write wins still uses updated_at from the editing device.
+- That migration stamps every existing row, so everything is sent to
+  each device again, once.
+- A sign-in or sign-up whose access token carries no user id fails, and
+  nothing is stored.
+
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
 - A restore makes tokens issued before the deletion work again.
@@ -337,7 +434,8 @@
 - Register has no minimum password length on the server.
 - After sign-out a guest sees no tasks, because they stay under the
   account.
-- Failed sync items are retried forever.
+- A change the server keeps refusing is parked after five refusals and
+  then resent once per app start.
 - A sync running during a delete could write rows back.
 - The delete sheet can be pulled down while deleting.
 - Screens using headerTopSpace sit about 4 dp lower than the mockups
@@ -354,5 +452,5 @@
 ## Deploy order
 - Deploy the backend before any app build from main talks to
   production.
-- That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93 and
-  2d4fcc40c9b9. This work added no migration.
+- That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93,
+  2d4fcc40c9b9 and 9f1c6b2e4a87.

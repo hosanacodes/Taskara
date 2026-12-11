@@ -244,17 +244,30 @@ class SettingsPage extends ConsumerWidget {
 
 /// What the backup line says for [sync], at [now].
 ///
-/// Syncing, offline and failed say so whatever was backed up before; when
-/// idle it says how long ago the last backup was.
+/// Syncing, offline, unreachable and failed say so whatever was backed up
+/// before, and offline also counts the changes waiting. When idle it says how
+/// many changes the server refused; with none, how many are waiting; and with
+/// none of those either, how long ago the last backup was.
 String backupStatusText(SyncState sync, {DateTime? now}) {
+  String counted(int n) => n == 1 ? '1 change' : '$n changes';
+  final waiting = sync.pendingCount;
+  final changes = counted(waiting);
   switch (sync.status) {
     case SyncStatus.syncing:
       return 'Backing up...';
     case SyncStatus.offline:
-      return 'You are offline';
+      return waiting > 0
+          ? 'You are offline. $changes waiting.'
+          : 'You are offline';
+    case SyncStatus.unreachable:
+      return "Can't reach the server. Trying again soon.";
     case SyncStatus.error:
       return 'Backup failed. Try again';
     case SyncStatus.idle:
+      if (sync.refusedCount > 0) {
+        return '${counted(sync.refusedCount)} could not be backed up.';
+      }
+      if (waiting > 0) return '$changes waiting to back up.';
       final at = sync.lastSyncedAt;
       if (at == null) return 'Not backed up yet';
       final ago = (now ?? DateTime.now()).difference(at);
@@ -413,7 +426,8 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
                         Flexible(
                           child: Text(
                             statusText,
-                            maxLines: 1,
+                            // The longer sentences take a second line.
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TaskaraText.authDivider
                                 .copyWith(color: tokens.mut),
@@ -447,7 +461,17 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
     return switch (sync.status) {
       SyncStatus.syncing => (SettingsIconKind.cloudSyncing, tokens.indt),
       SyncStatus.offline => (SettingsIconKind.cloudOffline, tokens.mut2),
-      SyncStatus.error => (SettingsIconKind.cloudError, tokens.red),
+      SyncStatus.unreachable ||
+      SyncStatus.error =>
+        (SettingsIconKind.cloudError, tokens.red),
+      SyncStatus.idle when sync.refusedCount > 0 => (
+          SettingsIconKind.cloudError,
+          tokens.red,
+        ),
+      SyncStatus.idle when sync.pendingCount > 0 => (
+          SettingsIconKind.cloudWaiting,
+          tokens.mut2,
+        ),
       SyncStatus.idle when sync.lastSyncedAt == null => (
           SettingsIconKind.cloud,
           tokens.mut2,

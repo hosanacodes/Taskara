@@ -14,3 +14,5 @@ build/
 .mypy_cache/
 *.db
 *.sqlite3
+tests/
+requirements-dev.txt

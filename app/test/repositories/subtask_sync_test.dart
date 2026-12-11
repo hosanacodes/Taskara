@@ -445,14 +445,14 @@ void main() {
     });
   });
 
-  test('the server copy is written over a row with a queued change', () async {
+  test('an older server copy leaves a row with a queued change', () async {
     final parent = await task();
     final local = (await repo.addSubtask(parent.id, 'Local'))!;
 
     await sync.writeRemoteSubtask(remote(local.id, parent.id,
         title: 'Server', updatedAt: 1));
 
-    expect((await db.subtasksDao.getSubtaskById(local.id))!.title, 'Server');
+    expect((await db.subtasksDao.getSubtaskById(local.id))!.title, 'Local');
   });
 
   group('guest adoption', () {

@@ -54,6 +54,8 @@ const EdgeInsets _cardMargin = EdgeInsets.fromLTRB(
 const String _cloud =
     '<path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.5A3.3 3.3 0 0117 18z"/>';
 const String _syncedMark = '<path d="M9.5 13.5l2 2 3.5-3.5"/>';
+// A single up arrow where the tick sits, for changes still to go up.
+const String _waitingMark = '<path d="M12 15.5v-4M10 13.5l2-2 2 2"/>';
 // Thinner than the cloud, so the two arrows stay apart at 21 px.
 const String _syncingMark = '<path stroke-width="1.5" d="M10 15.4v-4'
     'M8.6 12.8l1.4-1.4 1.4 1.4M14 11.4v4M12.6 14l1.4 1.4 1.4-1.4"/>';
@@ -353,12 +355,29 @@ class _SyncButton extends ConsumerWidget {
       );
     }
 
-    final status = ref.watch(syncStatusProvider.select((s) => s.status));
+    final (status, refused, waiting, backedUp) = ref.watch(
+      syncStatusProvider.select(
+        (s) => (
+          s.status,
+          s.refusedCount > 0,
+          s.pendingCount > 0,
+          s.lastSyncedAt != null,
+        ),
+      ),
+    );
     final (mark, label) = switch (status) {
-      SyncStatus.idle => (_syncedMark, 'Synced'),
       SyncStatus.syncing => (_syncingMark, 'Syncing'),
       SyncStatus.offline => (_offlineMark, 'Offline'),
+      SyncStatus.unreachable => (_errorMark, "Can't reach the server"),
       SyncStatus.error => (_errorMark, 'Sync failed'),
+      SyncStatus.idle when refused => (
+          _errorMark,
+          'Some changes could not be backed up',
+        ),
+      SyncStatus.idle when waiting => (_waitingMark, 'Changes waiting'),
+      // Nothing is waiting, but no sync has worked yet: no tick.
+      SyncStatus.idle when !backedUp => ('', 'Not backed up yet'),
+      SyncStatus.idle => (_syncedMark, 'Synced'),
     };
 
     return HeaderIconButton(

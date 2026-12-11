@@ -18,14 +18,18 @@ import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'api_client.dart';
 import 'reminder_scheduler.dart';
 
-// Result type returned by sync() — SyncNotifier maps this to SyncState
-enum ServiceSyncResult { synced, offline, error }
+// Result type returned by sync() — SyncNotifier maps this to SyncState.
+// Cancelled: the run's user stopped being the signed-in one, and it stopped.
+enum ServiceSyncResult { synced, offline, unreachable, error, cancelled }
 
 // ── SyncService ───────────────────────────────────────────────────────────────
 
 /// Handles all HTTP sync operations between local SQLite and FastAPI backend.
 /// State management lives in SyncNotifier (sync_providers.dart).
-/// This class only does the actual network work.
+/// Besides the requests, this class writes the server's copies into the local
+/// database, settles queued items by the replies, readies local rows for the
+/// push (ownerless rows, guest data, older sub-tasks) and reports when the
+/// network comes back.
 class SyncService {
   SyncService({
     required Dio               dio,
@@ -52,6 +56,10 @@ class SyncService {
   static const _subtaskBackfillKey = 'subtask_backfill_done';
   static const _batchSize   = 20;
 
+  /// An item the server has refused this many times is parked: only the run
+  /// [initialise] starts sends it.
+  static const _parkedAttempts = 5;
+
   /// Sync replies can be slow, and a push the app gives up on is applied by
   /// the server anyway and then sent again. These two calls wait longer than
   /// the client-wide timeout.
@@ -59,48 +67,85 @@ class SyncService {
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
-  /// The sync in progress, if any. A second caller waits for it and gets
-  /// its real result instead of a made-up one.
-  Future<ServiceSyncResult>? _running;
+  /// Called 2 seconds after the network last reported a connection. This
+  /// service starts no sync of its own: nothing happens while this is not set.
+  void Function()? onNetworkAvailable;
 
-  /// The signed-in user's id, set by [initialise] and [sync].
-  String? _userId;
+  /// The id of the user signed in now, or null when nobody who can sync is.
+  /// A run for anyone else is stale and stops. While this is not set, no run
+  /// is stale.
+  String? Function()? currentUserId;
+
+  /// The wait after a network event; a further event starts it again.
+  Timer? _networkWait;
+
+  /// The sync in progress, if any, and the user it is for. A second caller for
+  /// that user waits for it and gets its real result instead of a made-up one.
+  Future<ServiceSyncResult>? _running;
+  String? _runningFor;
 
   /// Whether the run in progress has changed a task on the device.
   bool _tasksChanged = false;
 
+  /// Whether a request of the run in progress got no reply at all.
+  bool _noReply = false;
+
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-  /// Starts the connectivity listener, then runs a full sync for [userId].
+  /// Starts the connectivity listener, then runs a full sync for [userId],
+  /// parked items included.
   Future<ServiceSyncResult> initialise(String userId) async {
-    _userId = userId;
     _connectivitySub?.cancel();
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
       if (results.any((r) => r != ConnectivityResult.none)) {
         _onCameOnline();
       }
     });
-    return sync(userId);
+    return _joinOrStart(userId, sendParked: true);
   }
 
   void dispose() {
     _connectivitySub?.cancel();
     _connectivitySub = null;
+    _networkWait?.cancel();
+    _networkWait = null;
   }
 
   // ── Full sync ─────────────────────────────────────────────────────────────
 
-  /// Repairs local rows, pulls server changes, then pushes the queue.
-  /// Returns [ServiceSyncResult.synced] only when the server was reached and
-  /// both the pull and the push succeeded.
-  Future<ServiceSyncResult> sync(String userId) {
-    _userId = userId;
-    return _running ??= _runSync(userId).whenComplete(() => _running = null);
+  /// Repairs local rows, pulls server changes, then pushes the queue, all for
+  /// [userId] alone. Returns [ServiceSyncResult.synced] only when the server
+  /// was reached and both the pull and the push got their replies; an item the
+  /// server refuses does not change that. Parked items are not sent.
+  ///
+  /// Joins a run in progress for [userId]. A run for another user is waited
+  /// for, and then one for [userId] starts.
+  Future<ServiceSyncResult> sync(String userId) =>
+      _joinOrStart(userId, sendParked: false);
+
+  /// [sync], with [sendParked] for a run that has to start.
+  Future<ServiceSyncResult> _joinOrStart(
+    String userId, {
+    required bool sendParked,
+  }) {
+    final running = _running;
+    if (running == null) {
+      _runningFor = userId;
+      return _running = _runSync(userId, sendParked: sendParked)
+          .whenComplete(() => _running = null);
+    }
+    if (_runningFor == userId) return running;
+    Future<ServiceSyncResult> next() =>
+        _joinOrStart(userId, sendParked: sendParked);
+    return running.then((_) => next(), onError: (_) => next());
   }
 
-  Future<ServiceSyncResult> _runSync(String userId) async {
+  Future<ServiceSyncResult> _runSync(
+    String userId, {
+    required bool sendParked,
+  }) async {
     _tasksChanged = false;
-    final result = await _syncOnce(userId);
+    final result = await _syncOnce(userId, sendParked: sendParked);
     if (_tasksChanged) {
       _tasksChanged = false;
       try {
@@ -112,21 +157,31 @@ class SyncService {
     return result;
   }
 
-  Future<ServiceSyncResult> _syncOnce(String userId) async {
+  Future<ServiceSyncResult> _syncOnce(
+    String userId, {
+    required bool sendParked,
+  }) async {
     if (!await _isOnline()) return ServiceSyncResult.offline;
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     try {
-      // One-time repair: rows written by older builds with no owner.
+      // Repair, on every run: tasks and categories with no owner, as older
+      // builds wrote them, become this user's.
       await _db.tasksDao.assignOwnerToUnowned(userId);
       await _db.categoriesDao.assignOwnerToUnowned(userId);
     } catch (_) {
       return ServiceSyncResult.error;
     }
 
+    _noReply = false;
     final pull = await deltaSync(userId);
-    if (pull == ServiceSyncResult.offline) return pull;
+    if (pull == ServiceSyncResult.cancelled) return pull;
+    // With no reply there is no one to push to. After any reply, a 5xx
+    // included, the push is still tried.
+    if (_noReply) return pull;
 
     // Guest rows join the account once its own data has been pulled, so
     // same-named categories can be merged into the account's.
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     if (pull == ServiceSyncResult.synced) {
       try {
         if (await _syncRepository.adoptGuestData(userId) > 0) {
@@ -139,6 +194,7 @@ class SyncService {
 
     // Once per account: sub-tasks made before sub-tasks were synced are
     // queued, so the push below takes them up.
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     if (!_subtaskBackfillDone(userId)) {
       try {
         await _syncRepository.queueSubtasksNeverQueued(userId);
@@ -148,8 +204,12 @@ class SyncService {
       }
     }
 
-    final push = await processQueue(userId);
-    if (push == ServiceSyncResult.offline) return push;
+    final push = await processQueue(userId, sendParked: sendParked);
+    if (push == ServiceSyncResult.cancelled) return push;
+    if (pull == ServiceSyncResult.unreachable ||
+        push == ServiceSyncResult.unreachable) {
+      return ServiceSyncResult.unreachable;
+    }
     if (pull == ServiceSyncResult.error || push == ServiceSyncResult.error) {
       return ServiceSyncResult.error;
     }
@@ -160,13 +220,15 @@ class SyncService {
 
   Future<ServiceSyncResult> deltaSync(String userId) async {
     try {
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       final response = await _dio.get(
         '/sync/delta',
         queryParameters: {
           'since': _lastSyncTimestamp(userId).toIso8601String(),
         },
-        options: Options(receiveTimeout: _syncReceiveTimeout),
+        options: _requestOptions(userId),
       );
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       final data = response.data as Map<String, dynamic>;
       // Rules first, so pulled tasks find the rule they point at. The server
       // sends every rule of the user on each pull.
@@ -190,10 +252,12 @@ class SyncService {
         await _mergeRemoteCategory(c as Map<String, dynamic>, userId);
       }
       // The server's clock marks what has been pulled — never the device's.
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       await _saveLastSyncTimestamp(userId, DateTime.parse(data['server_time'] as String));
 
       // Rules the server lacks (made before rules were synced) go up on the
       // next push. Skipped against a server that does not send rules at all.
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       if (remoteRules != null) {
         await _syncRepository.queueRulesMissingOnServer(
           userId,
@@ -210,11 +274,19 @@ class SyncService {
 
   // ── Queue processing — POST /sync ─────────────────────────────────────────
 
-  Future<ServiceSyncResult> processQueue(String userId) async {
-    var failed = false;
+  /// Pushes [userId]'s queued changes, the parked ones only with [sendParked].
+  /// An item the server refuses stays queued with one more attempt, and the
+  /// push still counts as synced.
+  Future<ServiceSyncResult> processQueue(
+    String userId, {
+    bool sendParked = false,
+  }) async {
     try {
       // Only this user's own changes go up; other users' items wait for them.
-      final pending = await _syncRepository.getPendingItemsFor(userId);
+      final pending = [
+        for (final item in await _syncRepository.getPendingItemsFor(userId))
+          if (sendParked || item.attempts < _parkedAttempts) item,
+      ];
 
       for (var i = 0; i < pending.length; i += _batchSize) {
         final batch   = pending.skip(i).take(_batchSize).toList();
@@ -230,18 +302,20 @@ class SyncService {
           };
         }).toList();
 
+        if (_isStale(userId)) return ServiceSyncResult.cancelled;
         final response = await _dio.post(
           '/sync',
           data: {'changes': changes},
-          options: Options(receiveTimeout: _syncReceiveTimeout),
+          options: _requestOptions(userId),
         );
+        // Left queued: the account's next run sends the batch again.
+        if (_isStale(userId)) return ServiceSyncResult.cancelled;
         final results  = (response.data['results'] as List? ?? []);
 
         for (var j = 0; j < batch.length; j++) {
           final item = batch[j];
           if (j >= results.length) {
             await _syncRepository.recordFailure(item.id, 'No result from server');
-            failed = true;
             continue;
           }
           final result = results[j] as Map<String, dynamic>;
@@ -261,13 +335,16 @@ class SyncService {
             }
             // A sub-task whose task is deleted on the server comes back ok
             // with task_deleted and is stored nowhere: the item is done with.
-            await _syncRepository.removeItem(item.id);
+            if (item.operation == 'delete') {
+              await _syncRepository.removeAcceptedDelete(item);
+            } else {
+              await _syncRepository.removeAcceptedChange(item);
+            }
             // Categories have no synced_at column; their updated_at is left alone.
             if (item.entityType == 'task') {
               await _db.tasksDao.markTaskSynced(item.entityId, nowMs);
             }
           } else {
-            failed = true;
             await _syncRepository.recordFailure(
               item.id,
               result['error']?.toString() ?? 'Unknown error',
@@ -276,7 +353,7 @@ class SyncService {
         }
       }
 
-      return failed ? ServiceSyncResult.error : ServiceSyncResult.synced;
+      return ServiceSyncResult.synced;
     } on DioException catch (e) {
       return _resultFor(e);
     } catch (_) {
@@ -285,6 +362,13 @@ class SyncService {
   }
 
   // ── Remote → local merge ──────────────────────────────────────────────────
+
+  /// Whether the server copy [r] is strictly newer than a local row updated at
+  /// [localMs]. A missing or unreadable updated_at is not newer.
+  bool _isNewer(Map<String, dynamic> r, int localMs) {
+    final remoteMs = _parseMs(r['updated_at']);
+    return remoteMs != null && remoteMs > localMs;
+  }
 
   Future<void> _mergeRemoteTask(Map<String, dynamic> r, String userId) async {
     final id = r['id'] as String?;
@@ -303,15 +387,16 @@ class SyncService {
       return;
     }
 
-    final remoteMs = _parseMs(r['updated_at']);
-    if (remoteMs != null && remoteMs > existing.updatedAt) {
+    if (_isNewer(r, existing.updatedAt)) {
       await _writeRemoteTask(r, userId, existing: existing);
     }
   }
 
   /// Writes the server copy [r] of a task over the local row, and its tags in
   /// the same transaction: see [SyncRepository.writeRemoteTaskTags].
-  /// A deleted task stays deleted, and the owner is never blanked.
+  /// Nothing is written when the local row is as new as [r] or newer, unless
+  /// [r] is a deletion. A deleted task stays deleted, and the owner is never
+  /// blanked.
   Future<void> _writeRemoteTask(
     Map<String, dynamic> r,
     String userId, {
@@ -319,36 +404,41 @@ class SyncService {
   }) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    existing ??= await _db.tasksDao.getTaskById(id);
 
-    final remoteDeletedMs = _parseMs(r['deleted_at']);
-    if (remoteDeletedMs != null) {
-      if (existing != null && existing.deletedAt == null) {
-        await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
-        _tasksChanged = true;
+    // Read, compare and write together, so that no edit lands in between.
+    final changed = await _db.transaction(() async {
+      final local = existing ?? await _db.tasksDao.getTaskById(id);
+      if (r['deleted_at'] == null &&
+          local != null &&
+          !_isNewer(r, local.updatedAt)) {
+        return false;
       }
-      return;
-    }
 
-    final owner = _owner(r['user_id'], existing?.userId, userId);
-    final companion = _taskCompanion(r, owner).copyWith(
-      deletedAt: Value(existing?.deletedAt),
-      syncedAt:  Value(existing?.syncedAt),
-      // The server does not store rules yet; never blank the local link.
-      recurrenceId: Value(
-        r['recurrence_id'] as String? ?? existing?.recurrenceId,
-      ),
-    );
-    final isNew = existing == null;
-    await _db.transaction(() async {
-      if (isNew) {
+      final remoteDeletedMs = _parseMs(r['deleted_at']);
+      if (remoteDeletedMs != null) {
+        if (local == null || local.deletedAt != null) return false;
+        await _db.tasksDao.softDeleteTask(id, remoteDeletedMs);
+        return true;
+      }
+
+      final owner = _owner(r['user_id'], local?.userId, userId);
+      final companion = _taskCompanion(r, owner).copyWith(
+        deletedAt: Value(local?.deletedAt),
+        syncedAt:  Value(local?.syncedAt),
+        // A server copy with no recurrence_id never blanks the local link.
+        recurrenceId: Value(
+          r['recurrence_id'] as String? ?? local?.recurrenceId,
+        ),
+      );
+      if (local == null) {
         await _db.tasksDao.insertTask(companion);
       } else {
         await _db.tasksDao.updateTask(companion);
       }
       await _syncRepository.writeRemoteTaskTags(id, owner, r['tags']);
+      return true;
     });
-    _tasksChanged = true;
+    if (changed) _tasksChanged = true;
   }
 
   Future<void> _mergeRemoteCategory(Map<String, dynamic> r, String userId) async {
@@ -369,14 +459,15 @@ class SyncService {
       return;
     }
 
-    final remoteMs = _parseMs(r['updated_at']);
-    if (remoteMs != null && remoteMs > existing.updatedAt) {
+    if (_isNewer(r, existing.updatedAt)) {
       await _writeRemoteCategory(r, userId, existing: existing);
     }
   }
 
   /// Writes the server copy [r] of a category over the local row.
-  /// A deleted category stays deleted, and the owner is never blanked.
+  /// Nothing is written when the local row is as new as [r] or newer, unless
+  /// [r] is a deletion. A deleted category stays deleted, and the owner is
+  /// never blanked.
   Future<void> _writeRemoteCategory(
     Map<String, dynamic> r,
     String userId, {
@@ -384,24 +475,34 @@ class SyncService {
   }) async {
     final id = r['id'] as String?;
     if (id == null) return;
-    existing ??= await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
 
-    final remoteDeletedMs = _parseMs(r['deleted_at']);
-    if (remoteDeletedMs != null) {
-      if (existing != null && existing.deletedAt == null) {
-        await _db.categoriesDao.softDeleteCategory(id, remoteDeletedMs);
+    // Read, compare and write together, so that no edit lands in between.
+    await _db.transaction(() async {
+      final local = existing ??
+          await _db.categoriesDao.getCategoryByIdIncludingDeleted(id);
+      if (r['deleted_at'] == null &&
+          local != null &&
+          !_isNewer(r, local.updatedAt)) {
+        return;
       }
-      return;
-    }
 
-    final owner = _owner(r['user_id'], existing?.userId, userId);
-    final companion = _categoryCompanion(r, owner, existing?.icon)
-        .copyWith(deletedAt: Value(existing?.deletedAt));
-    if (existing == null) {
-      await _db.categoriesDao.insertCategory(companion);
-    } else {
-      await _db.categoriesDao.updateCategory(companion);
-    }
+      final remoteDeletedMs = _parseMs(r['deleted_at']);
+      if (remoteDeletedMs != null) {
+        if (local != null && local.deletedAt == null) {
+          await _db.categoriesDao.softDeleteCategory(id, remoteDeletedMs);
+        }
+        return;
+      }
+
+      final owner = _owner(r['user_id'], local?.userId, userId);
+      final companion = _categoryCompanion(r, owner, local?.icon)
+          .copyWith(deletedAt: Value(local?.deletedAt));
+      if (local == null) {
+        await _db.categoriesDao.insertCategory(companion);
+      } else {
+        await _db.categoriesDao.updateCategory(companion);
+      }
+    });
   }
 
   // ── Companion builders ────────────────────────────────────────────────────
@@ -455,9 +556,33 @@ class SyncService {
     return userId;
   }
 
-  /// No connection at all means offline; a reply from the server is an error.
+  /// Whether the run for [userId] has outlived its account: see
+  /// [currentUserId].
+  bool _isStale(String userId) {
+    final current = currentUserId;
+    return current != null && current() != userId;
+  }
+
+  /// The options of every request of a run: the longer wait for the reply, and
+  /// the user it may be sent for, which the API client checks.
+  Options _requestOptions(String userId) => Options(
+        receiveTimeout: _syncReceiveTimeout,
+        extra: {syncUserIdKey: userId},
+      );
+
+  /// No reply at all, or a 5xx, means the server cannot be reached; any other
+  /// reply is an error. Offline is only what [_isOnline] says before a run.
+  /// A cancelled request is one the API client would not send for the run.
   ServiceSyncResult _resultFor(DioException e) {
-    return e.response == null ? ServiceSyncResult.offline : ServiceSyncResult.error;
+    if (e.type == DioExceptionType.cancel) return ServiceSyncResult.cancelled;
+    final response = e.response;
+    if (response == null) {
+      _noReply = true;
+      return ServiceSyncResult.unreachable;
+    }
+    return (response.statusCode ?? 0) >= 500
+        ? ServiceSyncResult.unreachable
+        : ServiceSyncResult.error;
   }
 
   static final _isoDateTime = RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}');
@@ -484,10 +609,11 @@ class SyncService {
   }
 
   void _onCameOnline() {
-    Future.delayed(const Duration(seconds: 2), () async {
-      final userId = _userId;
-      if (userId != null) await sync(userId);
-    });
+    _networkWait?.cancel();
+    _networkWait = Timer(
+      const Duration(seconds: 2),
+      () => onNetworkAvailable?.call(),
+    );
   }
 
   /// Each account keeps its own pull marker; one never reads another's.
