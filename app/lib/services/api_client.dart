@@ -11,6 +11,11 @@ abstract class AuthKeys {
   static const userId       = 'user_id';
 }
 
+/// A request with a user id under this key in its extra map is sent, or sent
+/// again, only while that user is the one stored on the phone. Otherwise it
+/// fails here, as a cancelled request.
+const syncUserIdKey = 'syncUserId';
+
 // Override with --dart-define=API_BASE_URL=... when running or building.
 // Without it, release builds use production and all other builds use the
 // local backend (10.0.2.2 is the host machine, seen from the Android emulator).
@@ -86,6 +91,12 @@ class _AuthInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    // The user id before the token: a sign-in stores the token first, so one
+    // read after a matching id is not an earlier account's.
+    if (!await _isForStoredUser(options)) {
+      handler.reject(_notSent(options));
+      return;
+    }
     final token = await _storage.read(key: AuthKeys.accessToken);
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -111,6 +122,11 @@ class _AuthInterceptor extends Interceptor {
       final renewal = await _sharedRenewal();
       switch (renewal.outcome) {
         case _RenewalOutcome.renewed:
+          // The new token may be another account's: see [syncUserIdKey].
+          if (!await _isForStoredUser(options)) {
+            handler.next(_notSent(options));
+            return;
+          }
           // Retry the original request once, with the new token
           final newToken = await _storage.read(key: AuthKeys.accessToken);
           options.headers['Authorization'] = 'Bearer $newToken';
@@ -130,6 +146,19 @@ class _AuthInterceptor extends Interceptor {
       handler.next(err);
     }
   }
+
+  /// Whether [options] names no user, or the one stored now.
+  Future<bool> _isForStoredUser(RequestOptions options) async {
+    final userId = options.extra[syncUserIdKey];
+    if (userId == null) return true;
+    return await _storage.read(key: AuthKeys.userId) == userId;
+  }
+
+  DioException _notSent(RequestOptions options) =>
+      DioException.requestCancelled(
+        requestOptions: options,
+        reason: 'The signed-in account has changed',
+      );
 
   Future<_Renewal> _sharedRenewal() {
     return _renewing ??= _renewAndReport().whenComplete(() => _renewing = null);

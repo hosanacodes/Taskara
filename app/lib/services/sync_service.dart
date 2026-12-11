@@ -18,8 +18,9 @@ import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 import 'api_client.dart';
 import 'reminder_scheduler.dart';
 
-// Result type returned by sync() — SyncNotifier maps this to SyncState
-enum ServiceSyncResult { synced, offline, unreachable, error }
+// Result type returned by sync() — SyncNotifier maps this to SyncState.
+// Cancelled: the run's user stopped being the signed-in one, and it stopped.
+enum ServiceSyncResult { synced, offline, unreachable, error, cancelled }
 
 // ── SyncService ───────────────────────────────────────────────────────────────
 
@@ -63,12 +64,18 @@ class SyncService {
   /// service starts no sync of its own: nothing happens while this is not set.
   void Function()? onNetworkAvailable;
 
+  /// The id of the user signed in now, or null when nobody who can sync is.
+  /// A run for anyone else is stale and stops. While this is not set, no run
+  /// is stale.
+  String? Function()? currentUserId;
+
   /// The wait after a network event; a further event starts it again.
   Timer? _networkWait;
 
-  /// The sync in progress, if any. A second caller waits for it and gets
-  /// its real result instead of a made-up one.
+  /// The sync in progress, if any, and the user it is for. A second caller for
+  /// that user waits for it and gets its real result instead of a made-up one.
   Future<ServiceSyncResult>? _running;
+  String? _runningFor;
 
   /// Whether the run in progress has changed a task on the device.
   bool _tasksChanged = false;
@@ -98,11 +105,20 @@ class SyncService {
 
   // ── Full sync ─────────────────────────────────────────────────────────────
 
-  /// Repairs local rows, pulls server changes, then pushes the queue.
-  /// Returns [ServiceSyncResult.synced] only when the server was reached and
-  /// both the pull and the push succeeded.
+  /// Repairs local rows, pulls server changes, then pushes the queue, all for
+  /// [userId] alone. Returns [ServiceSyncResult.synced] only when the server
+  /// was reached and both the pull and the push succeeded.
+  ///
+  /// Joins a run in progress for [userId]. A run for another user is waited
+  /// for, and then one for [userId] starts.
   Future<ServiceSyncResult> sync(String userId) {
-    return _running ??= _runSync(userId).whenComplete(() => _running = null);
+    final running = _running;
+    if (running == null) {
+      _runningFor = userId;
+      return _running = _runSync(userId).whenComplete(() => _running = null);
+    }
+    if (_runningFor == userId) return running;
+    return running.then((_) => sync(userId), onError: (_) => sync(userId));
   }
 
   Future<ServiceSyncResult> _runSync(String userId) async {
@@ -121,6 +137,7 @@ class SyncService {
 
   Future<ServiceSyncResult> _syncOnce(String userId) async {
     if (!await _isOnline()) return ServiceSyncResult.offline;
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     try {
       // One-time repair: rows written by older builds with no owner.
       await _db.tasksDao.assignOwnerToUnowned(userId);
@@ -131,12 +148,14 @@ class SyncService {
 
     _noReply = false;
     final pull = await deltaSync(userId);
+    if (pull == ServiceSyncResult.cancelled) return pull;
     // With no reply there is no one to push to. After any reply, a 5xx
     // included, the push is still tried.
     if (_noReply) return pull;
 
     // Guest rows join the account once its own data has been pulled, so
     // same-named categories can be merged into the account's.
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     if (pull == ServiceSyncResult.synced) {
       try {
         if (await _syncRepository.adoptGuestData(userId) > 0) {
@@ -149,6 +168,7 @@ class SyncService {
 
     // Once per account: sub-tasks made before sub-tasks were synced are
     // queued, so the push below takes them up.
+    if (_isStale(userId)) return ServiceSyncResult.cancelled;
     if (!_subtaskBackfillDone(userId)) {
       try {
         await _syncRepository.queueSubtasksNeverQueued(userId);
@@ -159,6 +179,7 @@ class SyncService {
     }
 
     final push = await processQueue(userId);
+    if (push == ServiceSyncResult.cancelled) return push;
     if (pull == ServiceSyncResult.unreachable ||
         push == ServiceSyncResult.unreachable) {
       return ServiceSyncResult.unreachable;
@@ -173,13 +194,15 @@ class SyncService {
 
   Future<ServiceSyncResult> deltaSync(String userId) async {
     try {
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       final response = await _dio.get(
         '/sync/delta',
         queryParameters: {
           'since': _lastSyncTimestamp(userId).toIso8601String(),
         },
-        options: Options(receiveTimeout: _syncReceiveTimeout),
+        options: _requestOptions(userId),
       );
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       final data = response.data as Map<String, dynamic>;
       // Rules first, so pulled tasks find the rule they point at. The server
       // sends every rule of the user on each pull.
@@ -203,10 +226,12 @@ class SyncService {
         await _mergeRemoteCategory(c as Map<String, dynamic>, userId);
       }
       // The server's clock marks what has been pulled — never the device's.
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       await _saveLastSyncTimestamp(userId, DateTime.parse(data['server_time'] as String));
 
       // Rules the server lacks (made before rules were synced) go up on the
       // next push. Skipped against a server that does not send rules at all.
+      if (_isStale(userId)) return ServiceSyncResult.cancelled;
       if (remoteRules != null) {
         await _syncRepository.queueRulesMissingOnServer(
           userId,
@@ -243,11 +268,14 @@ class SyncService {
           };
         }).toList();
 
+        if (_isStale(userId)) return ServiceSyncResult.cancelled;
         final response = await _dio.post(
           '/sync',
           data: {'changes': changes},
-          options: Options(receiveTimeout: _syncReceiveTimeout),
+          options: _requestOptions(userId),
         );
+        // Left queued: the account's next run sends the batch again.
+        if (_isStale(userId)) return ServiceSyncResult.cancelled;
         final results  = (response.data['results'] as List? ?? []);
 
         for (var j = 0; j < batch.length; j++) {
@@ -492,9 +520,25 @@ class SyncService {
     return userId;
   }
 
+  /// Whether the run for [userId] has outlived its account: see
+  /// [currentUserId].
+  bool _isStale(String userId) {
+    final current = currentUserId;
+    return current != null && current() != userId;
+  }
+
+  /// The options of every request of a run: the longer wait for the reply, and
+  /// the user it may be sent for, which the API client checks.
+  Options _requestOptions(String userId) => Options(
+        receiveTimeout: _syncReceiveTimeout,
+        extra: {syncUserIdKey: userId},
+      );
+
   /// No reply at all, or a 5xx, means the server cannot be reached; any other
   /// reply is an error. Offline is only what [_isOnline] says before a run.
+  /// A cancelled request is one the API client would not send for the run.
   ServiceSyncResult _resultFor(DioException e) {
+    if (e.type == DioExceptionType.cancel) return ServiceSyncResult.cancelled;
     final response = e.response;
     if (response == null) {
       _noReply = true;

@@ -91,6 +91,10 @@ class SyncNotifier extends Notifier<SyncState> {
   /// The service that was told to report the network.
   SyncService? _service;
 
+  /// The service that was told who is signed in. Unlike [_service] it is kept
+  /// through a sign-out, so that a run still going sees its account has gone.
+  SyncService? _askingWho;
+
   Timer? _saveTimer;
   Timer? _retryTimer;
 
@@ -115,7 +119,11 @@ class SyncNotifier extends Notifier<SyncState> {
         state = const SyncState.idle();
       }
     });
-    ref.onDispose(_stopAutoSync);
+    ref.onDispose(() {
+      _stopAutoSync();
+      _askingWho?.currentUserId = null;
+      _askingWho = null;
+    });
     return const SyncState.idle();
   }
 
@@ -181,8 +189,11 @@ class SyncNotifier extends Notifier<SyncState> {
     }
     _startAutoSync(userId);
     try {
-      _apply(await ref.read(syncServiceProvider).initialise(userId));
+      final result = await ref.read(syncServiceProvider).initialise(userId);
+      if (_changesNothing(userId, result)) return;
+      _apply(result);
     } catch (_) {
+      if (_signedInUserId() != userId) return;
       setError('Sync failed on startup');
     }
     _runEnded();
@@ -203,8 +214,11 @@ class SyncNotifier extends Notifier<SyncState> {
       return;
     }
     try {
-      _apply(await ref.read(syncServiceProvider).sync(userId));
+      final result = await ref.read(syncServiceProvider).sync(userId);
+      if (_changesNothing(userId, result)) return;
+      _apply(result);
     } catch (_) {
+      if (_signedInUserId() != userId) return;
       setError('Sync failed — tap to retry');
     }
     _runEnded();
@@ -218,6 +232,12 @@ class SyncNotifier extends Notifier<SyncState> {
   }
 
   // ── After a run ───────────────────────────────────────────────────────────
+
+  /// Whether a run asked for by [userId] leaves everything as it is — status,
+  /// backup time, retry and follow-up: it was cancelled, or that user is no
+  /// longer the signed-in one.
+  bool _changesNothing(String userId, ServiceSyncResult result) =>
+      result == ServiceSyncResult.cancelled || _signedInUserId() != userId;
 
   void _runEnded() {
     _lastRunEnded = DateTime.now();
@@ -294,7 +314,9 @@ class SyncNotifier extends Notifier<SyncState> {
 
     final service = ref.read(syncServiceProvider);
     service.onNetworkAvailable = requestAutoSync;
+    service.currentUserId = _signedInUserId;
     _service = service;
+    _askingWho = service;
   }
 
   /// Ends all of that and forgets what was waiting.
@@ -337,6 +359,8 @@ class SyncNotifier extends Notifier<SyncState> {
         setUnreachable();
       case ServiceSyncResult.error:
         setError('Sync failed — tap to retry');
+      case ServiceSyncResult.cancelled:
+        break; // Changes nothing: the callers stop before this.
     }
   }
 }
