@@ -15,6 +15,9 @@ import 'package:taskara/repositories/task_repository.dart'
 
 const _uuid = Uuid();
 
+/// A user's queued changes: see [SyncRepository.watchPendingCountFor].
+typedef PendingCounts = ({int waiting, int refused});
+
 /// Repository for sync queue operations.
 ///
 /// The SyncService (Step 9) reads this repository to get pending
@@ -103,6 +106,14 @@ class SyncRepository {
     return rows.length;
   }
 
+  /// Count of queued items the server has never refused: what a retry is for.
+  Future<int> getWaitingCount() async {
+    final rows = await (_db.select(_db.syncQueueTable)
+          ..where((s) => s.attempts.equals(0)))
+        .get();
+    return rows.length;
+  }
+
   /// The newest created_at in the queue, or null while the queue is empty.
   /// Emits again after each write to the queue.
   Stream<int?> watchNewestQueuedAt() {
@@ -114,10 +125,11 @@ class SyncRepository {
 
   /// How many queued changes are [userId]'s, by the rule of
   /// [getPendingItemsFor]: the local row an item refers to, deleted or not,
-  /// belongs to [userId], a sub-task going by its task. A pure read: nothing
-  /// is removed, and an item whose row is gone is not counted. Emits again
-  /// after each write to the queue.
-  Stream<int> watchPendingCountFor(String userId) {
+  /// belongs to [userId], a sub-task going by its task. Counted apart: those
+  /// waiting, never refused, and those refused at least once. A pure read:
+  /// nothing is removed, and an item whose row is gone is not counted. Emits
+  /// again after each write to the queue.
+  Stream<PendingCounts> watchPendingCountFor(String userId) {
     final queue = _db.syncQueueTable;
     final tasks = _db.tasksTable;
     final subtasks = _db.subtasksTable;
@@ -148,9 +160,11 @@ class SyncRepository {
     Expression<bool> owned(String type, BaseSelectStatement ids) =>
         queue.entityType.equals(type) & queue.entityId.isInQuery(ids);
 
-    final count = queue.id.count();
+    final waiting = queue.id.count(filter: queue.attempts.equals(0));
+    final refused =
+        queue.id.count(filter: queue.attempts.isBiggerThanValue(0));
     final query = _db.selectOnly(queue)
-      ..addColumns([count])
+      ..addColumns([waiting, refused])
       ..where(
         owned('task', taskIds) |
             owned('category', categoryIds) |
@@ -158,7 +172,12 @@ class SyncRepository {
             owned(recurrenceRuleEntity, ruleIds) |
             owned(subtaskEntity, subtaskIds),
       );
-    return query.watchSingle().map((row) => row.read(count) ?? 0);
+    return query.watchSingle().map(
+          (row) => (
+            waiting: row.read(waiting) ?? 0,
+            refused: row.read(refused) ?? 0,
+          ),
+        );
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────
@@ -168,6 +187,30 @@ class SyncRepository {
     await (_db.delete(_db.syncQueueTable)
           ..where((s) => s.id.equals(id)))
         .go();
+  }
+
+  /// Removes [item], a delete the server accepted, with everything queued for
+  /// the same record at or before it, and for a task what was queued for its
+  /// sub-tasks by then, all in one transaction.
+  Future<void> removeAcceptedDelete(SyncQueueItem item) {
+    final queuedAt = item.createdAt.millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(item.entityType) &
+                s.entityId.equals(item.entityId) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt)))
+          .go();
+      if (item.entityType != 'task') return;
+      final subtasks = await _db.subtasksDao
+          .getSubtasksForTaskIncludingDeleted(item.entityId);
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(subtaskEntity) &
+                s.entityId.isIn([for (final row in subtasks) row.id]) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt)))
+          .go();
+    });
   }
 
   /// Record a failed attempt — increments attempts and saves the error.

@@ -53,6 +53,10 @@ class SyncService {
   static const _subtaskBackfillKey = 'subtask_backfill_done';
   static const _batchSize   = 20;
 
+  /// An item the server has refused this many times is parked: only the run
+  /// [initialise] starts sends it.
+  static const _parkedAttempts = 5;
+
   /// Sync replies can be slow, and a push the app gives up on is applied by
   /// the server anyway and then sent again. These two calls wait longer than
   /// the client-wide timeout.
@@ -85,7 +89,8 @@ class SyncService {
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-  /// Starts the connectivity listener, then runs a full sync for [userId].
+  /// Starts the connectivity listener, then runs a full sync for [userId],
+  /// parked items included.
   Future<ServiceSyncResult> initialise(String userId) async {
     _connectivitySub?.cancel();
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
@@ -93,7 +98,7 @@ class SyncService {
         _onCameOnline();
       }
     });
-    return sync(userId);
+    return _joinOrStart(userId, sendParked: true);
   }
 
   void dispose() {
@@ -107,23 +112,37 @@ class SyncService {
 
   /// Repairs local rows, pulls server changes, then pushes the queue, all for
   /// [userId] alone. Returns [ServiceSyncResult.synced] only when the server
-  /// was reached and both the pull and the push succeeded.
+  /// was reached and both the pull and the push got their replies; an item the
+  /// server refuses does not change that. Parked items are not sent.
   ///
   /// Joins a run in progress for [userId]. A run for another user is waited
   /// for, and then one for [userId] starts.
-  Future<ServiceSyncResult> sync(String userId) {
+  Future<ServiceSyncResult> sync(String userId) =>
+      _joinOrStart(userId, sendParked: false);
+
+  /// [sync], with [sendParked] for a run that has to start.
+  Future<ServiceSyncResult> _joinOrStart(
+    String userId, {
+    required bool sendParked,
+  }) {
     final running = _running;
     if (running == null) {
       _runningFor = userId;
-      return _running = _runSync(userId).whenComplete(() => _running = null);
+      return _running = _runSync(userId, sendParked: sendParked)
+          .whenComplete(() => _running = null);
     }
     if (_runningFor == userId) return running;
-    return running.then((_) => sync(userId), onError: (_) => sync(userId));
+    Future<ServiceSyncResult> next() =>
+        _joinOrStart(userId, sendParked: sendParked);
+    return running.then((_) => next(), onError: (_) => next());
   }
 
-  Future<ServiceSyncResult> _runSync(String userId) async {
+  Future<ServiceSyncResult> _runSync(
+    String userId, {
+    required bool sendParked,
+  }) async {
     _tasksChanged = false;
-    final result = await _syncOnce(userId);
+    final result = await _syncOnce(userId, sendParked: sendParked);
     if (_tasksChanged) {
       _tasksChanged = false;
       try {
@@ -135,7 +154,10 @@ class SyncService {
     return result;
   }
 
-  Future<ServiceSyncResult> _syncOnce(String userId) async {
+  Future<ServiceSyncResult> _syncOnce(
+    String userId, {
+    required bool sendParked,
+  }) async {
     if (!await _isOnline()) return ServiceSyncResult.offline;
     if (_isStale(userId)) return ServiceSyncResult.cancelled;
     try {
@@ -178,7 +200,7 @@ class SyncService {
       }
     }
 
-    final push = await processQueue(userId);
+    final push = await processQueue(userId, sendParked: sendParked);
     if (push == ServiceSyncResult.cancelled) return push;
     if (pull == ServiceSyncResult.unreachable ||
         push == ServiceSyncResult.unreachable) {
@@ -248,11 +270,19 @@ class SyncService {
 
   // ── Queue processing — POST /sync ─────────────────────────────────────────
 
-  Future<ServiceSyncResult> processQueue(String userId) async {
-    var failed = false;
+  /// Pushes [userId]'s queued changes, the parked ones only with [sendParked].
+  /// An item the server refuses stays queued with one more attempt, and the
+  /// push still counts as synced.
+  Future<ServiceSyncResult> processQueue(
+    String userId, {
+    bool sendParked = false,
+  }) async {
     try {
       // Only this user's own changes go up; other users' items wait for them.
-      final pending = await _syncRepository.getPendingItemsFor(userId);
+      final pending = [
+        for (final item in await _syncRepository.getPendingItemsFor(userId))
+          if (sendParked || item.attempts < _parkedAttempts) item,
+      ];
 
       for (var i = 0; i < pending.length; i += _batchSize) {
         final batch   = pending.skip(i).take(_batchSize).toList();
@@ -282,7 +312,6 @@ class SyncService {
           final item = batch[j];
           if (j >= results.length) {
             await _syncRepository.recordFailure(item.id, 'No result from server');
-            failed = true;
             continue;
           }
           final result = results[j] as Map<String, dynamic>;
@@ -302,13 +331,16 @@ class SyncService {
             }
             // A sub-task whose task is deleted on the server comes back ok
             // with task_deleted and is stored nowhere: the item is done with.
-            await _syncRepository.removeItem(item.id);
+            if (item.operation == 'delete') {
+              await _syncRepository.removeAcceptedDelete(item);
+            } else {
+              await _syncRepository.removeItem(item.id);
+            }
             // Categories have no synced_at column; their updated_at is left alone.
             if (item.entityType == 'task') {
               await _db.tasksDao.markTaskSynced(item.entityId, nowMs);
             }
           } else {
-            failed = true;
             await _syncRepository.recordFailure(
               item.id,
               result['error']?.toString() ?? 'Unknown error',
@@ -317,7 +349,7 @@ class SyncService {
         }
       }
 
-      return failed ? ServiceSyncResult.error : ServiceSyncResult.synced;
+      return ServiceSyncResult.synced;
     } on DioException catch (e) {
       return _resultFor(e);
     } catch (_) {

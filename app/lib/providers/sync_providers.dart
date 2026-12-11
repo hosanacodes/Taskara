@@ -23,40 +23,58 @@ class SyncState {
   final DateTime?  lastSyncedAt;
   final String?    errorMessage;
 
-  /// The changes still queued for the signed-in user.
+  /// The signed-in user's changes still waiting to go up: queued, and never
+  /// refused by the server.
   final int        pendingCount;
+
+  /// The signed-in user's queued changes the server has refused.
+  final int        refusedCount;
 
   const SyncState({
     required this.status,
     this.lastSyncedAt,
     this.errorMessage,
     this.pendingCount = 0,
+    this.refusedCount = 0,
   });
 
-  const SyncState.idle({DateTime? lastSyncedAt, int pendingCount = 0})
-      : status       = SyncStatus.idle,
+  const SyncState.idle({
+    DateTime? lastSyncedAt,
+    int pendingCount = 0,
+    this.refusedCount = 0,
+  })  : status       = SyncStatus.idle,
         lastSyncedAt = lastSyncedAt,
         errorMessage = null,
         pendingCount = pendingCount;
 
   // Syncing, offline, unreachable and error keep the time of the last sync that
   // worked, so that it changes only when a sync succeeds.
-  const SyncState.syncing({this.lastSyncedAt, this.pendingCount = 0})
-      : status       = SyncStatus.syncing,
+  const SyncState.syncing({
+    this.lastSyncedAt,
+    this.pendingCount = 0,
+    this.refusedCount = 0,
+  })  : status       = SyncStatus.syncing,
         errorMessage = null;
 
-  const SyncState.offline({this.lastSyncedAt, this.pendingCount = 0})
-      : status       = SyncStatus.offline,
+  const SyncState.offline({
+    this.lastSyncedAt,
+    this.pendingCount = 0,
+    this.refusedCount = 0,
+  })  : status       = SyncStatus.offline,
         errorMessage = null;
 
-  const SyncState.unreachable({this.lastSyncedAt, this.pendingCount = 0})
-      : status       = SyncStatus.unreachable,
+  const SyncState.unreachable({
+    this.lastSyncedAt,
+    this.pendingCount = 0,
+    this.refusedCount = 0,
+  })  : status       = SyncStatus.unreachable,
         errorMessage = null;
 
   const SyncState.error(
     String message, {
     this.lastSyncedAt,
     this.pendingCount = 0,
+    this.refusedCount = 0,
   })  : status       = SyncStatus.error,
         errorMessage = message;
 }
@@ -84,8 +102,8 @@ class SyncNotifier extends Notifier<SyncState> {
   /// The watch on the sync queue: set exactly while the app syncs by itself.
   StreamSubscription<int?>? _queueWatch;
 
-  /// The watch on the signed-in user's waiting changes, kept alongside it.
-  StreamSubscription<int>? _pendingWatch;
+  /// The watch on the signed-in user's queued changes, kept alongside it.
+  StreamSubscription<PendingCounts>? _pendingWatch;
   AppLifecycleListener? _lifecycle;
 
   /// The service that was told to report the network.
@@ -133,6 +151,7 @@ class SyncNotifier extends Notifier<SyncState> {
     state = SyncState.syncing(
       lastSyncedAt: state.lastSyncedAt,
       pendingCount: state.pendingCount,
+      refusedCount: state.refusedCount,
     );
   }
 
@@ -140,6 +159,7 @@ class SyncNotifier extends Notifier<SyncState> {
     state = SyncState.offline(
       lastSyncedAt: state.lastSyncedAt,
       pendingCount: state.pendingCount,
+      refusedCount: state.refusedCount,
     );
   }
 
@@ -147,6 +167,7 @@ class SyncNotifier extends Notifier<SyncState> {
     state = SyncState.unreachable(
       lastSyncedAt: state.lastSyncedAt,
       pendingCount: state.pendingCount,
+      refusedCount: state.refusedCount,
     );
   }
 
@@ -155,6 +176,7 @@ class SyncNotifier extends Notifier<SyncState> {
       message,
       lastSyncedAt: state.lastSyncedAt,
       pendingCount: state.pendingCount,
+      refusedCount: state.refusedCount,
     );
   }
 
@@ -162,16 +184,21 @@ class SyncNotifier extends Notifier<SyncState> {
     state = SyncState.idle(
       lastSyncedAt: DateTime.now(),
       pendingCount: state.pendingCount,
+      refusedCount: state.refusedCount,
     );
   }
 
-  void _setPendingCount(int count) {
-    if (count == state.pendingCount) return;
+  void _setPendingCounts(PendingCounts counts) {
+    if (counts.waiting == state.pendingCount &&
+        counts.refused == state.refusedCount) {
+      return;
+    }
     state = SyncState(
       status:       state.status,
       lastSyncedAt: state.lastSyncedAt,
       errorMessage: state.errorMessage,
-      pendingCount: count,
+      pendingCount: counts.waiting,
+      refusedCount: counts.refused,
     );
   }
 
@@ -257,15 +284,16 @@ class SyncNotifier extends Notifier<SyncState> {
     }
   }
 
-  /// Times a retry of a failed run while changes are still queued, or whatever
-  /// is queued when [evenIfEmpty]. Only one waits at a time, and none once the
-  /// automatic triggers have stopped.
+  /// Times a retry of a failed run while changes are still waiting, or whatever
+  /// is queued when [evenIfEmpty]. A refused change is not a reason for one.
+  /// Only one waits at a time, and none once the automatic triggers have
+  /// stopped.
   Future<void> _planRetry({required bool evenIfEmpty}) async {
     bool wanted() => _queueWatch != null && _retryTimer?.isActive != true;
     if (!wanted()) return;
     if (!evenIfEmpty) {
-      final queued = await ref.read(syncRepositoryProvider).getPendingCount();
-      if (queued == 0 || !wanted()) return;
+      final waiting = await ref.read(syncRepositoryProvider).getWaitingCount();
+      if (waiting == 0 || !wanted()) return;
     }
     final wait = _retryWaits[math.min(_retries, _retryWaits.length - 1)];
     _retries++;
@@ -275,7 +303,7 @@ class SyncNotifier extends Notifier<SyncState> {
   // ── Automatic triggers ────────────────────────────────────────────────────
 
   /// Starts what makes the app sync by itself: a local save, a return to the
-  /// foreground and the network; and the count of [userId]'s waiting changes.
+  /// foreground and the network; and the counts of [userId]'s queued changes.
   /// Does nothing when they are already on.
   void _startAutoSync(String userId) {
     if (_queueWatch != null) return;
@@ -283,7 +311,7 @@ class SyncNotifier extends Notifier<SyncState> {
     _pendingWatch = ref
         .read(syncRepositoryProvider)
         .watchPendingCountFor(userId)
-        .listen(_setPendingCount);
+        .listen(_setPendingCounts);
 
     // The first value is what was queued already. After it, a newer row is a
     // save.

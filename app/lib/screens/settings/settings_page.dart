@@ -246,10 +246,12 @@ class SettingsPage extends ConsumerWidget {
 ///
 /// Syncing, offline, unreachable and failed say so whatever was backed up
 /// before, and offline also counts the changes waiting. When idle it says how
-/// many changes are waiting or, with none, how long ago the last backup was.
+/// many changes the server refused; with none, how many are waiting; and with
+/// none of those either, how long ago the last backup was.
 String backupStatusText(SyncState sync, {DateTime? now}) {
+  String counted(int n) => n == 1 ? '1 change' : '$n changes';
   final waiting = sync.pendingCount;
-  final changes = waiting == 1 ? '1 change' : '$waiting changes';
+  final changes = counted(waiting);
   switch (sync.status) {
     case SyncStatus.syncing:
       return 'Backing up...';
@@ -262,6 +264,9 @@ String backupStatusText(SyncState sync, {DateTime? now}) {
     case SyncStatus.error:
       return 'Backup failed. Try again';
     case SyncStatus.idle:
+      if (sync.refusedCount > 0) {
+        return '${counted(sync.refusedCount)} could not be backed up.';
+      }
       if (waiting > 0) return '$changes waiting to back up.';
       final at = sync.lastSyncedAt;
       if (at == null) return 'Not backed up yet';
@@ -459,6 +464,10 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
       SyncStatus.unreachable ||
       SyncStatus.error =>
         (SettingsIconKind.cloudError, tokens.red),
+      SyncStatus.idle when sync.refusedCount > 0 => (
+          SettingsIconKind.cloudError,
+          tokens.red,
+        ),
       SyncStatus.idle when sync.pendingCount > 0 => (
           SettingsIconKind.cloudWaiting,
           tokens.mut2,

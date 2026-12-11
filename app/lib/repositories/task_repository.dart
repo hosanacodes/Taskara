@@ -765,6 +765,14 @@ class TaskRepository {
     );
     if (next == null) return;
 
+    // A category deleted here, or not on this device, is not carried on: the
+    // server refuses a new task that points at a category it does not have.
+    var categoryId = next.categoryId;
+    if (categoryId != null &&
+        await _db.categoriesDao.getCategoryById(categoryId) == null) {
+      categoryId = null;
+    }
+
     await _db.tasksDao.insertTask(TasksTableCompanion(
       id: Value(next.id),
       userId: Value(next.userId),
@@ -776,7 +784,7 @@ class TaskRepository {
       dueAt: Value(next.dueAt?.millisecondsSinceEpoch),
       durationMins: Value(next.durationMins),
       reminderMins: Value(next.reminderMins),
-      categoryId: Value(next.categoryId),
+      categoryId: Value(categoryId),
       isRecurring: Value(next.isRecurring),
       recurrenceId: Value(next.recurrenceId),
       createdAt: Value(nowMs),

@@ -355,9 +355,14 @@ class _SyncButton extends ConsumerWidget {
       );
     }
 
-    final (status, waiting, backedUp) = ref.watch(
+    final (status, refused, waiting, backedUp) = ref.watch(
       syncStatusProvider.select(
-        (s) => (s.status, s.pendingCount > 0, s.lastSyncedAt != null),
+        (s) => (
+          s.status,
+          s.refusedCount > 0,
+          s.pendingCount > 0,
+          s.lastSyncedAt != null,
+        ),
       ),
     );
     final (mark, label) = switch (status) {
@@ -365,6 +370,10 @@ class _SyncButton extends ConsumerWidget {
       SyncStatus.offline => (_offlineMark, 'Offline'),
       SyncStatus.unreachable => (_errorMark, "Can't reach the server"),
       SyncStatus.error => (_errorMark, 'Sync failed'),
+      SyncStatus.idle when refused => (
+          _errorMark,
+          'Some changes could not be backed up',
+        ),
       SyncStatus.idle when waiting => (_waitingMark, 'Changes waiting'),
       // Nothing is waiting, but no sync has worked yet: no tick.
       SyncStatus.idle when !backedUp => ('', 'Not backed up yet'),
