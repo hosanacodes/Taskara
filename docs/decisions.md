@@ -158,7 +158,8 @@
 - A sub-task cannot be renamed or removed from the sheet.
 - A change made offline and pushed late can be missed by another
   device, because the delta compares client times with a server
-  marker.
+  marker. Fixed by pulling on server_updated_at; see Decisions -
+  2026-12-10, Sync.
 - Migrations a7c3e19d5b42 and c4d8f2a61b93 have not been run on
   production.
 
@@ -410,6 +411,14 @@
   Settings says "N changes could not be backed up." ("1 change" for
   one) with the error icon and colour. This comes before the waiting
   and backed up states.
+- The pull returns tasks, categories and sub-tasks by
+  server_updated_at, the time the database stored them, and looks back
+  120 seconds before the marker. Backend migration 9f1c6b2e4a87.
+- The pull's server_time comes from the database clock, read before its
+  queries.
+- Last write wins still uses updated_at from the editing device.
+- That migration stamps every existing row, so everything is sent to
+  each device again, once.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
@@ -436,5 +445,5 @@
 ## Deploy order
 - Deploy the backend before any app build from main talks to
   production.
-- That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93 and
-  2d4fcc40c9b9. This work added no migration.
+- That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93,
+  2d4fcc40c9b9 and 9f1c6b2e4a87.
