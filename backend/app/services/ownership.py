@@ -24,7 +24,8 @@ def check_task_category(
     """
     Allow a task's category_id only when it is null, unchanged from the stored
     task ([current_category_id]), or one of [user_id]'s non-deleted categories.
-    Raises CategoryNotAllowed otherwise. Used by both sync and the REST task routes.
+    Raises CategoryNotAllowed otherwise. Used by the REST task routes, and by
+    sync through category_for_pushed_task.
     """
     if category_id is None:
         return
@@ -37,6 +38,31 @@ def check_task_category(
     ).first()
     if owned is None:
         raise CategoryNotAllowed()
+
+
+def category_for_pushed_task(
+    db: Session,
+    user_id: str,
+    category_id: Optional[str],
+    current_category_id: Optional[str] = None,
+) -> Optional[str]:
+    """
+    The category_id to store for a task a sync push carries: [category_id] where
+    check_task_category allows it, and null where it is one of [user_id]'s own
+    deleted categories. Raises CategoryNotAllowed otherwise.
+    """
+    try:
+        check_task_category(db, user_id, category_id, current_category_id)
+    except CategoryNotAllowed:
+        deleted = db.query(Category.id).filter(
+            Category.id == category_id,
+            Category.user_id == user_id,
+            Category.deleted_at.is_not(None),
+        ).first()
+        if deleted is None:
+            raise
+        return None
+    return category_id
 
 
 RECURRENCE_RULE_NOT_FOUND = "Recurrence rule not found"

@@ -10,7 +10,7 @@ from app.services.database import get_db
 from app.services.ownership import (
     CategoryNotAllowed,
     RecurrenceRuleNotAllowed,
-    check_task_category,
+    category_for_pushed_task,
     check_task_recurrence,
     find_task_for_user,
 )
@@ -228,7 +228,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
 
     if existing is None:
         # Create, or an update for a task the server does not have yet.
-        check_task_category(db, user_id, data.get("category_id"))
+        category_id = category_for_pushed_task(db, user_id, data.get("category_id"))
         check_task_recurrence(db, user_id, data.get("recurrence_id"))
         task = Task(
             id=entity_id,
@@ -241,7 +241,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             due_at=_parse_datetime(data.get("due_at")),
             duration_mins=data.get("duration_mins"),
             reminder_mins=reminder_mins_or_none(data.get("reminder_mins")),
-            category_id=data.get("category_id"),
+            category_id=category_id,
             recurrence_id=data.get("recurrence_id"),
             is_recurring=data.get("is_recurring", False),
             completed_at=_parse_datetime(data.get("completed_at")),
@@ -260,7 +260,8 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
         return _task_out(existing), True
 
     if "category_id" in data:
-        check_task_category(db, user_id, data["category_id"], existing.category_id)
+        data = {**data, "category_id": category_for_pushed_task(
+            db, user_id, data["category_id"], existing.category_id)}
     if "recurrence_id" in data:
         check_task_recurrence(db, user_id, data["recurrence_id"], existing.recurrence_id)
 
