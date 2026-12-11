@@ -343,9 +343,10 @@
   screen follows: 3 seconds after the last local save; on return to
   the foreground, unless a sync ended in the last 30 seconds; and 2
   seconds after the last network report of a connection.
-- A sync that ends offline or failed with changes still queued is
-  retried after 30 seconds, 1 minute, 2 minutes, 5 minutes, then 15
-  minutes for every later try. A sync that works resets the waits.
+- A sync that ends offline or failed is retried when any account on the
+  phone has changes waiting, not only the signed-in account: after 30
+  seconds, 1 minute, 2 minutes, 5 minutes, then 15 minutes for every
+  later try. A sync that works resets the waits.
 - A sync asked for while one is running is followed by exactly one
   more run, however many times it was asked.
 - Guests never sync automatically.
@@ -404,8 +405,8 @@
 - A change the server refuses does not fail the sync: a run in which
   every request got a reply ends as synced. The refusal is counted on
   the queued change.
-- A change refused 5 times or more is parked: only the first sync after
-  the app starts sends it.
+- A change refused 5 times or more is parked: it is resent only in the
+  first sync after the app starts and after each sign-in.
 - A refused change is not counted as waiting and is no reason for a
   retry.
 - When idle with a refused change, the dashboard cloud shows the
