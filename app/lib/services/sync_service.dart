@@ -26,7 +26,10 @@ enum ServiceSyncResult { synced, offline, unreachable, error, cancelled }
 
 /// Handles all HTTP sync operations between local SQLite and FastAPI backend.
 /// State management lives in SyncNotifier (sync_providers.dart).
-/// This class only does the actual network work.
+/// Besides the requests, this class writes the server's copies into the local
+/// database, settles queued items by the replies, readies local rows for the
+/// push (ownerless rows, guest data, older sub-tasks) and reports when the
+/// network comes back.
 class SyncService {
   SyncService({
     required Dio               dio,
@@ -161,7 +164,8 @@ class SyncService {
     if (!await _isOnline()) return ServiceSyncResult.offline;
     if (_isStale(userId)) return ServiceSyncResult.cancelled;
     try {
-      // One-time repair: rows written by older builds with no owner.
+      // Repair, on every run: tasks and categories with no owner, as older
+      // builds wrote them, become this user's.
       await _db.tasksDao.assignOwnerToUnowned(userId);
       await _db.categoriesDao.assignOwnerToUnowned(userId);
     } catch (_) {
@@ -334,7 +338,7 @@ class SyncService {
             if (item.operation == 'delete') {
               await _syncRepository.removeAcceptedDelete(item);
             } else {
-              await _syncRepository.removeItem(item.id);
+              await _syncRepository.removeAcceptedChange(item);
             }
             // Categories have no synced_at column; their updated_at is left alone.
             if (item.entityType == 'task') {
@@ -421,7 +425,7 @@ class SyncService {
       final companion = _taskCompanion(r, owner).copyWith(
         deletedAt: Value(local?.deletedAt),
         syncedAt:  Value(local?.syncedAt),
-        // The server does not store rules yet; never blank the local link.
+        // A server copy with no recurrence_id never blanks the local link.
         recurrenceId: Value(
           r['recurrence_id'] as String? ?? local?.recurrenceId,
         ),

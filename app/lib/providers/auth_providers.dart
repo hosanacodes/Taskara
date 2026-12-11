@@ -563,7 +563,12 @@ class AuthNotifier extends Notifier<AuthState> {
       throw Exception('Invalid response from server');
     }
 
-    final userId = _decodeUserIdFromJwt(accessToken) ?? 'unknown';
+    // Thrown before anything is stored.
+    final userId = _decodeUserIdFromJwt(accessToken);
+    if (userId == null) {
+      throw Exception('Invalid response from server');
+    }
+
     await onLoginSuccess(
       userId:       userId,
       accessToken:  accessToken,

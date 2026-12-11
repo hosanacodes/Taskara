@@ -18,12 +18,13 @@ const _uuid = Uuid();
 /// A user's queued changes: see [SyncRepository.watchPendingCountFor].
 typedef PendingCounts = ({int waiting, int refused});
 
-/// Repository for sync queue operations.
+/// Repository for the sync queue and for some of the local writes a sync makes.
 ///
-/// The SyncService (Step 9) reads this repository to get pending
-/// items, mark them as synced, and record failures.
-/// This repository never writes tasks or categories directly —
-/// that happens in TaskRepository and CategoryRepository.
+/// SyncService reads the pending items through it, removes them or records
+/// failures, and stores pulled recurrence rules, sub-tasks and task tags;
+/// SyncNotifier watches and counts the queue. Guest adoption, here too, changes
+/// tasks, categories, tags and rules. SyncService writes pulled tasks and
+/// categories itself.
 class SyncRepository {
   final AppDatabase _db;
 
@@ -31,8 +32,8 @@ class SyncRepository {
 
   // ── Reads ─────────────────────────────────────────────────────────────────
 
-  /// Get all pending sync queue items ordered by creation time.
-  /// The SyncService processes these in order (oldest first).
+  /// Every queued item, of every user, oldest first. A push does not send this
+  /// list as it is: [getPendingItemsFor] filters and reorders it.
   Future<List<SyncQueueItem>> getPendingItems() async {
     final rows = await (_db.select(_db.syncQueueTable)
           ..orderBy([(s) => OrderingTerm.asc(s.createdAt)]))
@@ -92,7 +93,7 @@ class SyncRepository {
     }
   }
 
-  /// Get items that have failed 3+ times — used for diagnostics.
+  /// Items that have failed 3 times or more. Nothing calls this.
   Future<List<SyncQueueItem>> getStuckItems() async {
     final rows = await (_db.select(_db.syncQueueTable)
           ..where((s) => s.attempts.isBiggerOrEqualValue(3)))
@@ -100,7 +101,8 @@ class SyncRepository {
     return rows.map(SyncQueueItem.fromRow).toList();
   }
 
-  /// Count of pending items — used by sync status provider.
+  /// Count of every queued item, of every user, refused ones included. Only
+  /// pendingSyncCountProvider calls this, and nothing reads that provider.
   Future<int> getPendingCount() async {
     final rows = await _db.select(_db.syncQueueTable).get();
     return rows.length;
@@ -213,6 +215,22 @@ class SyncRepository {
     });
   }
 
+  /// Removes [item], a create or update the server accepted, with the refused
+  /// items queued for the same record at or before it, all in one transaction.
+  Future<void> removeAcceptedChange(SyncQueueItem item) {
+    final queuedAt = item.createdAt.millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      await removeItem(item.id);
+      await (_db.delete(_db.syncQueueTable)
+            ..where((s) =>
+                s.entityType.equals(item.entityType) &
+                s.entityId.equals(item.entityId) &
+                s.createdAt.isSmallerOrEqualValue(queuedAt) &
+                s.attempts.isBiggerThanValue(0)))
+          .go();
+    });
+  }
+
   /// Record a failed attempt — increments attempts and saves the error.
   Future<void> recordFailure(String id, String error) async {
     final existing = await (_db.select(_db.syncQueueTable)
@@ -230,8 +248,7 @@ class SyncRepository {
     );
   }
 
-  /// Clear all items from the sync queue — used after a successful
-  /// full sync where the server has confirmed all changes.
+  /// Removes every item from the sync queue. Nothing calls this.
   Future<void> clearAll() async {
     await _db.delete(_db.syncQueueTable).go();
   }
@@ -560,11 +577,7 @@ class SyncRepository {
     );
   }
 
-  /// Update the last sync timestamp stored in the local database.
-  /// This timestamp is sent to GET /sync/delta on next app launch.
-  Future<void> updateLastSyncTime(int timestamp) async {
-    // Stored as a simple key-value in a dedicated preferences mechanism.
-    // For now we write it to a known sync queue marker row.
-    // In Step 9 this will be replaced with shared_preferences.
-  }
+  /// Does nothing, and nothing calls it. SyncService keeps each account's pull
+  /// marker in SharedPreferences.
+  Future<void> updateLastSyncTime(int timestamp) async {}
 }

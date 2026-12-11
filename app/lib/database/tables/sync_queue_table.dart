@@ -1,10 +1,16 @@
 import 'package:drift/drift.dart';
 
-/// Local sync queue — holds changes made offline that need to be
-/// pushed to the FastAPI backend when the device comes back online.
+/// Local sync queue — changes made on the device, online or offline, that the
+/// FastAPI backend has not accepted yet.
 ///
-/// Each row represents one pending operation. The SyncService processes
-/// this table in order and removes rows after the server confirms them.
+/// Each row is one operation. SyncService pushes the signed-in user's rows:
+/// recurrence rules first, then tasks and categories, then sub-tasks, each
+/// group oldest first. A row the server accepts is removed; one it refuses
+/// stays, with one more attempt. An accepted delete also removes what was
+/// queued for the same record at or before it (for a task, its sub-tasks' rows
+/// too); an accepted create or update removes the refused rows for the same
+/// record at or before it. A row whose record is gone from the device is
+/// dropped.
 @DataClassName('SyncQueueRow')
 class SyncQueueTable extends Table {
   @override

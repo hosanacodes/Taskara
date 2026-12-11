@@ -145,7 +145,7 @@ class SyncNotifier extends Notifier<SyncState> {
     return const SyncState.idle();
   }
 
-  // ── State setters (called internally + by SyncService) ───────────────────
+  // ── State setters (called by this notifier only) ─────────────────────────
 
   void setSyncing() {
     state = SyncState.syncing(
@@ -202,7 +202,7 @@ class SyncNotifier extends Notifier<SyncState> {
     );
   }
 
-  // ── Actions (called from main.dart and the Settings page) ───────────────
+  // ── Actions (from main.dart, the dashboard, Settings and the triggers) ───
 
   /// Called once after the user authenticates.
   /// Starts the automatic triggers and the connectivity listener, runs delta
