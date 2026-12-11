@@ -392,9 +392,11 @@
 - Sync requests are not sent, or replayed after a renewal, under
   another account's token: each is held back unless its account is the
   one stored on the phone.
-- A pushed task pointing at the user's own deleted category is stored
-  with no category. Unknown categories and other users' categories are
-  still refused.
+- A new task pushed with one of the user's own deleted categories, or
+  a task moved to one, is stored with no category. An update that
+  keeps the category already stored on the task keeps it, even if that
+  category has since been deleted. Unknown categories and other users'
+  categories are still refused.
 - A repeating task's next occurrence gets no category when the one it
   would copy is deleted or missing on the phone.
 - A delete the server accepts also removes what was queued for the same
