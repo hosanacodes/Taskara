@@ -393,6 +393,23 @@
 - A pushed task pointing at the user's own deleted category is stored
   with no category. Unknown categories and other users' categories are
   still refused.
+- A repeating task's next occurrence gets no category when the one it
+  would copy is deleted or missing on the phone.
+- A delete the server accepts also removes what was queued for the same
+  record at or before it, and for a task what was queued for its
+  sub-tasks by then.
+- A change the server refuses does not fail the sync: a run in which
+  every request got a reply ends as synced. The refusal is counted on
+  the queued change.
+- A change refused 5 times or more is parked: only the first sync after
+  the app starts sends it.
+- A refused change is not counted as waiting and is no reason for a
+  retry.
+- When idle with a refused change, the dashboard cloud shows the
+  exclamation mark, labelled "Some changes could not be backed up", and
+  Settings says "N changes could not be backed up." ("1 change" for
+  one) with the error icon and colour. This comes before the waiting
+  and backed up states.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
@@ -401,7 +418,8 @@
 - Register has no minimum password length on the server.
 - After sign-out a guest sees no tasks, because they stay under the
   account.
-- Failed sync items are retried forever.
+- A change the server keeps refusing is parked after five refusals and
+  then resent once per app start.
 - A sync running during a delete could write rows back.
 - The delete sheet can be pulled down while deleting.
 - Screens using headerTopSpace sit about 4 dp lower than the mockups
