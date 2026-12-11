@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../providers/auth_providers.dart';
@@ -44,7 +44,7 @@ final dioProvider = Provider<Dio>((ref) {
     headers: {'Content-Type': 'application/json'},
   ));
 
-  dio.interceptors.add(_AuthInterceptor(dio: dio, storage: storage, ref: ref));
+  dio.interceptors.add(AuthInterceptor(dio: dio, storage: storage, ref: ref));
 
   return dio;
 });
@@ -69,18 +69,27 @@ typedef _Renewal = ({_RenewalOutcome outcome, DioException? error});
 /// Marks a request that has had its one retry.
 const _retriedKey = 'retried_after_renewal';
 
-class _AuthInterceptor extends Interceptor {
-  _AuthInterceptor({
+/// Public only so that a test can build it with a [renewalDio]. The app makes
+/// its one in [dioProvider].
+@visibleForTesting
+class AuthInterceptor extends Interceptor {
+  AuthInterceptor({
     required Dio dio,
     required FlutterSecureStorage storage,
     required Ref ref,
-  })  : _dio     = dio,
-        _storage = storage,
-        _ref     = ref;
+    Dio? renewalDio,
+  })  : _dio        = dio,
+        _storage    = storage,
+        _ref        = ref,
+        _renewalDio = renewalDio;
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
   final Ref _ref;
+
+  /// What a test sends renewals with. Null in the app, where each renewal makes
+  /// a client of its own.
+  final Dio? _renewalDio;
 
   /// The renewal in progress, if any. Every request refused while it runs
   /// waits for this one and takes its outcome.
@@ -183,11 +192,12 @@ class _AuthInterceptor extends Interceptor {
       if (sent == null) return rejected;
 
       // Use a plain Dio (no interceptors) to avoid infinite loop
-      final plain = Dio(BaseOptions(
-        baseUrl:        _baseUrl,
-        connectTimeout: _dio.options.connectTimeout,
-        receiveTimeout: _dio.options.receiveTimeout,
-      ));
+      final plain = _renewalDio ??
+          Dio(BaseOptions(
+            baseUrl:        _baseUrl,
+            connectTimeout: _dio.options.connectTimeout,
+            receiveTimeout: _dio.options.receiveTimeout,
+          ));
       final Response<dynamic> res;
       try {
         res = await plain.post('/auth/refresh', data: {'refresh_token': sent});
