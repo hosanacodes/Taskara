@@ -390,6 +390,9 @@
 - Sync requests are not sent, or replayed after a renewal, under
   another account's token: each is held back unless its account is the
   one stored on the phone.
+- A pushed task pointing at the user's own deleted category is stored
+  with no category. Unknown categories and other users' categories are
+  still refused.
 
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing.
