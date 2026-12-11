@@ -1,9 +1,10 @@
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.services.database import get_db
@@ -36,6 +37,11 @@ GENERIC_SYNC_ERROR = "Could not apply change"
 
 # A longer tag name sent with a task is dropped.
 TAG_NAME_MAX_LENGTH = 50
+
+# The pull also returns what was stored this long before "since". A row is
+# stamped when it is written but seen only once its push commits, which can be
+# after another device's pull has read the clock.
+PULL_LOOK_BACK = timedelta(seconds=120)
 
 
 class SyncItemError(Exception):
@@ -71,26 +77,30 @@ def delta_sync(
     db: Session = Depends(get_db),
 ):
     """
-    Pull all changes made since a given timestamp.
+    Pull all changes the server has stored since a given timestamp, the
+    server_time of the caller's last pull.
     Called by Flutter on app launch to catch up on changes
     made on other devices while offline.
     """
-    since = _as_utc(since)
+    # The database's clock, which also stamps server_updated_at. Read before the
+    # queries, so what is stored while they run is picked up by the next pull.
+    server_time = _as_utc(db.execute(select(func.clock_timestamp())).scalar_one())
+    stored_after = _as_utc(since) - PULL_LOOK_BACK
 
-    # Tasks updated or deleted since last sync (soft-deleted tasks carry deleted_at).
+    # Tasks stored or deleted since last sync (soft-deleted tasks carry deleted_at).
     # Their tags are loaded together, not with one query for each task.
     tasks = db.query(Task).options(selectinload(Task.tags)).filter(
         Task.user_id == current_user.id,
-        Task.updated_at > since,
+        Task.server_updated_at > stored_after,
     ).all()
 
-    # Categories updated or deleted since last sync (soft-deleted ones carry deleted_at)
+    # Categories stored or deleted since last sync (soft-deleted ones carry deleted_at)
     categories = db.query(Category).filter(
         Category.user_id == current_user.id,
-        Category.updated_at > since,
+        Category.server_updated_at > stored_after,
     ).all()
 
-    # Tags created since last sync
+    # Every tag of the user, on every call: tags have no time to filter by.
     tags = db.query(Tag).filter(
         Tag.user_id == current_user.id,
     ).all()
@@ -100,16 +110,16 @@ def delta_sync(
         RecurrenceRule.user_id == current_user.id,
     ).all()
 
-    # Sub-tasks updated or deleted since last sync (soft-deleted ones carry
+    # Sub-tasks stored or deleted since last sync (soft-deleted ones carry
     # deleted_at). They have no owner of their own: the task's owner counts,
     # whether or not the task is deleted.
     subtasks = db.query(Subtask).join(Task, Subtask.task_id == Task.id).filter(
         Task.user_id == current_user.id,
-        Subtask.updated_at > since,
+        Subtask.server_updated_at > stored_after,
     ).all()
 
     return {
-        "server_time": datetime.now(timezone.utc).isoformat(),
+        "server_time": server_time.isoformat(),
         "tasks": [_task_out(t) for t in tasks],
         "categories": [_category_out(c) for c in categories],
         "tags": [TagResponse.model_validate(t) for t in tags],

@@ -15,6 +15,15 @@ class Subtask(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False, index=True)
     deleted_at = Column(DateTime(timezone=True), nullable=True)      # soft delete
+    # When the database last stored this row, by its own clock; the pull filters
+    # on it. Nothing sets it by hand.
+    server_updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+        nullable=False,
+        index=True,
+    )
 
     # Relationships
     task = relationship("Task", back_populates="subtasks")
