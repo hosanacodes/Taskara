@@ -262,6 +262,13 @@ class TaskRepository {
     return [for (final row in rows) Task.fromRow(row)];
   }
 
+  /// The tasks of [userId] that are not done, not deleted and have a due date,
+  /// without their tags, sub-tasks or repeat rules.
+  Future<List<Task>> overdueAlertTasks(String userId) async {
+    final rows = await _db.tasksDao.getOverdueAlertTasks(userId);
+    return [for (final row in rows) Task.fromRow(row)];
+  }
+
   /// Stream of what the calendar needs for the days [first] to [last], both
   /// included: the tasks of [userId] due on them, any status, plus the open
   /// repeating ones due earlier; the rules of the repeating ones; and, for

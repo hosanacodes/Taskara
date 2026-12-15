@@ -10,8 +10,18 @@ import 'package:taskara/services/reminder_scheduler.dart';
 
 /// Records what the scheduler asks of the notification service.
 class FakeNotifications extends Fake implements NotificationService {
+  /// The calls for reminders.
   final calls = <String>[];
   final scheduledTasks = <Task>[];
+
+  /// The calls for overdue alerts, kept apart from those for reminders.
+  final alertCalls = <String>[];
+
+  /// A task id whose alert fails to schedule.
+  String? alertFailFor;
+
+  /// Whether cancelling every reminder fails.
+  bool cancelAllFails = false;
 
   /// A task id that fails to schedule.
   String? failFor;
@@ -35,8 +45,23 @@ class FakeNotifications extends Fake implements NotificationService {
   @override
   Future<void> cancelAllTaskReminders() async {
     await Future<void>.delayed(cancelAllTakes);
+    if (cancelAllFails) throw StateError('no plugin');
     calls.add('cancelAll');
   }
+
+  @override
+  Future<void> scheduleOverdueAlert(Task task) async {
+    if (task.id == alertFailFor) throw StateError('no alarm');
+    alertCalls.add('schedule:${task.id}');
+  }
+
+  @override
+  Future<void> cancelOverdueAlert(String taskId) async {
+    alertCalls.add('cancel:$taskId');
+  }
+
+  @override
+  Future<void> cancelAllOverdueAlerts() async => alertCalls.add('cancelAll');
 }
 
 void main() {
@@ -64,13 +89,14 @@ void main() {
     String userId = 'u1',
     int? reminderMins = 15,
     DateTime? date,
+    int? startMinutes = 10 * 60,
   }) {
     return repo.createTaskFromForm(
       userId: userId,
       values: TaskFormValues(
         title: 'A task',
         date: date ?? DateTime(2031, 5, 9),
-        startMinutes: 10 * 60,
+        startMinutes: startMinutes,
         reminderMins: reminderMins,
       ),
     );
@@ -204,6 +230,132 @@ void main() {
       await scheduler.cancelAll();
 
       expect(notifications.calls, ['cancelAll']);
+    });
+  });
+
+  group('overdue alerts', () {
+    final past = DateTime(2020, 5, 9);
+
+    test('rescheduleTask schedules one for a task due ahead, reminder or not',
+        () async {
+      final task = await make(reminderMins: null);
+
+      await scheduler.rescheduleTask(task.id);
+
+      expect(notifications.alertCalls, ['schedule:${task.id}']);
+    });
+
+    test('rescheduleTask schedules one for an ongoing task', () async {
+      final task = await make();
+      await repo.updateStatus(task.id, 'ongoing');
+
+      await scheduler.rescheduleTask(task.id);
+
+      expect(notifications.alertCalls, ['schedule:${task.id}']);
+    });
+
+    test('rescheduleTask cancels the one of a task that does not qualify',
+        () async {
+      final overdue = await make(date: past);
+      final allDay = await make(startMinutes: null);
+      final done = await make();
+      await repo.updateStatus(done.id, 'done');
+      final deleted = await make();
+      await repo.deleteTask(deleted.id);
+
+      for (final task in [overdue, allDay, done, deleted]) {
+        notifications.alertCalls.clear();
+        await scheduler.rescheduleTask(task.id);
+        expect(notifications.alertCalls, ['cancel:${task.id}']);
+      }
+    });
+
+    test('rescheduleTask cancels the one of a task that no longer exists',
+        () async {
+      await scheduler.rescheduleTask('gone');
+
+      expect(notifications.calls, ['cancel:gone']);
+      expect(notifications.alertCalls, ['cancel:gone']);
+    });
+
+    test('a reminder that fails does not stop the alert', () async {
+      final task = await make();
+      notifications.failFor = task.id;
+
+      await scheduler.rescheduleTask(task.id);
+
+      expect(notifications.alertCalls, ['schedule:${task.id}']);
+    });
+
+    test('rescheduleAll cancels them, then schedules those that qualify',
+        () async {
+      final pending = await make(reminderMins: null);
+      final ongoing = await make();
+      await repo.updateStatus(ongoing.id, 'ongoing');
+      await make(date: past);
+      await make(startMinutes: null);
+      await repo.createTaskFromForm(
+        userId: 'u1',
+        values: const TaskFormValues(title: 'No day'),
+      );
+      final done = await make();
+      await repo.updateStatus(done.id, 'done');
+      final deleted = await make();
+      await repo.deleteTask(deleted.id);
+      await make(userId: 'someone-else');
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.alertCalls.first, 'cancelAll');
+      expect(
+        notifications.alertCalls.skip(1),
+        unorderedEquals(['schedule:${pending.id}', 'schedule:${ongoing.id}']),
+      );
+    });
+
+    test('rescheduleAll does nothing while the owner is not known', () async {
+      await make();
+      owner = null;
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.alertCalls, isEmpty);
+    });
+
+    test('rescheduleAll schedules a guest\'s for the guest', () async {
+      final guestTask = await make(userId: 'guest');
+      await make();
+      owner = 'guest';
+
+      await scheduler.rescheduleAll();
+
+      expect(
+          notifications.alertCalls, ['cancelAll', 'schedule:${guestTask.id}']);
+    });
+
+    test('one alert that fails does not stop the others', () async {
+      final first = await make();
+      final second = await make();
+      notifications.alertFailFor = first.id;
+
+      await expectLater(scheduler.rescheduleAll(), completes);
+
+      expect(notifications.alertCalls, ['cancelAll', 'schedule:${second.id}']);
+    });
+
+    test('cancelAll cancels them, even when the reminders fail', () async {
+      notifications.cancelAllFails = true;
+
+      await expectLater(scheduler.cancelAll(), completes);
+
+      expect(notifications.alertCalls, ['cancelAll']);
+    });
+
+    test('cancelOverdueAlert cancels one and leaves the reminder', () async {
+      await scheduler.cancelOverdueAlert('t1');
+
+      expect(notifications.alertCalls, ['cancel:t1']);
+      expect(notifications.calls, isEmpty);
     });
   });
 

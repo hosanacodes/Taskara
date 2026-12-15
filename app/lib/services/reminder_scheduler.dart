@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/task_reminder.dart';
 import '../providers/auth_providers.dart';
 import '../providers/task_providers.dart';
 import '../repositories/task_repository.dart';
 import 'notification_service.dart';
 
-/// Keeps the pending reminder notifications in step with the tasks.
+/// Keeps the pending reminders and overdue alerts in step with the tasks.
 ///
 /// It reads tasks from the database and hands them to [NotificationService],
 /// so call it once a write has finished, never inside a transaction. Nothing
@@ -35,58 +36,95 @@ class ReminderScheduler {
 
   Future<void> _tail = Future<void>.value();
 
-  /// Puts task [taskId]'s notification in step with the task as it is stored
-  /// now: scheduled for its reminder time, or cancelled when the task is gone,
-  /// deleted, not pending, or has no reminder time ahead.
+  /// Puts task [taskId]'s notifications in step with the task as it is stored
+  /// now. Its reminder is scheduled for its reminder time, or cancelled when the
+  /// task is gone, deleted, not pending, or has no reminder time ahead. Its
+  /// overdue alert is scheduled for its due time, or cancelled when
+  /// [overdueAlertTime] gives none.
   Future<void> rescheduleTask(String taskId) {
     return _enqueue('reschedule task $taskId', () async {
       final task = await _tasks.findTask(taskId);
-      if (task == null) {
-        await _notifications.cancelTaskReminders(taskId);
+      // A reminder that fails does not leave the alert as it was.
+      await _attempt('reminder of task $taskId', () async {
+        if (task == null) {
+          await _notifications.cancelTaskReminders(taskId);
+        } else {
+          await _notifications.scheduleTaskReminder(task);
+        }
+      });
+      if (task == null || overdueAlertTime(task, DateTime.now()) == null) {
+        await _notifications.cancelOverdueAlert(taskId);
       } else {
-        await _notifications.scheduleTaskReminder(task);
+        await _notifications.scheduleOverdueAlert(task);
       }
     });
   }
 
-  /// Cancels every task reminder, then schedules one for each pending task of
-  /// the current owner that has a reminder time ahead. Does nothing while the
-  /// owner is not known.
+  /// Cancels task [taskId]'s overdue alert, pending or already showing, and
+  /// leaves its reminder alone.
+  Future<void> cancelOverdueAlert(String taskId) {
+    return _enqueue(
+      'cancel overdue alert of task $taskId',
+      () => _notifications.cancelOverdueAlert(taskId),
+    );
+  }
+
+  /// Cancels every pending reminder and overdue alert, then schedules a
+  /// reminder for each pending task of the current owner that has a reminder
+  /// time ahead, and an alert for each open one with a due time ahead. Does
+  /// nothing while the owner is not known.
   Future<void> rescheduleAll() {
     return _enqueue('reschedule all', () async {
       final owner = _ownerId();
       if (owner == null) return;
 
-      await _notifications.cancelAllTaskReminders();
-      for (final task in await _tasks.reminderTasks(owner)) {
-        try {
-          await _notifications.scheduleTaskReminder(task);
-        } catch (error) {
-          // One task that fails does not leave the others unscheduled.
-          debugPrint('ReminderScheduler: task ${task.id} not scheduled: $error');
+      // One task that fails does not leave the others unscheduled, and the
+      // reminders failing does not leave the alerts as they were.
+      await _attempt('reschedule reminders', () async {
+        await _notifications.cancelAllTaskReminders();
+        for (final task in await _tasks.reminderTasks(owner)) {
+          await _attempt(
+            'reminder of task ${task.id}',
+            () => _notifications.scheduleTaskReminder(task),
+          );
         }
+      });
+      await _notifications.cancelAllOverdueAlerts();
+      for (final task in await _tasks.overdueAlertTasks(owner)) {
+        if (overdueAlertTime(task, DateTime.now()) == null) continue;
+        await _attempt(
+          'overdue alert of task ${task.id}',
+          () => _notifications.scheduleOverdueAlert(task),
+        );
       }
     });
   }
 
-  /// Cancels every task reminder, for when the user signs out.
+  /// Cancels every pending reminder and overdue alert, for when the user signs
+  /// out.
   Future<void> cancelAll() {
-    return _enqueue(
-      'cancel all',
-      () => _notifications.cancelAllTaskReminders(),
-    );
+    return _enqueue('cancel all', () async {
+      await _attempt(
+        'cancel reminders',
+        () => _notifications.cancelAllTaskReminders(),
+      );
+      await _notifications.cancelAllOverdueAlerts();
+    });
   }
 
   Future<void> _enqueue(String what, Future<void> Function() job) {
-    final run = _tail.then((_) async {
-      try {
-        await job();
-      } catch (error) {
-        debugPrint('ReminderScheduler: $what failed: $error');
-      }
-    });
+    final run = _tail.then((_) => _attempt(what, job));
     _tail = run;
     return run;
+  }
+
+  /// Runs [job] and logs a failure instead of throwing it.
+  Future<void> _attempt(String what, Future<void> Function() job) async {
+    try {
+      await job();
+    } catch (error) {
+      debugPrint('ReminderScheduler: $what failed: $error');
+    }
   }
 }
 

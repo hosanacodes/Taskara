@@ -199,6 +199,17 @@ class TaskNotifier extends AsyncNotifier<void> {
     }
   }
 
+  /// Removes the overdue alert of a task just finished or deleted, which may be
+  /// showing already: [_remindAll] only reaches the ones still to come. It never
+  /// throws.
+  Future<void> _clearOverdueAlert(String taskId) async {
+    try {
+      await ref.read(reminderSchedulerProvider).cancelOverdueAlert(taskId);
+    } catch (error) {
+      debugPrint('TaskNotifier: alert of $taskId not removed: $error');
+    }
+  }
+
   /// Create the task the form holds, with its tags, sub-tasks and repeat.
   Future<Task> createTaskFromForm({
     required String userId,
@@ -223,6 +234,7 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// repeating task makes its next one, so every reminder is put in step.
   Future<void> updateStatus(String taskId, String newStatus) async {
     await _repo.updateStatus(taskId, newStatus);
+    if (newStatus == 'done') await _clearOverdueAlert(taskId);
     await _remindAll();
   }
 
@@ -236,6 +248,7 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// every reminder is put in step.
   Future<void> deleteTaskOnly(String taskId) async {
     await _repo.deleteTaskOnly(taskId);
+    await _clearOverdueAlert(taskId);
     await _remindAll();
   }
 

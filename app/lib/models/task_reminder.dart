@@ -24,6 +24,16 @@ DateTime? reminderFireTime(Task task) {
   return base.subtract(Duration(minutes: minutes));
 }
 
+/// When the "Task overdue" alert for [task] should show, in local time, or
+/// null when it should not show at all: the task is deleted, is done, has no
+/// due date, is an all-day task, or its due time is not after [now].
+DateTime? overdueAlertTime(Task task, DateTime now) {
+  final due = task.dueAt;
+  if (task.deletedAt != null || task.isDone || due == null) return null;
+  if (task.isAllDay || !due.isAfter(now)) return null;
+  return due.toLocal();
+}
+
 /// The text under the title of [task]'s notification, which shows at
 /// [fireTime].
 ///

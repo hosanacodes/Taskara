@@ -251,6 +251,18 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .get();
   }
 
+  /// The tasks of [userId] that are not done, not deleted and have a due date:
+  /// the ones that can have an overdue alert.
+  Future<List<TaskRow>> getOverdueAlertTasks(String userId) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.userId.equals(userId) &
+              t.deletedAt.isNull() &
+              t.status.isNotIn(['done']) &
+              t.dueAt.isNotNull()))
+        .get();
+  }
+
   /// Moves every task row owned by [fromUserId] to [toUserId].
   Future<int> transferOwner(String fromUserId, String toUserId) {
     return (update(tasksTable)..where((t) => t.userId.equals(fromUserId)))
