@@ -223,7 +223,10 @@
 ## Known issues, not fixed
 - Not checked: reminders after a phone reboot, the release build's
   shrinker rules, the sign-in, sign-out and sync reminder hooks on a
-  device, Doze, and a refused notification permission.
+  device, Doze, and a refused notification permission. The reboot was
+  checked on 2026-12-15; see Decisions - 2026-12-15, Phone restart. So
+  was the refused permission; see Decisions - 2026-12-15, Notification
+  permission.
 - Two app cards can appear in recents after a notification tap.
 - Morning digest is never scheduled; overdue alerts have no caller;
   the rollover notification cancels itself; the rollover counts
@@ -575,6 +578,32 @@
   rescheduled, with exact alarms again; an overdue alert still arrived on
   time.
 
+## Leftover notifications
+- Sign-out and account deletion cancel every notification, pending and
+  showing: reminders, overdue alerts and morning summaries.
+- After every full reschedule, a notification showing on the reminders or
+  overdue channel is removed when its id does not belong to one of the
+  owner's unfinished tasks with a due date.
+- Leftovers are matched by channel and id, because on Android the plugin
+  returns no payload for showing notifications.
+- Showing morning summaries stay.
+- A full reschedule still clears a showing reminder for an unfinished
+  task. That is how it already worked and was left as it is.
+- Below Android 8 and on iOS no channel is given, so leftovers are not
+  removed there.
+- Checked on the Redmi on 15 Dec 2026, all five passed: the alert of a
+  task finished on another device went after the sync and another task's
+  stayed; the alert of a task deleted there went too; a showing summary
+  stayed; alarms and an alert survived a phone restart, see Phone restart
+  below; signing out cleared everything showing and pending.
+
+## Phone restart
+- After a restart, Taskara's alarms come back only once the phone is first
+  unlocked, about two minutes later, without the app being opened.
+- Checked on the Redmi on 15 Dec 2026: all pending alarms came back with
+  their exact times, and an overdue alert due after that arrived on time
+  with the app still not opened.
+
 ## Known issues, not fixed
 - The rollover counts pending tasks only. The Dashboard's Overdue card
   also counts ongoing ones, so the two can differ. Fixed; see Morning
@@ -585,7 +614,7 @@
 - Signing in re-arms the day-start alarm, which clears a "Good morning"
   notification that is on screen. Fixed; see Morning summary above.
 - A task finished or deleted on another device leaves an alert that is
-  already showing on this one.
+  already showing on this one. Fixed; see Leftover notifications above.
 - An alert missed while the phone was off may post late after a reboot.
 - Without exact-alarm access an alert can arrive late, or be dropped if
   the app reschedules after the due time and before it arrives.
@@ -610,3 +639,7 @@
   plugin.
 - The system permission dialog and the phone's notification page call the
   app "app", and its notifications show the Flutter logo.
+- A notification for a task finished on another device stays until the
+  app next opens or syncs.
+- Not checked: an alert that falls due between a restart and the first
+  unlock.
