@@ -257,13 +257,14 @@
 
 ## Pickers
 - Theme, Reminder for new tasks, Start of my day and the Morning
-  summary time each open a short sheet.
+  summary time each open a short sheet. Superseded on 2026-12-15, see
+  below.
 - Reminder for new tasks offers None (stored as 0), 15 min, 30 min,
   1 hour, 2 hours and 1 day.
 - Start of my day is saved under wake_up_hour and wake_up_minute and
   applies at the next app start. Superseded on 2026-12-15, see below.
 - On Morning summary the row opens the time; only the switch turns it
-  on or off.
+  on or off. Superseded on 2026-12-15, see below.
 
 ## Categories
 - Categories have their own screen under Settings.
@@ -434,6 +435,8 @@
 ## Known issues, not fixed
 - Morning summary and Overdue alerts still send nothing. The Morning
   summary part is fixed; see Decisions - 2026-12-15, Morning summary.
+  The Overdue alerts part is fixed too; see Decisions - 2026-12-15,
+  Missed-task alert.
 - A restore makes tokens issued before the deletion work again.
 - Changing the password does not sign other devices out.
 - Register has no minimum password length on the server.
@@ -546,6 +549,32 @@
   pending ones; none were pending with every task done, or after
   signing out.
 
+## Notification permission
+- The app asks for the notification permission once: the first time a
+  user is signed in or a guest and past the sign-in screens. It stores
+  notification_permission_asked before the dialog opens, and never asks
+  by itself again.
+- While notifications are off, Settings shows "Notifications are off" as
+  the first Notifications row. While they are on but exact alarms are not
+  allowed, it shows "Reminders may arrive late" there instead. With both
+  on, neither shows.
+- Tapping the first row asks with the system dialog and, if notifications
+  are still off, opens the phone's notification page for the app. Tapping
+  the second opens the phone's alarm page through the plugin.
+- Both states are read again each time the app returns to the foreground.
+  When either goes from off to on, all reminders, alerts and summaries
+  are rescheduled.
+- The notification page is opened by the app's first native code, the
+  com.taskara.app/settings channel in MainActivity.kt. It was chosen over
+  a new package.
+- The task form still asks when a reminder is picked by hand.
+- Checked on the Redmi Note 11 (Android 13) on 15 Dec 2026, all nine
+  passed: no dialog before sign-in; one dialog on reaching the dashboard;
+  none after two restarts; each row showed in its state, opened the right
+  phone page and went once its setting was on; everything was
+  rescheduled, with exact alarms again; an overdue alert still arrived on
+  time.
+
 ## Known issues, not fixed
 - The rollover counts pending tasks only. The Dashboard's Overdue card
   also counts ongoing ones, so the two can differ. Fixed; see Morning
@@ -573,3 +602,11 @@
 - A screen reader may read the Morning summary and Overdue alerts rows
   as one switch.
 - The nudge icon in settings_pieces.dart is unused.
+- Android closes the app and drops its alarms when exact-alarm access is
+  withdrawn, so nothing is scheduled until the app is next opened.
+- Existing installs with notifications off are asked once more, since
+  earlier builds did not record that they had asked.
+- iOS still asks for the notification permission at startup, through the
+  plugin.
+- The system permission dialog and the phone's notification page call the
+  app "app", and its notifications show the Flutter logo.
