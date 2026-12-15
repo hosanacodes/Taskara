@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'router/app_router.dart';
+import 'providers/notification_permission_providers.dart';
 import 'providers/notification_providers.dart';
 import 'providers/auth_providers.dart';
 import 'providers/sync_providers.dart';
@@ -24,7 +25,6 @@ void main() async {
   // before any notification is scheduled.
   final notificationService = NotificationService();
   await notificationService.initialise();
-  await notificationService.requestPermission();
 
   runApp(
     ProviderScope(
@@ -92,6 +92,7 @@ class _ServiceStartupListenerState
     super.initState();
     _tapSubscription = NotificationService.onTap.listen(_onNotificationTap);
     _router.routerDelegate.addListener(_onRouteChanged);
+    _router.routerDelegate.addListener(_askPastSignIn);
     _readLaunchNotification();
     // The owner may be known already.
     _syncReminders(null, ref.read(authProvider));
@@ -101,6 +102,7 @@ class _ServiceStartupListenerState
   void dispose() {
     _tapSubscription?.cancel();
     _router.routerDelegate.removeListener(_onRouteChanged);
+    _router.routerDelegate.removeListener(_askPastSignIn);
     super.dispose();
   }
 
@@ -119,6 +121,22 @@ class _ServiceStartupListenerState
     } else if (next.status == AuthStatus.unauthenticated && known(previous)) {
       unawaited(scheduler.cancelAll());
     }
+  }
+
+  // ── Notification permission ───────────────────────────────────────────────
+
+  bool _permissionChecked = false;
+
+  /// Asks for the notification permission, if it never has, the first time in
+  /// this run that the app is past its splash and sign-in screens.
+  void _askPastSignIn() {
+    if (_permissionChecked) return;
+    // The router tells of a change while it builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _permissionChecked || !_pastSignIn) return;
+      _permissionChecked = true;
+      unawaited(ref.read(notificationPermissionProvider.notifier).askOnce());
+    });
   }
 
   // ── Taps ──────────────────────────────────────────────────────────────────
