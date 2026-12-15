@@ -54,29 +54,24 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
 
 /// Keys for SharedPreferences
 ///
-/// The start of the day is kept under the keys the rollover reads.
+/// The start of the day, which is when the morning summary arrives.
 const _kWakeUpHour          = 'wake_up_hour';
 const _kWakeUpMinute        = 'wake_up_minute';
 
 /// Where Settings kept the start of the day before it used the keys above. The
-/// rollover never read these. They are read once, to move the time across.
+/// morning summary does not use these. They are read once, to move the time
+/// across.
 const _kOldWakeUpHour       = 'wakeup_hour';
 const _kOldWakeUpMinute     = 'wakeup_minute';
-const _kDigestHour          = 'digest_hour';
-const _kDigestMinute        = 'digest_minute';
 const _kDigestEnabled       = 'digest_enabled';
 const _kDefaultReminderMins = 'default_reminder_mins';
 
 /// Holds all user notification preferences.
 /// These are persisted in SharedPreferences and read on app start.
 class NotificationPreferences {
-  /// Time of day the rollover runs — tasks roll over at this time.
+  /// The start of the day: the time the morning summary arrives.
   final int wakeUpHour;
   final int wakeUpMinute;
-
-  /// Time of day the morning digest notification fires.
-  final int digestHour;
-  final int digestMinute;
 
   /// Whether the morning digest notification is enabled.
   final bool digestEnabled;
@@ -89,8 +84,6 @@ class NotificationPreferences {
   const NotificationPreferences({
     this.wakeUpHour         = 7,
     this.wakeUpMinute       = 0,
-    this.digestHour         = 7,
-    this.digestMinute       = 0,
     this.digestEnabled      = true,
     this.defaultReminderMins = 60,
   });
@@ -98,16 +91,12 @@ class NotificationPreferences {
   NotificationPreferences copyWith({
     int? wakeUpHour,
     int? wakeUpMinute,
-    int? digestHour,
-    int? digestMinute,
     bool? digestEnabled,
     int? defaultReminderMins,
   }) {
     return NotificationPreferences(
       wakeUpHour:          wakeUpHour          ?? this.wakeUpHour,
       wakeUpMinute:        wakeUpMinute        ?? this.wakeUpMinute,
-      digestHour:          digestHour          ?? this.digestHour,
-      digestMinute:        digestMinute        ?? this.digestMinute,
       digestEnabled:       digestEnabled       ?? this.digestEnabled,
       defaultReminderMins: defaultReminderMins ?? this.defaultReminderMins,
     );
@@ -117,7 +106,7 @@ class NotificationPreferences {
 // ── Notification notifier ─────────────────────────────────────────────────────
 
 /// Reads and writes notification preferences to SharedPreferences.
-/// The Settings page uses this to update wake-up time, digest time, etc.
+/// The Settings page uses this to update wake-up time, the summary switch, etc.
 class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> {
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -128,14 +117,12 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
     return NotificationPreferences(
       wakeUpHour:          wakeUp.hour,
       wakeUpMinute:        wakeUp.minute,
-      digestHour:          prefs.getInt(_kDigestHour)          ?? 7,
-      digestMinute:        prefs.getInt(_kDigestMinute)        ?? 0,
       digestEnabled:       prefs.getBool(_kDigestEnabled)      ?? true,
       defaultReminderMins: prefs.getInt(_kDefaultReminderMins) ?? 60,
     );
   }
 
-  /// The start of the day, as the rollover reads it.
+  /// The start of the day, as the morning summary reads it.
   ///
   /// When neither of its keys is stored yet and the old ones are, their values
   /// are copied across, once: from then on the new keys are there. The old keys
@@ -156,12 +143,6 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
     await _prefs.setInt(_kWakeUpHour, hour);
     await _prefs.setInt(_kWakeUpMinute, minute);
     state = state.copyWith(wakeUpHour: hour, wakeUpMinute: minute);
-  }
-
-  Future<void> setDigestTime(int hour, int minute) async {
-    await _prefs.setInt(_kDigestHour, hour);
-    await _prefs.setInt(_kDigestMinute, minute);
-    state = state.copyWith(digestHour: hour, digestMinute: minute);
   }
 
   Future<void> setDigestEnabled(bool enabled) async {

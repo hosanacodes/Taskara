@@ -186,7 +186,7 @@ void main() {
       showTimeSheet(
         context,
         title: 'Start of my day',
-        explanation: 'Unfinished tasks move to today at this time.',
+        explanation: 'Your morning summary arrives at this time.',
         initial: initial,
       ).then((time) {
         chosen = time;
@@ -202,7 +202,7 @@ void main() {
 
       expect(find.text('Start of my day'), findsOneWidget);
       expect(
-        find.text('Unfinished tasks move to today at this time.'),
+        find.text('Your morning summary arrives at this time.'),
         findsOneWidget,
       );
       expect(find.byType(ListWheelScrollView), findsOneWidget);
