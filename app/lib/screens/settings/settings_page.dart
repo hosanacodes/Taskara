@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../providers/auth_providers.dart';
 import '../../providers/category_providers.dart';
+import '../../providers/notification_permission_providers.dart';
 import '../../providers/notification_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
@@ -46,6 +47,7 @@ class SettingsPage extends ConsumerWidget {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final auth = ref.watch(authProvider);
     final prefs = ref.watch(notificationPreferencesProvider);
+    final permissions = ref.watch(notificationPermissionProvider);
     final themeMode = ref.watch(themeModeProvider);
     final categoryCount = ref.watch(categoriesProvider).value?.length;
 
@@ -139,6 +141,27 @@ class SettingsPage extends ConsumerWidget {
                 const SettingsGroupHeading('Notifications'),
                 SettingsCard(
                   rows: [
+                    if (!permissions.notificationsOn)
+                      SettingsRow(
+                        icon: SettingsIconKind.overdue,
+                        label: 'Notifications are off',
+                        explanation:
+                            "Reminders and alerts can't reach you",
+                        chevron: true,
+                        onTap: () => ref
+                            .read(notificationPermissionProvider.notifier)
+                            .turnOnNotifications(),
+                      )
+                    else if (!permissions.exactAlarmsOn)
+                      SettingsRow(
+                        icon: SettingsIconKind.overdue,
+                        label: 'Reminders may arrive late',
+                        explanation: 'Allow alarms so they arrive on time',
+                        chevron: true,
+                        onTap: () => ref
+                            .read(notificationPermissionProvider.notifier)
+                            .allowExactAlarms(),
+                      ),
                     SettingsRow(
                       icon: SettingsIconKind.morning,
                       label: 'Morning summary',

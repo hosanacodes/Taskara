@@ -99,6 +99,48 @@ class NotificationService {
     return true;
   }
 
+  /// Whether the phone shows the app's notifications. Read only, and true when
+  /// it cannot be read.
+  Future<bool> areNotificationsEnabled() =>
+      _readState((android) => android.areNotificationsEnabled());
+
+  /// Whether the phone lets the app set exact alarms. Read only, and true when
+  /// it cannot be read.
+  Future<bool> canScheduleExactNotifications() =>
+      _readState((android) => android.canScheduleExactNotifications());
+
+  Future<bool> _readState(
+    Future<bool?> Function(AndroidFlutterLocalNotificationsPlugin android) read,
+  ) async {
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (android == null) return true;
+      return await read(android) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the phone's exact-alarm page for the app, if it is not allowed yet.
+  /// Returns whether it is allowed once the user is back, as far as is known.
+  Future<bool> requestExactAlarms() =>
+      _readState((android) => android.requestExactAlarmsPermission());
+
+  static const _settingsChannel = MethodChannel('com.taskara.app/settings');
+
+  /// Opens the phone's notification settings for the app. Returns whether a
+  /// page was opened.
+  Future<bool> openNotificationSettings() async {
+    try {
+      return await _settingsChannel
+              .invokeMethod<bool>('openNotificationSettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool _reminderPermissionsAsked = false;
 
   /// Asks for what reminders need, for when the user sets one by hand: the
