@@ -258,7 +258,7 @@
 - Reminder for new tasks offers None (stored as 0), 15 min, 30 min,
   1 hour, 2 hours and 1 day.
 - Start of my day is saved under wake_up_hour and wake_up_minute and
-  applies at the next app start.
+  applies at the next app start. Superseded on 2026-12-15, see below.
 - On Morning summary the row opens the time; only the switch turns it
   on or off.
 
