@@ -13,6 +13,7 @@ import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 // ── Notification ID ranges ────────────────────────────────────────────────────
 //   0              — morning digest (daily repeating)
 //   1              — rollover alarm
+//   2              — rollover result ("N tasks have rolled over")
 //   1_000_000+     — task reminders   (derived from task UUID)
 //   2_000_000+     — overdue alerts
 //   3_000_000+     — 7-day prompts
@@ -20,6 +21,12 @@ import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 abstract class _NotifIds {
   static const morningDigest = 0;
   static const rollover      = 1;
+
+  /// The notification that says how many tasks rolled over. It has an id of its
+  /// own because re-arming the alarm cancels [rollover], and that would remove
+  /// this one with it. Every id derived from a task is 1_000_000 or more, so a
+  /// small constant cannot meet one.
+  static const rolloverResult = 2;
 
   static int forReminder(String taskId) => 1000000 + _hash(taskId);
   static int forOverdue(String taskId)  => 2000000 + _hash(taskId);
@@ -289,7 +296,7 @@ class NotificationService {
   /// Show the rollover result (called by RolloverService after it runs).
   Future<void> showRolloverNotification({required int overdueCount}) async {
     await _show(
-      id:    _NotifIds.rollover,
+      id:    _NotifIds.rolloverResult,
       title: 'Daily rollover',
       body:  overdueCount == 1
           ? '1 task has rolled over to today'
