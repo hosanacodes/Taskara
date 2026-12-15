@@ -5,6 +5,7 @@ import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/models/task_form_values.dart';
 import 'package:taskara/repositories/task_repository.dart';
+import 'package:taskara/services/morning_summary_scheduler.dart';
 import 'package:taskara/services/notification_service.dart';
 import 'package:taskara/services/reminder_scheduler.dart';
 
@@ -64,10 +65,32 @@ class FakeNotifications extends Fake implements NotificationService {
   Future<void> cancelAllOverdueAlerts() async => alertCalls.add('cancelAll');
 }
 
+/// Counts what the reminder scheduler asks of the morning summaries, and how many
+/// alert calls had been made by then.
+class FakeSummaries extends Fake implements MorningSummaryScheduler {
+  FakeSummaries(this.notifications);
+
+  final FakeNotifications notifications;
+  final calls = <String>[];
+  final alertCallsBefore = <int>[];
+
+  @override
+  Future<void> reschedule() async => _log('reschedule');
+
+  @override
+  Future<void> cancel() async => _log('cancel');
+
+  void _log(String call) {
+    calls.add(call);
+    alertCallsBefore.add(notifications.alertCalls.length);
+  }
+}
+
 void main() {
   late AppDatabase db;
   late TaskRepository repo;
   late FakeNotifications notifications;
+  late FakeSummaries summaries;
   late ReminderScheduler scheduler;
   String? owner;
 
@@ -75,10 +98,12 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     repo = TaskRepository(db);
     notifications = FakeNotifications();
+    summaries = FakeSummaries(notifications);
     owner = 'u1';
     scheduler = ReminderScheduler(
       notifications: notifications,
       tasks: repo,
+      summaries: summaries,
       ownerId: () => owner,
     );
   });
@@ -356,6 +381,55 @@ void main() {
 
       expect(notifications.alertCalls, ['cancel:t1']);
       expect(notifications.calls, isEmpty);
+    });
+  });
+
+  group('morning summaries', () {
+    test('are worked out again after rescheduleTask', () async {
+      final task = await make();
+
+      await scheduler.rescheduleTask(task.id);
+
+      expect(summaries.calls, ['reschedule']);
+      expect(summaries.alertCallsBefore, [1]);
+    });
+
+    test('are worked out again after rescheduleAll', () async {
+      await make();
+
+      await scheduler.rescheduleAll();
+
+      expect(summaries.calls, ['reschedule']);
+      expect(summaries.alertCallsBefore, [2]);
+    });
+
+    test('are worked out again when the reminders fail', () async {
+      notifications.cancelAllFails = true;
+
+      await scheduler.rescheduleAll();
+
+      expect(summaries.calls, ['reschedule']);
+    });
+
+    test('are cancelled by cancelAll', () async {
+      await scheduler.cancelAll();
+
+      expect(summaries.calls, ['cancel']);
+    });
+
+    test('are left alone by cancelOverdueAlert', () async {
+      await scheduler.cancelOverdueAlert('t1');
+
+      expect(summaries.calls, isEmpty);
+    });
+
+    test('a sign-out after a change ends with the cancel', () async {
+      final task = await make();
+
+      await Future.wait(
+          [scheduler.rescheduleTask(task.id), scheduler.cancelAll()]);
+
+      expect(summaries.calls, ['reschedule', 'cancel']);
     });
   });
 

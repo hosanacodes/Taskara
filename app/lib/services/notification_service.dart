@@ -2,31 +2,24 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz_data;
 
+import '../models/morning_summary.dart';
 import '../models/task.dart';
 import '../models/task_reminder.dart';
-import '../providers/notification_providers.dart'; // sharedPreferencesProvider
 
 // ── Notification ID ranges ────────────────────────────────────────────────────
-//   0              — morning digest (daily repeating)
-//   1              — rollover alarm
-//   2              — rollover result ("N tasks have rolled over")
+//   0 to 2         — used by earlier builds, cancelled only
+//   11 to 24       — morning summaries (a 14-day cycle of the date)
 //   1_000_000+     — task reminders   (derived from task UUID)
 //   2_000_000+     — overdue alerts
-//   3_000_000+     — 7-day prompts
+//   3_000_000+     — 7-day prompts of earlier builds, cancelled only
 
 abstract class _NotifIds {
-  static const morningDigest = 0;
-  static const rollover      = 1;
-
-  /// The notification that says how many tasks rolled over. It has an id of its
-  /// own because re-arming the alarm cancels [rollover], and that would remove
-  /// this one with it. Every id derived from a task is 1_000_000 or more, so a
-  /// small constant cannot meet one.
-  static const rolloverResult = 2;
+  /// The morning digest, the day-start alarm and the rollover result of earlier
+  /// builds. Nothing is posted under them now.
+  static const oldDayStart = [0, 1, 2];
 
   static int forReminder(String taskId) => 1000000 + _hash(taskId);
   static int forOverdue(String taskId)  => 2000000 + _hash(taskId);
@@ -59,27 +52,13 @@ abstract class _Channels {
     importance:  Importance.high,
     enableVibration: true,
   );
-  static const AndroidNotificationChannel rollover = AndroidNotificationChannel(
-    'taskara_rollover', 'Daily Rollover',
-    description: 'Wake-up time rollover summary',
-    importance:  Importance.defaultImportance,
-  );
 }
 
 // ── NotificationService ───────────────────────────────────────────────────────
 
 class NotificationService {
-  NotificationService({required SharedPreferences prefs}) : _prefs = prefs;
-
-  final SharedPreferences _prefs;
   final _plugin = FlutterLocalNotificationsPlugin();
   bool  _initialised = false;
-
-  static const _digestHourKey    = 'digest_hour';
-  static const _digestMinuteKey  = 'digest_minute';
-  static const _digestEnabledKey = 'digest_enabled';
-  static const _defaultDigestHour   = 7;
-  static const _defaultDigestMinute = 0;
 
   // ── Initialisation ────────────────────────────────────────────────────────
 
@@ -106,7 +85,6 @@ class NotificationService {
       await android.createNotificationChannel(_Channels.reminders);
       await android.createNotificationChannel(_Channels.digest);
       await android.createNotificationChannel(_Channels.overdue);
-      await android.createNotificationChannel(_Channels.rollover);
     }
 
     _initialised = true;
@@ -179,8 +157,8 @@ class NotificationService {
   }
 
   /// Cancels every pending task reminder: the ones whose payload is
-  /// "task:<id>" and whose id is that task's reminder id. The digest, rollover,
-  /// overdue and 7-day notifications are left alone.
+  /// "task:<id>" and whose id is that task's reminder id. The morning summaries
+  /// and overdue alerts are left alone.
   Future<void> cancelAllTaskReminders() =>
       _cancelAllPending('task:', _NotifIds.forReminder);
 
@@ -231,84 +209,55 @@ class NotificationService {
   Future<void> cancelAllOverdueAlerts() =>
       _cancelAllPending('overdue:', _NotifIds.forOverdue);
 
-  // ── 7-day overdue prompt ──────────────────────────────────────────────────
+  // ── Morning summary ───────────────────────────────────────────────────────
 
-  Future<void> showSevenDayOverdueNotification({
-    required String taskId,
-    required String taskTitle,
+  static const _summaryPayload = 'digest';
+
+  /// The notification id of the summary for [morning]: 11 to 24, by the whole
+  /// calendar days since 1 January 2026.
+  ///
+  /// Cancelling an id also removes the notification showing under it, so this
+  /// morning's summary must not share its id with any of the next seven.
+  static int morningSummaryId(DateTime morning) {
+    final day = morning.toLocal();
+    // Counted on UTC dates, so a 23 or 25 hour day still counts as one day.
+    final days = DateTime.utc(day.year, day.month, day.day)
+        .difference(DateTime.utc(2026, 1, 1))
+        .inDays;
+    return 11 + days % 14;
+  }
+
+  /// Schedules [summary] for the moment [at], in place of one already pending
+  /// for that morning.
+  Future<void> scheduleMorningSummary({
+    required DateTime at,
+    required MorningSummary summary,
   }) async {
-    await _show(
-      id:      _NotifIds.forSevenDay(taskId),
-      title:   'Still waiting on this one',
-      body:    '"$taskTitle" has been overdue for 7 days — tap to action it.',
-      channel: _Channels.overdue,
-      payload: 'seven_day:$taskId',
-    );
-  }
-
-  // ── Morning Digest ────────────────────────────────────────────────────────
-
-  Future<void> scheduleMorningDigest({int? hour, int? minute}) async {
-    final h = hour   ?? _prefs.getInt(_digestHourKey)   ?? _defaultDigestHour;
-    final m = minute ?? _prefs.getInt(_digestMinuteKey) ?? _defaultDigestMinute;
-
-    if (hour   != null) await _prefs.setInt(_digestHourKey,   h);
-    if (minute != null) await _prefs.setInt(_digestMinuteKey, m);
-
-    await _plugin.cancel(_NotifIds.morningDigest);
-    if (!(_prefs.getBool(_digestEnabledKey) ?? true)) return;
-
-    final now = DateTime.now();
-    var trigger = DateTime(now.year, now.month, now.day, h, m);
-    if (!trigger.isAfter(now)) trigger = trigger.add(const Duration(days: 1));
-
-    await _scheduleDailyRepeating(
-      id:      _NotifIds.morningDigest,
-      title:   'Good morning ☀️',
-      body:    'Here\'s what\'s on for today',
-      at:      trigger,
+    final weekLine = summary.weekLine;
+    final body = weekLine == null
+        ? summary.countsLine
+        : '${summary.countsLine}\n$weekLine';
+    await _scheduleExact(
+      id:      morningSummaryId(at),
+      title:   'Good morning',
+      body:    body,
+      at:      at,
       channel: _Channels.digest,
-      payload: 'digest',
+      payload: _summaryPayload,
+      style:   BigTextStyleInformation(body),
     );
   }
 
-  Future<void> setDigestEnabled(bool enabled) async {
-    await _prefs.setBool(_digestEnabledKey, enabled);
-    if (enabled) {
-      await scheduleMorningDigest();
-    } else {
-      await _plugin.cancel(_NotifIds.morningDigest);
+  /// Cancels every pending morning summary. One already showing stays.
+  Future<void> cancelPendingMorningSummaries() async {
+    for (final pending in await _plugin.pendingNotificationRequests()) {
+      if (pending.payload == _summaryPayload) await _plugin.cancel(pending.id);
     }
   }
 
-  // ── Rollover alarm ────────────────────────────────────────────────────────
-
-  /// Schedule the one-shot rollover alarm for a specific DateTime.
-  /// Called by RolloverService after each rollover completes.
-  Future<void> scheduleRolloverAlarm({required DateTime triggerAt}) async {
-    await _plugin.cancel(_NotifIds.rollover);
-    await _scheduleExact(
-      id:      _NotifIds.rollover,
-      title:   'Good morning',
-      body:    'Checking on your tasks for today…',
-      at:      triggerAt,
-      channel: _Channels.rollover,
-      payload: 'rollover',
-    );
-  }
-
-  /// Show the rollover result (called by RolloverService after it runs).
-  Future<void> showRolloverNotification({required int overdueCount}) async {
-    await _show(
-      id:    _NotifIds.rolloverResult,
-      title: 'Daily rollover',
-      body:  overdueCount == 1
-          ? '1 task has rolled over to today'
-          : '$overdueCount tasks have rolled over to today',
-      channel: _Channels.rollover,
-      payload: 'rollover',
-    );
-  }
+  /// Cancels what earlier builds may have left pending or showing.
+  Future<void> cancelOldDayStartNotifications() =>
+      Future.wait(_NotifIds.oldDayStart.map(_plugin.cancel));
 
   // ── Cancel helpers ────────────────────────────────────────────────────────
 
@@ -324,28 +273,6 @@ class NotificationService {
 
   // ── Platform wrappers ─────────────────────────────────────────────────────
 
-  Future<void> _show({
-    required int id,
-    required String title,
-    required String body,
-    required AndroidNotificationChannel channel,
-    String? payload,
-  }) async {
-    await _plugin.show(
-      id, title, body,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id, channel.name,
-          channelDescription: channel.description,
-          importance:         channel.importance,
-          enableVibration:    channel.enableVibration,
-          icon:               '@mipmap/ic_launcher',
-        ),
-      ),
-      payload: payload,
-    );
-  }
-
   Future<void> _scheduleExact({
     required int id,
     required String title,
@@ -353,6 +280,7 @@ class NotificationService {
     required DateTime at,
     required AndroidNotificationChannel channel,
     String? payload,
+    StyleInformation? style,
   }) async {
     final tzAt = tz.TZDateTime.from(at, tz.local);
     final details = NotificationDetails(
@@ -362,6 +290,7 @@ class NotificationService {
         importance:         channel.importance,
         enableVibration:    channel.enableVibration,
         icon:               '@mipmap/ic_launcher',
+        styleInformation:   style,
       ),
     );
     try {
@@ -389,57 +318,13 @@ class NotificationService {
     }
   }
 
-  Future<void> _scheduleDailyRepeating({
-    required int id,
-    required String title,
-    required String body,
-    required DateTime at,
-    required AndroidNotificationChannel channel,
-    String? payload,
-  }) async {
-    final tzAt = tz.TZDateTime.from(at, tz.local);
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        channel.id, channel.name,
-        channelDescription: channel.description,
-        importance:         channel.importance,
-        icon:               '@mipmap/ic_launcher',
-      ),
-    );
-    try {
-      await _plugin.zonedSchedule(
-        id, title, body, tzAt, details,
-        matchDateTimeComponents: DateTimeComponents.time,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        payload: payload,
-      );
-    } on PlatformException catch (e) {
-      if (e.code == 'exact_alarms_not_permitted') {
-        await _plugin.zonedSchedule(
-          id, title, body, tzAt, details,
-          matchDateTimeComponents: DateTimeComponents.time,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          payload: payload,
-        );
-      } else {
-        rethrow;
-      }
-    }
-  }
-
   // ── Notification tap stream ───────────────────────────────────────────────
   //
-  // The router can listen to this to deep-link into the right screen.
+  // main.dart listens to this to open the right screen.
   // Payload format:
   //   'task:<taskId>'      → open Task Detail
   //   'overdue:<taskId>'   → open Task Detail
-  //   'seven_day:<taskId>' → open Task Detail
   //   'digest'             → open Dashboard
-  //   'rollover'           → open Dashboard
 
   static final _tapController = StreamController<String>.broadcast();
   static Stream<String> get onTap => _tapController.stream;
@@ -457,5 +342,5 @@ class NotificationService {
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 final notificationServiceProvider = Provider<NotificationService>((ref) {
-  return NotificationService(prefs: ref.read(sharedPreferencesProvider));
+  return NotificationService();
 });

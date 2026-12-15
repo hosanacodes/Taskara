@@ -1,18 +1,41 @@
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:taskara/database/app_database.dart';
+import 'package:taskara/models/morning_summary.dart';
+import 'package:taskara/models/task_form_values.dart';
+import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/notification_providers.dart';
+import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/screens/settings/settings_pickers.dart'
     show defaultReminderLabel;
 import 'package:taskara/services/notification_service.dart';
-import 'package:taskara/services/rollover_service.dart';
+import 'package:taskara/services/reminder_scheduler.dart';
 
-/// Neither is used: the rollover is only asked for the start of the day.
-class _NoDatabase extends Fake implements AppDatabase {}
+/// Records when the summaries are scheduled for.
+class _Notifications extends Fake implements NotificationService {
+  final mornings = <DateTime>[];
 
-class _NoNotifications extends Fake implements NotificationService {}
+  @override
+  Future<void> cancelOldDayStartNotifications() async {}
+
+  @override
+  Future<void> cancelPendingMorningSummaries() async => mornings.clear();
+
+  @override
+  Future<void> scheduleMorningSummary({
+    required DateTime at,
+    required MorningSummary summary,
+  }) async =>
+      mornings.add(at);
+}
+
+class _Guest extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(status: AuthStatus.guest);
+}
 
 void main() {
   late SharedPreferences prefs;
@@ -55,7 +78,7 @@ void main() {
 
       expect(loaded.wakeUpHour, 8);
       expect(loaded.wakeUpMinute, 30);
-      // Now stored where the rollover reads it.
+      // Now stored under the new keys.
       expect(prefs.getInt('wake_up_hour'), 8);
       expect(prefs.getInt('wake_up_minute'), 30);
       // The old keys are left as they were.
@@ -104,41 +127,38 @@ void main() {
       expect(next.wakeUpMinute, 45);
     });
 
-    test('is the time the rollover reads', () async {
+    test('is the time the morning summaries arrive, while they are on',
+        () async {
       await store({});
-      await notifier(launch()).setWakeUpTime(8, 15);
-
-      final rollover = RolloverService(
-        db: _NoDatabase(),
-        notificationService: _NoNotifications(),
-        prefs: prefs,
-        userId: 'guest',
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final notifications = _Notifications();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          appDatabaseProvider.overrideWithValue(db),
+          notificationServiceProvider.overrideWithValue(notifications),
+          authProvider.overrideWith(_Guest.new),
+        ],
       );
-      expect(rollover.getWakeUpTime(), (hour: 8, minute: 15));
-    });
+      addTearDown(container.dispose);
+      await container.read(taskRepositoryProvider).createTaskFromForm(
+            userId: 'guest',
+            values: TaskFormValues(title: 'Late', date: DateTime(2020, 5, 9)),
+          );
+      final summaries = container.read(morningSummarySchedulerProvider);
 
-    test('does not move the morning summary', () async {
-      await store({});
-      final container = launch();
-      await notifier(container).setWakeUpTime(9, 45);
+      await notifier(container).setWakeUpTime(8, 15);
+      await summaries.reschedule();
+      expect(notifications.mornings, hasLength(7));
+      expect(
+        notifications.mornings.every((m) => m.hour == 8 && m.minute == 15),
+        isTrue,
+      );
 
-      expect(read(container).digestHour, 7);
-      expect(read(container).digestMinute, 0);
-    });
-  });
-
-  group('morning summary time', () {
-    test('is saved under its own keys', () async {
-      await store({});
-      final container = launch();
-      await notifier(container).setDigestTime(6, 30);
-
-      expect(prefs.getInt('digest_hour'), 6);
-      expect(prefs.getInt('digest_minute'), 30);
-      final next = read(launch());
-      expect(next.digestHour, 6);
-      expect(next.digestMinute, 30);
-      expect(next.wakeUpHour, 7);
+      await notifier(container).setDigestEnabled(false);
+      await summaries.reschedule();
+      expect(notifications.mornings, isEmpty);
     });
   });
 

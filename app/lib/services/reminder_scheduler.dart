@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/task_reminder.dart';
 import '../providers/auth_providers.dart';
+import '../providers/notification_providers.dart';
 import '../providers/task_providers.dart';
 import '../repositories/task_repository.dart';
+import 'morning_summary_scheduler.dart';
 import 'notification_service.dart';
 
-/// Keeps the pending reminders and overdue alerts in step with the tasks.
+/// Keeps the pending reminders and overdue alerts in step with the tasks, and
+/// has the morning summaries worked out again after them.
 ///
 /// It reads tasks from the database and hands them to [NotificationService],
 /// so call it once a write has finished, never inside a transaction. Nothing
@@ -22,13 +25,16 @@ class ReminderScheduler {
   ReminderScheduler({
     required NotificationService notifications,
     required TaskRepository tasks,
+    required MorningSummaryScheduler summaries,
     required String? Function() ownerId,
   })  : _notifications = notifications,
         _tasks = tasks,
+        _summaries = summaries,
         _ownerId = ownerId;
 
   final NotificationService _notifications;
   final TaskRepository _tasks;
+  final MorningSummaryScheduler _summaries;
 
   /// The id whose tasks get reminders: the account's, or 'guest'; null while
   /// nobody is signed in or the sign-in is still being read.
@@ -42,7 +48,7 @@ class ReminderScheduler {
   /// overdue alert is scheduled for its due time, or cancelled when
   /// [overdueAlertTime] gives none.
   Future<void> rescheduleTask(String taskId) {
-    return _enqueue('reschedule task $taskId', () async {
+    _enqueue('reschedule task $taskId', () async {
       final task = await _tasks.findTask(taskId);
       // A reminder that fails does not leave the alert as it was.
       await _attempt('reminder of task $taskId', () async {
@@ -58,6 +64,7 @@ class ReminderScheduler {
         await _notifications.scheduleOverdueAlert(task);
       }
     });
+    return _enqueue('morning summaries', _summaries.reschedule);
   }
 
   /// Cancels task [taskId]'s overdue alert, pending or already showing, and
@@ -74,7 +81,7 @@ class ReminderScheduler {
   /// time ahead, and an alert for each open one with a due time ahead. Does
   /// nothing while the owner is not known.
   Future<void> rescheduleAll() {
-    return _enqueue('reschedule all', () async {
+    _enqueue('reschedule all', () async {
       final owner = _ownerId();
       if (owner == null) return;
 
@@ -98,18 +105,20 @@ class ReminderScheduler {
         );
       }
     });
+    return _enqueue('morning summaries', _summaries.reschedule);
   }
 
-  /// Cancels every pending reminder and overdue alert, for when the user signs
-  /// out.
+  /// Cancels every pending reminder, overdue alert and morning summary, for when
+  /// the user signs out.
   Future<void> cancelAll() {
-    return _enqueue('cancel all', () async {
+    _enqueue('cancel all', () async {
       await _attempt(
         'cancel reminders',
         () => _notifications.cancelAllTaskReminders(),
       );
       await _notifications.cancelAllOverdueAlerts();
     });
+    return _enqueue('cancel morning summaries', _summaries.cancel);
   }
 
   Future<void> _enqueue(String what, Future<void> Function() job) {
@@ -128,15 +137,30 @@ class ReminderScheduler {
   }
 }
 
+/// The id whose tasks get notifications, as both schedulers below read it.
+String? _ownerId(Ref ref) {
+  final auth = ref.read(authProvider);
+  if (auth.isAuthenticated || auth.isGuest) return auth.userId ?? 'guest';
+  return null;
+}
+
+/// The morning summary scheduler of the app.
+final morningSummarySchedulerProvider =
+    Provider<MorningSummaryScheduler>((ref) {
+  return MorningSummaryScheduler(
+    notifications: ref.read(notificationServiceProvider),
+    tasks: ref.read(taskRepositoryProvider),
+    preferences: () => ref.read(notificationPreferencesProvider),
+    ownerId: () => _ownerId(ref),
+  );
+});
+
 /// The scheduler of the app.
 final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
   return ReminderScheduler(
     notifications: ref.read(notificationServiceProvider),
     tasks: ref.read(taskRepositoryProvider),
-    ownerId: () {
-      final auth = ref.read(authProvider);
-      if (auth.isAuthenticated || auth.isGuest) return auth.userId ?? 'guest';
-      return null;
-    },
+    summaries: ref.read(morningSummarySchedulerProvider),
+    ownerId: () => _ownerId(ref),
   );
 });

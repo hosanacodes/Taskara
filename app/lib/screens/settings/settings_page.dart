@@ -12,7 +12,8 @@ import '../../providers/notification_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
 import '../../services/export_service.dart';
-import '../../services/rollover_service.dart';
+import '../../services/reminder_scheduler.dart'
+    show morningSummarySchedulerProvider;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
@@ -34,9 +35,9 @@ const String _noName = '—';
 /// preferences in groups.
 ///
 /// The profile card, Sync now, the switch and the rows for the theme, the start
-/// of the day, the categories, the default reminder, the morning summary's time,
-/// Export my tasks, Sign out and Delete account work; the other rows show their
-/// real value and open nothing yet.
+/// of the day, the categories, the default reminder, Export my tasks, Sign out
+/// and Delete account work; the other rows show their real value and open
+/// nothing yet.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -48,8 +49,12 @@ class SettingsPage extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final categoryCount = ref.watch(categoriesProvider).value?.length;
 
-    void setDigest(bool on) {
-      ref.read(notificationPreferencesProvider.notifier).setDigestEnabled(on);
+    Future<void> setDigest(bool on) async {
+      // Both are read now: the awaits below can outlive this widget.
+      final notifier = ref.read(notificationPreferencesProvider.notifier);
+      final summaries = ref.read(morningSummarySchedulerProvider);
+      await notifier.setDigestEnabled(on);
+      await summaries.reschedule();
     }
 
     return MediaQuery.withClampedTextScaling(
@@ -105,7 +110,7 @@ class SettingsPage extends ConsumerWidget {
                     SettingsRow(
                       icon: SettingsIconKind.startOfDay,
                       label: 'Start of my day',
-                      explanation: 'Unfinished tasks move to today',
+                      explanation: 'When your morning summary arrives',
                       value: _time(prefs.wakeUpHour, prefs.wakeUpMinute),
                       chevron: true,
                       onTap: () => _pickStartOfDay(context, ref),
@@ -137,25 +142,16 @@ class SettingsPage extends ConsumerWidget {
                     SettingsRow(
                       icon: SettingsIconKind.morning,
                       label: 'Morning summary',
-                      explanation: "Today's tasks, every day at "
-                          '${_time(prefs.digestHour, prefs.digestMinute)}',
+                      explanation: "Today's and overdue tasks",
                       trailing: TaskaraSwitch(
                         value: prefs.digestEnabled,
                         onChanged: setDigest,
                       ),
-                      // The row sets the time; only the switch turns it on or off.
-                      onTap: () => _pickDigestTime(context, ref),
                     ),
                     const SettingsRow(
                       icon: SettingsIconKind.overdue,
                       label: 'Overdue alerts',
                       explanation: 'When a task passes its due time',
-                      value: 'Always on',
-                    ),
-                    const SettingsRow(
-                      icon: SettingsIconKind.nudge,
-                      label: 'One-week nudge',
-                      explanation: 'When a task is 7 days overdue',
                       value: 'Always on',
                     ),
                   ],
@@ -201,43 +197,22 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  /// Asks for the start of the day and, if "Done" is pressed, keeps it where the
-  /// rollover reads it and re-arms the day-start alarm for it at once.
+  /// Asks for the start of the day and, if "Done" is pressed, keeps it and
+  /// moves the morning summaries to it at once.
   Future<void> _pickStartOfDay(BuildContext context, WidgetRef ref) async {
     final prefs = ref.read(notificationPreferencesProvider);
     final time = await showTimeSheet(
       context,
       title: 'Start of my day',
-      explanation: 'Unfinished tasks move to today at this time.',
+      explanation: 'Your morning summary arrives at this time.',
       initial: TimeOfDay(hour: prefs.wakeUpHour, minute: prefs.wakeUpMinute),
     );
     if (time == null || !context.mounted) return;
     // Both are read now: the awaits below can outlive this widget.
     final notifier = ref.read(notificationPreferencesProvider.notifier);
-    final rollover = ref.read(rolloverServiceProvider);
+    final summaries = ref.read(morningSummarySchedulerProvider);
     await notifier.setWakeUpTime(time.hour, time.minute);
-    try {
-      await rollover.setWakeUpTime(time.hour, time.minute);
-    } catch (error) {
-      // The time is saved; the alarm is armed again at the next app start.
-      debugPrint('Re-arming the day-start alarm failed: $error');
-    }
-  }
-
-  /// Asks for the time of the morning summary and, if "Done" is pressed, keeps
-  /// it.
-  Future<void> _pickDigestTime(BuildContext context, WidgetRef ref) async {
-    final prefs = ref.read(notificationPreferencesProvider);
-    final time = await showTimeSheet(
-      context,
-      title: 'Morning summary',
-      explanation: "When your summary of today's tasks arrives.",
-      initial: TimeOfDay(hour: prefs.digestHour, minute: prefs.digestMinute),
-    );
-    if (time == null || !context.mounted) return;
-    await ref
-        .read(notificationPreferencesProvider.notifier)
-        .setDigestTime(time.hour, time.minute);
+    await summaries.reschedule();
   }
 
   static String _themeLabel(ThemeMode mode) => switch (mode) {

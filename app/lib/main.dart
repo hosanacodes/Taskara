@@ -14,7 +14,6 @@ import 'screens/task/task_detail_screen.dart';
 import 'screens/task/task_form_sheet.dart' show readTaskNow;
 import 'services/notification_service.dart';
 import 'services/reminder_scheduler.dart';
-import 'services/rollover_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +22,7 @@ void main() async {
 
   // Initialise notifications before runApp so channels are registered
   // before any notification is scheduled.
-  final notificationService = NotificationService(prefs: prefs);
+  final notificationService = NotificationService();
   await notificationService.initialise();
   await notificationService.requestPermission();
 
@@ -62,8 +61,8 @@ class TaskaraApp extends ConsumerWidget {
   }
 }
 
-/// Listens to auth state changes and initialises backend-dependent services
-/// (sync, rollover) the moment the user becomes authenticated.
+/// Listens to auth state changes and initialises the backend-dependent service
+/// (sync) the moment the user becomes authenticated.
 /// Runs as a transparent wrapper — no visual output.
 class _ServiceStartupListener extends ConsumerStatefulWidget {
   final Widget child;
@@ -128,15 +127,23 @@ class _ServiceStartupListenerState
   Future<void> _readLaunchNotification() async {
     try {
       final payload = await ref.read(notificationServiceProvider).launchPayload();
-      if (payload != null) _onNotificationTap(payload);
+      // The app opens on the dashboard by itself.
+      if (payload == null || payload == _digestPayload) return;
+      _onNotificationTap(payload);
     } catch (_) {
       // The app opens as it would have without the notification.
     }
   }
 
-  /// "task:<id>" and "overdue:<id>" open that task once the app is ready; any
-  /// other payload does nothing here.
+  static const _digestPayload = 'digest';
+
+  /// "task:<id>" and "overdue:<id>" open that task once the app is ready, and
+  /// "digest" shows the dashboard; any other payload does nothing here.
   void _onNotificationTap(String payload) {
+    if (payload == _digestPayload) {
+      if (_pastSignIn) _router.go(AppRoutes.dashboard);
+      return;
+    }
     final prefix =
         ['task:', 'overdue:'].where(payload.startsWith).firstOrNull;
     if (prefix == null) return;
@@ -155,6 +162,15 @@ class _ServiceStartupListenerState
     _openPendingTask();
   }
 
+  /// Whether someone is signed in or a guest, and the app is past its splash and
+  /// sign-in screens.
+  bool get _pastSignIn {
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated && !auth.isGuest) return false;
+    final location = _router.routerDelegate.currentConfiguration.uri.path;
+    return !AppRoutes.publicRoutes.any(location.startsWith);
+  }
+
   void _onRouteChanged() {
     // The router tells of a change while it builds, when nothing may be pushed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,10 +186,7 @@ class _ServiceStartupListenerState
 
     final context = ref.read(rootNavigatorKeyProvider).currentContext;
     if (context == null) return;
-    final auth = ref.read(authProvider);
-    if (!auth.isAuthenticated && !auth.isGuest) return;
-    final location = _router.routerDelegate.currentConfiguration.uri.path;
-    if (AppRoutes.publicRoutes.any(location.startsWith)) return;
+    if (!_pastSignIn) return;
 
     _pendingTaskId = null;
     unawaited(_openTask(context, taskId));
@@ -200,8 +213,6 @@ class _ServiceStartupListenerState
         _servicesStarted = true;
         // Kick off sync — pulls delta from backend + processes queue
         await ref.read(syncStatusProvider.notifier).initialise();
-        // Kick off rollover — runs once today if not already done, then schedules tomorrow
-        await ref.read(rolloverServiceProvider).initialise();
       }
       // Reset flag on sign-out so services restart on next login
       if (!next.isAuthenticated && !next.isGuest) {
