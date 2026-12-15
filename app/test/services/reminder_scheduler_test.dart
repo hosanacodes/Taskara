@@ -63,6 +63,36 @@ class FakeNotifications extends Fake implements NotificationService {
 
   @override
   Future<void> cancelAllOverdueAlerts() async => alertCalls.add('cancelAll');
+
+  /// What is on screen, as the plugin tells of it: an id and a channel.
+  List<({int id, String? channelId})> showing = [];
+
+  /// Whether reading what is on screen fails.
+  bool showingFails = false;
+
+  /// An id that fails to cancel.
+  int? cancelFailFor;
+
+  int everythingCancelled = 0;
+
+  @override
+  Future<List<({int id, String? channelId})>> showingNotifications() async {
+    if (showingFails) throw StateError('no plugin');
+    return [...showing];
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    if (id == cancelFailFor) throw StateError('no plugin');
+    showing.removeWhere((notification) => notification.id == id);
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    if (cancelAllFails) throw StateError('no plugin');
+    everythingCancelled++;
+    showing.clear();
+  }
 }
 
 /// Counts what the reminder scheduler asks of the morning summaries, and how many
@@ -251,10 +281,157 @@ void main() {
   });
 
   group('cancelAll', () {
-    test('cancels every task reminder', () async {
+    test('cancels everything, pending and showing', () async {
+      notifications.showing = [
+        (id: 1, channelId: 'taskara_reminders'),
+        (id: 2, channelId: 'taskara_overdue'),
+        (id: 11, channelId: 'taskara_digest'),
+      ];
+
       await scheduler.cancelAll();
 
-      expect(notifications.calls, ['cancelAll']);
+      expect(notifications.everythingCancelled, 1);
+      expect(notifications.showing, isEmpty);
+      expect(summaries.calls, ['cancel']);
+    });
+
+    test('still cancels the summaries when that fails', () async {
+      notifications.cancelAllFails = true;
+
+      await expectLater(scheduler.cancelAll(), completes);
+
+      expect(summaries.calls, ['cancel']);
+    });
+  });
+
+  group('leftover notifications', () {
+    final past = DateTime(2020, 5, 9);
+
+    ({int id, String? channelId}) reminder(String taskId) => (
+          id: NotificationService.reminderId(taskId),
+          channelId: 'taskara_reminders',
+        );
+    ({int id, String? channelId}) alert(String taskId) => (
+          id: NotificationService.overdueAlertId(taskId),
+          channelId: 'taskara_overdue',
+        );
+
+    test('an alert or reminder of a done task is removed', () async {
+      final task = await make(date: past);
+      await repo.updateStatus(task.id, 'done');
+      notifications.showing = [alert(task.id), reminder(task.id)];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+
+    test('an alert of a deleted task is removed', () async {
+      final task = await make(date: past);
+      await repo.deleteTask(task.id);
+      notifications.showing = [alert(task.id)];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+
+    test('an alert of another account\'s task, or of none, is removed',
+        () async {
+      final other = await make(userId: 'someone-else', date: past);
+      notifications.showing = [
+        alert(other.id),
+        alert('00000000-0000-0000-0000-000000000001'),
+      ];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+
+    test('an alert of a task that lost its due date is removed', () async {
+      final undated = await repo.createTaskFromForm(
+        userId: 'u1',
+        values: const TaskFormValues(title: 'No day'),
+      );
+      notifications.showing = [alert(undated.id)];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+
+    test('an alert of an unfinished task stays', () async {
+      final pending = await make(date: past);
+      final ongoing = await make(date: past);
+      await repo.updateStatus(ongoing.id, 'ongoing');
+      final showing = [alert(pending.id), alert(ongoing.id)];
+      notifications.showing = [...showing];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, showing);
+    });
+
+    test('an id is only looked for among its own channel\'s', () async {
+      final task = await make(date: past);
+      notifications.showing = [
+        (
+          id: NotificationService.reminderId(task.id),
+          channelId: 'taskara_overdue',
+        ),
+      ];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+
+    test('a summary, and one with no channel, stay', () async {
+      final done = await make(date: past);
+      await repo.updateStatus(done.id, 'done');
+      final showing = <({int id, String? channelId})>[
+        (id: 11, channelId: 'taskara_digest'),
+        (id: NotificationService.overdueAlertId(done.id), channelId: null),
+      ];
+      notifications.showing = [...showing];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, showing);
+    });
+
+    test('failing to read them does not break rescheduleAll', () async {
+      final task = await make();
+      notifications.showingFails = true;
+
+      await expectLater(scheduler.rescheduleAll(), completes);
+
+      expect(notifications.calls, ['cancelAll', 'schedule:${task.id}']);
+      expect(notifications.alertCalls, ['cancelAll', 'schedule:${task.id}']);
+      expect(summaries.calls, ['reschedule']);
+    });
+
+    test('one that cannot be removed does not stop the others', () async {
+      const first = '00000000-0000-0000-0000-000000000001';
+      const second = '00000000-0000-0000-0000-000000000002';
+      notifications
+        ..showing = [alert(first), alert(second)]
+        ..cancelFailFor = alert(first).id;
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, [alert(first)]);
+    });
+
+    test('nothing is removed while the owner is not known', () async {
+      const gone = '00000000-0000-0000-0000-000000000001';
+      notifications.showing = [alert(gone)];
+      owner = null;
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, [alert(gone)]);
     });
   });
 
@@ -366,14 +543,6 @@ void main() {
       await expectLater(scheduler.rescheduleAll(), completes);
 
       expect(notifications.alertCalls, ['cancelAll', 'schedule:${second.id}']);
-    });
-
-    test('cancelAll cancels them, even when the reminders fail', () async {
-      notifications.cancelAllFails = true;
-
-      await expectLater(scheduler.cancelAll(), completes);
-
-      expect(notifications.alertCalls, ['cancelAll']);
     });
 
     test('cancelOverdueAlert cancels one and leaves the reminder', () async {

@@ -301,7 +301,35 @@ class NotificationService {
   Future<void> cancelOldDayStartNotifications() =>
       Future.wait(_NotifIds.oldDayStart.map(_plugin.cancel));
 
+  // ── Showing notifications ─────────────────────────────────────────────────
+
+  static final String reminderChannelId = _Channels.reminders.id;
+  static final String overdueChannelId = _Channels.overdue.id;
+
+  /// The notification id of task [taskId]'s reminder.
+  static int reminderId(String taskId) => _NotifIds.forReminder(taskId);
+
+  /// The notification id of task [taskId]'s overdue alert.
+  static int overdueAlertId(String taskId) => _NotifIds.forOverdue(taskId);
+
+  /// The app's notifications that are on screen now, by id and channel. The
+  /// plugin gives no payload for them on Android, and no channel below Android
+  /// 8. Empty when they cannot be read.
+  Future<List<({int id, String? channelId})>> showingNotifications() async {
+    try {
+      return [
+        for (final showing in await _plugin.getActiveNotifications())
+          if (showing.id case final id?) (id: id, channelId: showing.channelId),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   // ── Cancel helpers ────────────────────────────────────────────────────────
+
+  /// Cancels the notification with [id], pending or showing.
+  Future<void> cancel(int id) => _plugin.cancel(id);
 
   Future<void> cancelAllForTask(String taskId) async {
     await cancelTaskReminders(taskId);
@@ -309,6 +337,7 @@ class NotificationService {
     await _plugin.cancel(_NotifIds.forSevenDay(taskId));
   }
 
+  /// Cancels every notification of the app, pending and showing.
   Future<void> cancelAll() async {
     await _plugin.cancelAll();
   }
