@@ -181,12 +181,19 @@ class NotificationService {
   /// Cancels every pending task reminder: the ones whose payload is
   /// "task:<id>" and whose id is that task's reminder id. The digest, rollover,
   /// overdue and 7-day notifications are left alone.
-  Future<void> cancelAllTaskReminders() async {
-    const prefix = 'task:';
+  Future<void> cancelAllTaskReminders() =>
+      _cancelAllPending('task:', _NotifIds.forReminder);
+
+  /// Cancels every pending notification whose payload is [prefix] and a task's
+  /// id, and whose own id is the one [idFor] gives that task.
+  Future<void> _cancelAllPending(
+    String prefix,
+    int Function(String taskId) idFor,
+  ) async {
     for (final pending in await _plugin.pendingNotificationRequests()) {
       final payload = pending.payload;
       if (payload == null || !payload.startsWith(prefix)) continue;
-      if (pending.id == _NotifIds.forReminder(payload.substring(prefix.length))) {
+      if (pending.id == idFor(payload.substring(prefix.length))) {
         await _plugin.cancel(pending.id);
       }
     }
@@ -194,38 +201,35 @@ class NotificationService {
 
   // ── Overdue alerts ────────────────────────────────────────────────────────
 
+  /// Schedules [task]'s overdue alert for its due time, in place of the one it
+  /// had. Does nothing when [overdueAlertTime] gives no time: a due time that
+  /// has passed is not posted late.
   Future<void> scheduleOverdueAlert(Task task) async {
-    if (task.dueAt == null) return;
-    if (task.dueAt!.isBefore(DateTime.now())) {
-      await showOverdueNotification(taskId: task.id, taskTitle: task.title);
-      return;
-    }
+    final fireAt = overdueAlertTime(task, DateTime.now());
+    if (fireAt == null) return;
+
+    // One already showing is for an earlier due time.
+    await cancelOverdueAlert(task.id);
     await _scheduleExact(
       id:      _NotifIds.forOverdue(task.id),
       title:   'Task overdue',
       body:    task.title,
-      at:      task.dueAt!,
+      at:      fireAt,
       channel: _Channels.overdue,
       payload: 'overdue:${task.id}',
     );
   }
 
+  /// Cancels [taskId]'s overdue alert, pending or already showing.
   Future<void> cancelOverdueAlert(String taskId) async {
     await _plugin.cancel(_NotifIds.forOverdue(taskId));
   }
 
-  Future<void> showOverdueNotification({
-    required String taskId,
-    required String taskTitle,
-  }) async {
-    await _show(
-      id: _NotifIds.forOverdue(taskId),
-      title: 'Task overdue',
-      body: taskTitle,
-      channel: _Channels.overdue,
-      payload: 'overdue:$taskId',
-    );
-  }
+  /// Cancels every pending overdue alert: the ones whose payload is
+  /// "overdue:<id>" and whose id is that task's alert id. One already showing
+  /// stays, as does every other notification.
+  Future<void> cancelAllOverdueAlerts() =>
+      _cancelAllPending('overdue:', _NotifIds.forOverdue);
 
   // ── 7-day overdue prompt ──────────────────────────────────────────────────
 

@@ -134,11 +134,12 @@ class _ServiceStartupListenerState
     }
   }
 
-  /// "task:<id>" opens that task once the app is ready; any other payload does
-  /// nothing here.
+  /// "task:<id>" and "overdue:<id>" open that task once the app is ready; any
+  /// other payload does nothing here.
   void _onNotificationTap(String payload) {
-    const prefix = 'task:';
-    if (!payload.startsWith(prefix)) return;
+    final prefix =
+        ['task:', 'overdue:'].where(payload.startsWith).firstOrNull;
+    if (prefix == null) return;
     final id = payload.substring(prefix.length);
     if (id.isEmpty) return;
 

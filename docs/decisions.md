@@ -227,7 +227,8 @@
 - Morning digest is never scheduled; overdue alerts have no caller;
   the rollover notification cancels itself; the rollover counts
   today's all-day tasks as overdue. The last two are fixed; see
-  Decisions - 2026-12-15, Day-start check.
+  Decisions - 2026-12-15, Day-start check. The overdue alerts part is
+  fixed too; see Decisions - 2026-12-15, Missed-task alert.
 - Search keeps listing a task deleted from the full page until the
   query changes.
 - TaskRepository.createTask and updateTask are used only by tests.
@@ -485,6 +486,23 @@
   and in as a second account, with no restart, that account got its own
   "1 task has rolled over" notification.
 
+## Missed-task alert
+- Overdue alerts means one "Task overdue" notification at the due time,
+  for a task that is not done, not deleted and has a due time. Pending
+  and ongoing tasks both get it.
+- All-day tasks never get it.
+- A due time already past is skipped; nothing is posted late.
+- Completing or deleting a task, or editing it so it no longer
+  qualifies, removes its alert, including one already showing.
+- Tapping the alert opens the task sheet, as a reminder tap does.
+- Guests get alerts on the same terms as reminders. Sign-out and
+  account deletion cancel the pending ones.
+- Checked on the Redmi on 15 Dec 2026, all six passed: the alert fired
+  with the app in the background; a tap opened the task's sheet from
+  the background, with the app closed and with it open; completing a
+  task removed its alert from the shade; a task done early and an
+  all-day task due today got none.
+
 ## Known issues, not fixed
 - The rollover counts pending tasks only. The Dashboard's Overdue card
   also counts ongoing ones, so the two can differ.
@@ -492,3 +510,10 @@
   the preferences.
 - Signing in re-arms the day-start alarm, which clears a "Good morning"
   notification that is on screen.
+- A task finished or deleted on another device leaves an alert that is
+  already showing on this one.
+- An alert missed while the phone was off may post late after a reboot.
+- Without exact-alarm access an alert can arrive late, or be dropped if
+  the app reschedules after the due time and before it arrives.
+- Not checked on a device: an all-day task on a future day, and alerts
+  with exact-alarm access refused.

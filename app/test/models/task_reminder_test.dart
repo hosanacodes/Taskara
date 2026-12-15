@@ -111,6 +111,55 @@ void main() {
     });
   });
 
+  group('overdueAlertTime', () {
+    final now = DateTime(2026, 12, 11, 9);
+
+    test('a timed task still ahead is alerted at its due time', () {
+      expect(overdueAlertTime(task(dueAt: timed), now), timed);
+    });
+
+    test('a due time stored in UTC is given as the same moment, local', () {
+      final at = overdueAlertTime(task(dueAt: timed.toUtc()), now)!;
+      expect(at, timed);
+      expect(at.isUtc, isFalse);
+    });
+
+    test('it needs no reminder, and one does not move it', () {
+      expect(overdueAlertTime(task(dueAt: timed, reminderMins: 60), now), timed);
+    });
+
+    test('an ongoing task is alerted too', () {
+      expect(overdueAlertTime(task(status: 'ongoing', dueAt: timed), now),
+          timed);
+    });
+
+    test('a due time that has passed has none', () {
+      final later = timed.add(const Duration(minutes: 1));
+      expect(overdueAlertTime(task(dueAt: timed), later), isNull);
+    });
+
+    test('a due time that is now has none', () {
+      expect(overdueAlertTime(task(dueAt: timed), timed), isNull);
+    });
+
+    test('an all-day task has none, even before its day', () {
+      final dayBefore = DateTime(2026, 12, 10, 9);
+      expect(overdueAlertTime(task(dueAt: allDay), dayBefore), isNull);
+    });
+
+    test('a done task has none', () {
+      expect(overdueAlertTime(task(status: 'done', dueAt: timed), now), isNull);
+    });
+
+    test('a deleted task has none', () {
+      expect(overdueAlertTime(task(dueAt: timed, deletedAt: now), now), isNull);
+    });
+
+    test('a task with no due date has none', () {
+      expect(overdueAlertTime(task(), now), isNull);
+    });
+  });
+
   group('reminderBody', () {
     test('a timed task starting on the day of the notification', () {
       final t = task(dueAt: timed, reminderMins: 15);
