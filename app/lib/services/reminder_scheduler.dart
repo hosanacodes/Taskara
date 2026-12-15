@@ -78,7 +78,8 @@ class ReminderScheduler {
 
   /// Cancels every pending reminder and overdue alert, then schedules a
   /// reminder for each pending task of the current owner that has a reminder
-  /// time ahead, and an alert for each open one with a due time ahead. Does
+  /// time ahead, and an alert for each open one with a due time ahead. Then
+  /// removes what is still showing for tasks it no longer applies to. Does
   /// nothing while the owner is not known.
   Future<void> rescheduleAll() {
     _enqueue('reschedule all', () async {
@@ -105,19 +106,47 @@ class ReminderScheduler {
         );
       }
     });
+    // A job of its own, so it runs whatever failed above, and its failing stops
+    // nothing.
+    _enqueue('remove leftover notifications', _removeLeftovers);
     return _enqueue('morning summaries', _summaries.reschedule);
   }
 
-  /// Cancels every pending reminder, overdue alert and morning summary, for when
-  /// the user signs out.
-  Future<void> cancelAll() {
-    _enqueue('cancel all', () async {
+  /// Removes each showing reminder and overdue alert that is not for one of the
+  /// owner's open tasks with a due date: its task was finished, deleted or left
+  /// without a date on another device, or is another account's. Told apart by
+  /// channel, since a reminder and an alert can share an id; anything on
+  /// another channel, or on none, stays.
+  Future<void> _removeLeftovers() async {
+    final owner = _ownerId();
+    if (owner == null) return;
+
+    final showing = await _notifications.showingNotifications();
+    if (showing.isEmpty) return;
+
+    final tasks = await _tasks.overdueAlertTasks(owner);
+    final current = {
+      NotificationService.reminderChannelId: {
+        for (final task in tasks) NotificationService.reminderId(task.id),
+      },
+      NotificationService.overdueChannelId: {
+        for (final task in tasks) NotificationService.overdueAlertId(task.id),
+      },
+    };
+    for (final (:id, :channelId) in showing) {
+      final ids = current[channelId];
+      if (ids == null || ids.contains(id)) continue;
       await _attempt(
-        'cancel reminders',
-        () => _notifications.cancelAllTaskReminders(),
+        'remove leftover notification $id',
+        () => _notifications.cancel(id),
       );
-      await _notifications.cancelAllOverdueAlerts();
-    });
+    }
+  }
+
+  /// Cancels every notification, pending and showing, for when the user signs
+  /// out or deletes the account.
+  Future<void> cancelAll() {
+    _enqueue('cancel all', _notifications.cancelAll);
     return _enqueue('cancel morning summaries', _summaries.cancel);
   }
 
