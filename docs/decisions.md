@@ -226,7 +226,8 @@
 - Two app cards can appear in recents after a notification tap.
 - Morning digest is never scheduled; overdue alerts have no caller;
   the rollover notification cancels itself; the rollover counts
-  today's all-day tasks as overdue.
+  today's all-day tasks as overdue. The last two are fixed; see
+  Decisions - 2026-12-15, Day-start check.
 - Search keeps listing a task deleted from the full page until the
   query changes.
 - TaskRepository.createTask and updateTask are used only by tests.
@@ -257,7 +258,7 @@
 - Reminder for new tasks offers None (stored as 0), 15 min, 30 min,
   1 hour, 2 hours and 1 day.
 - Start of my day is saved under wake_up_hour and wake_up_minute and
-  applies at the next app start.
+  applies at the next app start. Superseded on 2026-12-15, see below.
 - On Morning summary the row opens the time; only the switch turns it
   on or off.
 
@@ -454,3 +455,40 @@
   production.
 - That deploy runs migrations a7c3e19d5b42, c4d8f2a61b93,
   2d4fcc40c9b9 and 9f1c6b2e4a87.
+
+# Decisions - 2026-12-15
+
+## Day-start check
+- The "N tasks have rolled over" notification uses id 2. Ids in use: 0
+  is the morning summary, 1 is the day-start alarm, 2 is the
+  rolled-over notification, and ids derived from a task start at
+  1,000,000, so 2 cannot meet one. Re-arming the alarm cancels id 1, so
+  the result needed an id of its own to stay on screen.
+- The count uses Task.isOverdue: a timed task once its due time has
+  passed, an all-day task from the day after its due day. A task due
+  today at 00:00 is not counted. See Decisions - 2026-12-03, Dashboard.
+- The check runs for the account signed in when it runs. The
+  already-ran-today marker is stored per account as
+  last_rollover_date_<userId>. The old global last_rollover_date is
+  unused and not migrated, so each account's first check after this
+  change runs once more.
+- Saving Start of my day re-arms the day-start alarm at once. This
+  replaces "applies at the next app start" in Decisions - 2026-12-10,
+  Pickers.
+- Guests get no day-start check and no day-start alarm. Start of my day
+  still saves their time.
+- Checked on the Redmi on 15 Dec 2026, all three passed: a test
+  account with one timed task due yesterday and all-day tasks due
+  yesterday and today got a "2 tasks have rolled over" notification
+  that was still shown a minute later; a new Start of my day time fired
+  the day-start notification on time with no restart; after signing out
+  and in as a second account, with no restart, that account got its own
+  "1 task has rolled over" notification.
+
+## Known issues, not fixed
+- The rollover counts pending tasks only. The Dashboard's Overdue card
+  also counts ongoing ones, so the two can differ.
+- Deleting an account leaves its last_rollover_date_<userId> marker in
+  the preferences.
+- Signing in re-arms the day-start alarm, which clears a "Good morning"
+  notification that is on screen.

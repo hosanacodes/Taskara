@@ -12,6 +12,7 @@ import '../../providers/notification_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../router/app_router.dart' show AppRoutes;
 import '../../services/export_service.dart';
+import '../../services/rollover_service.dart';
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
@@ -201,7 +202,7 @@ class SettingsPage extends ConsumerWidget {
   }
 
   /// Asks for the start of the day and, if "Done" is pressed, keeps it where the
-  /// rollover reads it.
+  /// rollover reads it and re-arms the day-start alarm for it at once.
   Future<void> _pickStartOfDay(BuildContext context, WidgetRef ref) async {
     final prefs = ref.read(notificationPreferencesProvider);
     final time = await showTimeSheet(
@@ -211,9 +212,16 @@ class SettingsPage extends ConsumerWidget {
       initial: TimeOfDay(hour: prefs.wakeUpHour, minute: prefs.wakeUpMinute),
     );
     if (time == null || !context.mounted) return;
-    await ref
-        .read(notificationPreferencesProvider.notifier)
-        .setWakeUpTime(time.hour, time.minute);
+    // Both are read now: the awaits below can outlive this widget.
+    final notifier = ref.read(notificationPreferencesProvider.notifier);
+    final rollover = ref.read(rolloverServiceProvider);
+    await notifier.setWakeUpTime(time.hour, time.minute);
+    try {
+      await rollover.setWakeUpTime(time.hour, time.minute);
+    } catch (error) {
+      // The time is saved; the alarm is armed again at the next app start.
+      debugPrint('Re-arming the day-start alarm failed: $error');
+    }
   }
 
   /// Asks for the time of the morning summary and, if "Done" is pressed, keeps
