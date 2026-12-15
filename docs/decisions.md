@@ -62,7 +62,8 @@
 - The welcome photo morphs into the form band (not in the UI spec).
 
 ## Known issues, not fixed
-- The morning digest is never scheduled.
+- The morning digest is never scheduled. Fixed; see Decisions -
+  2026-12-15, Morning summary.
 - The time picker's text-input mode crashes (reported, not
   reproduced).
 - test/widget_test.dart is the broken Flutter template.
@@ -228,7 +229,8 @@
   the rollover notification cancels itself; the rollover counts
   today's all-day tasks as overdue. The last two are fixed; see
   Decisions - 2026-12-15, Day-start check. The overdue alerts part is
-  fixed too; see Decisions - 2026-12-15, Missed-task alert.
+  fixed too; see Decisions - 2026-12-15, Missed-task alert. So is the
+  morning digest part; see Decisions - 2026-12-15, Morning summary.
 - Search keeps listing a task deleted from the full page until the
   query changes.
 - TaskRepository.createTask and updateTask are used only by tests.
@@ -430,7 +432,8 @@
   nothing is stored.
 
 ## Known issues, not fixed
-- Morning summary and Overdue alerts still send nothing.
+- Morning summary and Overdue alerts still send nothing. The Morning
+  summary part is fixed; see Decisions - 2026-12-15, Morning summary.
 - A restore makes tokens issued before the deletion work again.
 - Changing the password does not sign other devices out.
 - Register has no minimum password length on the server.
@@ -464,20 +467,24 @@
   is the morning summary, 1 is the day-start alarm, 2 is the
   rolled-over notification, and ids derived from a task start at
   1,000,000, so 2 cannot meet one. Re-arming the alarm cancels id 1, so
-  the result needed an id of its own to stay on screen.
+  the result needed an id of its own to stay on screen. Superseded on
+  2026-12-15, see Morning summary below.
 - The count uses Task.isOverdue: a timed task once its due time has
   passed, an all-day task from the day after its due day. A task due
   today at 00:00 is not counted. See Decisions - 2026-12-03, Dashboard.
+  Superseded on 2026-12-15, see Morning summary below.
 - The check runs for the account signed in when it runs. The
   already-ran-today marker is stored per account as
   last_rollover_date_<userId>. The old global last_rollover_date is
   unused and not migrated, so each account's first check after this
-  change runs once more.
+  change runs once more. Superseded on 2026-12-15, see Morning summary
+  below.
 - Saving Start of my day re-arms the day-start alarm at once. This
   replaces "applies at the next app start" in Decisions - 2026-12-10,
-  Pickers.
+  Pickers. Superseded on 2026-12-15, see Morning summary below.
 - Guests get no day-start check and no day-start alarm. Start of my day
-  still saves their time.
+  still saves their time. Superseded on 2026-12-15, see Morning summary
+  below.
 - Checked on the Redmi on 15 Dec 2026, all three passed: a test
   account with one timed task due yesterday and all-day tasks due
   yesterday and today got a "2 tasks have rolled over" notification
@@ -503,13 +510,51 @@
   task removed its alert from the shade; a task done early and an
   all-day task due today got none.
 
+## Morning summary
+- One "Good morning" notification arrives at Start of my day, only while
+  the Morning summary switch is on. Start of my day is the only time
+  kept; the summary no longer has one of its own.
+- The counts are worked out for that morning from the tasks as they are
+  stored. Overdue follows Task.isOverdue at that moment; today means due
+  that day and not overdue by then. Pending and ongoing tasks both
+  count.
+- A second line, "Waiting a week", names tasks on the one morning they
+  reach a week overdue.
+- When today and overdue are both zero, that morning gets no
+  notification.
+- The next 7 mornings are prepared ahead and refreshed on every task
+  change, after a sync that changed tasks, at app start and at sign-in.
+  No background library is used, so summaries pause after 7 days without
+  opening the app.
+- Ids are 11 to 24, on a 14-day cycle counted from 1 January 2026.
+  Cancelling an id also removes the notification showing under it, so
+  this morning's summary must not share its id with any of the next
+  seven. Ids by weekday would have shared one.
+- Tapping the summary opens the dashboard.
+- Guests get it on the same terms as reminders. Sign-out and account
+  deletion cancel the pending ones.
+- The day-start check, the "N tasks have rolled over" notification, its
+  per-account marker and the separate 7-day nudge are removed. Ids 0, 1
+  and 2 are only cancelled now, to clear what earlier builds left.
+- Settings keeps Start of my day, the Morning summary switch and Overdue
+  alerts. The summary's own time and the One-week nudge row are gone.
+- Checked on the Redmi on 15 Dec 2026, all nine passed: the Settings
+  rows; 7 summaries pending with 7 different ids; arrival on time with
+  the app closed, with the right text; a tap from closed and from the
+  background opened the dashboard; a summary on screen stayed there
+  after an edit and a completion; the switch cleared and restored the
+  pending ones; none were pending with every task done, or after
+  signing out.
+
 ## Known issues, not fixed
 - The rollover counts pending tasks only. The Dashboard's Overdue card
-  also counts ongoing ones, so the two can differ.
+  also counts ongoing ones, so the two can differ. Fixed; see Morning
+  summary above.
 - Deleting an account leaves its last_rollover_date_<userId> marker in
-  the preferences.
+  the preferences. Fixed; see Morning summary above: no marker is
+  written any more, and one an earlier build stored is never read.
 - Signing in re-arms the day-start alarm, which clears a "Good morning"
-  notification that is on screen.
+  notification that is on screen. Fixed; see Morning summary above.
 - A task finished or deleted on another device leaves an alert that is
   already showing on this one.
 - An alert missed while the phone was off may post late after a reboot.
@@ -517,3 +562,14 @@
   the app reschedules after the due time and before it arrives.
 - Not checked on a device: an all-day task on a future day, and alerts
   with exact-alarm access refused.
+- Without exact-alarm access a summary can arrive late, and a refresh
+  after its time and before it arrives drops it.
+- Tapping the summary while a task sheet is open leaves the sheet on top
+  of the dashboard.
+- Phones that had the app before may still list an empty "Daily
+  Rollover" notification category.
+- The notification header showed the name "app" and the Flutter logo in
+  the debug build.
+- A screen reader may read the Morning summary and Overdue alerts rows
+  as one switch.
+- The nudge icon in settings_pieces.dart is unused.
