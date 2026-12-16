@@ -8,12 +8,15 @@ import 'package:intl/intl.dart';
 
 import '../../models/category.dart';
 import '../../models/task_form_values.dart';
+import '../../providers/calendar_providers.dart'
+    show calendarFirstDay, calendarLastDay;
 import '../../providers/task_providers.dart' show RecurrenceSettings;
 import '../../theme/taskara_metrics.dart';
 import '../../theme/taskara_text.dart';
 import '../../theme/taskara_tokens.dart';
 import '../../widgets/taskara/calendar/category_art.dart';
 import '../../widgets/taskara/frosted_card.dart';
+import '../../widgets/taskara/settings/settings_pieces.dart' show TaskaraSwitch;
 import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/task_tiles.dart' show taskaraTileShadows;
 import '../../widgets/taskara/taskara_shadow.dart';
@@ -32,6 +35,15 @@ final List<int> _starts = [
 ];
 final List<int> _ends = [
   for (var minutes = 0; minutes < _minutesInDay; minutes += _step) minutes,
+];
+
+/// The days the date wheels offer, as [formDayNumber] counts them: those of the
+/// Calendar's date picker.
+final List<int> _days = [
+  for (var day = formDayNumber(calendarFirstDay);
+      day <= formDayNumber(calendarLastDay);
+      day++)
+    day,
 ];
 
 const List<String> _weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -1088,6 +1100,96 @@ class TaskTimePicker extends StatelessWidget {
   }
 }
 
+/// Wheels for the day and the time an event starts or ends, under an "All day"
+/// row for the start. An all-day event has only the day's.
+class EventMomentPicker extends StatelessWidget {
+  const EventMomentPicker({
+    super.key,
+    required this.day,
+    required this.minutes,
+    required this.allDay,
+    this.onAllDay,
+    required this.onDay,
+    required this.onMinutes,
+  });
+
+  final DateTime day;
+
+  /// In minutes after midnight. Not shown for an all-day event.
+  final int? minutes;
+  final bool allDay;
+
+  /// Null for no "All day" row.
+  final ValueChanged<bool>? onAllDay;
+  final ValueChanged<DateTime> onDay;
+  final ValueChanged<int> onMinutes;
+
+  static String _dayLabel(int number) =>
+      DateFormat('EEE d MMM').format(formDayOf(number));
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final onAllDay = this.onAllDay;
+
+    return _PickerBlock(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (onAllDay != null) ...[
+            MergeSemantics(
+              child: SizedBox(
+                height: TaskaraMetrics.taskRepeatWeekdaySize,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'All day',
+                        style: TaskaraText.taskRepeatValue.copyWith(
+                          color: tokens.ink,
+                        ),
+                      ),
+                    ),
+                    TaskaraSwitch(value: allDay, onChanged: onAllDay),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: TaskaraMetrics.detailCardGap),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: TimeWheel(
+                  label: 'Date',
+                  values: _days,
+                  value: formDayNumber(day),
+                  format: _dayLabel,
+                  corrected: true,
+                  onChanged: (number) => onDay(formDayOf(number)),
+                ),
+              ),
+              if (!allDay) ...[
+                const SizedBox(width: TaskaraMetrics.taskPickerWheelGap),
+                Expanded(
+                  child: TimeWheel(
+                    label: 'Time',
+                    values: _ends,
+                    value: minutes,
+                    corrected: true,
+                    onChanged: onMinutes,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A heading over a wheel of times that goes round, with the chosen one in the
 /// middle. A time that is not one of those offered, as a saved one may be, is
 /// on the wheel in its place while it is the chosen one.
@@ -1100,11 +1202,14 @@ class TimeWheel extends StatefulWidget {
     required this.values,
     required this.value,
     required this.onChanged,
+    this.format = _clock,
+    this.corrected = false,
   });
 
   final String label;
 
-  /// The times offered, in minutes after midnight, in order.
+  /// The times offered, in minutes after midnight, in order. With a [format] of
+  /// its own a wheel can offer other numbers, such as days.
   final List<int> values;
 
   /// The time to show; null leaves the wheel where it is.
@@ -1112,6 +1217,17 @@ class TimeWheel extends StatefulWidget {
 
   /// Told when the user turns the wheel to another time.
   final ValueChanged<int> onChanged;
+
+  /// How a row reads.
+  final String Function(int value) format;
+
+  /// Whether [value] may come back other than the wheel was turned to, as an
+  /// end before its start does. The wheel goes to it once it has come to rest.
+  final bool corrected;
+
+  static String _clock(int minutes) =>
+      '${'${minutes ~/ 60}'.padLeft(2, '0')}:'
+      '${'${minutes % 60}'.padLeft(2, '0')}';
 
   @override
   State<TimeWheel> createState() => _TimeWheelState();
@@ -1158,6 +1274,10 @@ class _TimeWheelState extends State<TimeWheel> {
   void _follow() {
     final value = widget.value;
     if (!mounted || !_controller.hasClients || value == null) return;
+    // It is followed when the wheel has come to rest.
+    if (widget.corrected && _controller.position.isScrollingNotifier.value) {
+      return;
+    }
     _show(value);
   }
 
@@ -1166,7 +1286,8 @@ class _TimeWheelState extends State<TimeWheel> {
   void _settle() {
     if (!mounted || !_controller.hasClients) return;
     if (_controller.position.isScrollingNotifier.value) return;
-    _show(_valueAt(_item));
+    final turnedTo = _valueAt(_item);
+    _show(widget.corrected ? widget.value ?? turnedTo : turnedTo);
   }
 
   /// Turns the wheel to [minutes] by the shorter way round, with the times it
@@ -1185,7 +1306,15 @@ class _TimeWheelState extends State<TimeWheel> {
 
   bool _onRest(ScrollEndNotification notification) {
     // Not from inside the notification, as the wheel may have to jump.
-    if (!_following) scheduleMicrotask(_settle);
+    if (_following) return false;
+    if (widget.corrected) {
+      // After the frame, which brings the value that answers the last turn.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _settle())
+        ..ensureVisualUpdate();
+    } else {
+      scheduleMicrotask(_settle);
+    }
     return false;
   }
 
@@ -1208,10 +1337,6 @@ class _TimeWheelState extends State<TimeWheel> {
         curve: Curves.easeOut,
       );
 
-  static String _clock(int minutes) =>
-      '${'${minutes ~/ 60}'.padLeft(2, '0')}:'
-      '${'${minutes % 60}'.padLeft(2, '0')}';
-
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
@@ -1232,9 +1357,9 @@ class _TimeWheelState extends State<TimeWheel> {
         Semantics(
           container: true,
           label: widget.label,
-          value: _clock(_valueAt(_item)),
-          increasedValue: _clock(_valueAt(_item + 1)),
-          decreasedValue: _clock(_valueAt(_item - 1)),
+          value: widget.format(_valueAt(_item)),
+          increasedValue: widget.format(_valueAt(_item + 1)),
+          decreasedValue: widget.format(_valueAt(_item - 1)),
           onIncrease: () => _turn(1),
           onDecrease: () => _turn(-1),
           child: ExcludeSemantics(
@@ -1266,7 +1391,7 @@ class _TimeWheelState extends State<TimeWheel> {
                           final chosen = item == _item;
                           return Center(
                             child: Text(
-                              _clock(_valueAt(item)),
+                              widget.format(_valueAt(item)),
                               maxLines: 1,
                               style: chosen
                                   ? TaskaraText.taskPickerWheelChosen.copyWith(
@@ -1398,10 +1523,14 @@ class TaskReminderPicker extends StatelessWidget {
   const TaskReminderPicker({
     super.key,
     required this.reminderMins,
+    this.note = 'Before the task starts',
     required this.onPick,
   });
 
   final int? reminderMins;
+
+  /// The line under the pills.
+  final String note;
   final ValueChanged<int?> onPick;
 
   /// Three to a row; null is no reminder.
@@ -1443,7 +1572,7 @@ class TaskReminderPicker extends StatelessWidget {
           ],
           const SizedBox(height: TaskaraMetrics.taskPickerNoteTop),
           Text(
-            'Before the task starts',
+            note,
             style: TaskaraText.taskPickerNote.copyWith(color: tokens.mut2),
           ),
         ],

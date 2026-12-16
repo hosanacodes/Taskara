@@ -115,6 +115,16 @@ final _dashboardTasksProvider =
       .watchDashboardTasks(userId, startOfToday);
 });
 
+// Today's events, which move on at midnight as the tasks do.
+final _dashboardEventsProvider =
+    StreamProvider.family<List<Task>, String>((ref, userId) {
+  final startOfToday = ref.watch(dashboardClockProvider
+      .select((now) => DateTime(now.year, now.month, now.day)));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchEventsOfDay(userId, startOfToday);
+});
+
 final _hasAnyTaskProvider = StreamProvider.family<bool, String>((ref, userId) {
   return ref.watch(taskRepositoryProvider).watchHasAnyTask(userId);
 });
@@ -136,24 +146,32 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   final userId = _userId(ref);
   final now = ref.watch(dashboardClockProvider);
   final tasks = ref.watch(_dashboardTasksProvider(userId));
+  final events = ref.watch(_dashboardEventsProvider(userId));
   final hasAnyTask = ref.watch(_hasAnyTaskProvider(userId));
   final recurringWeek = ref.watch(_recurringWeekProvider(userId));
 
-  for (final source in <AsyncValue<Object>>[tasks, hasAnyTask, recurringWeek]) {
+  for (final source in <AsyncValue<Object>>[
+    tasks,
+    events,
+    hasAnyTask,
+    recurringWeek,
+  ]) {
     if (source.hasError) {
       return AsyncError(source.error!, source.stackTrace!);
     }
   }
   final taskList = tasks.value;
+  final eventList = events.value;
   final any = hasAnyTask.value;
   final week = recurringWeek.value;
-  if (taskList == null || any == null || week == null) {
+  if (taskList == null || eventList == null || any == null || week == null) {
     return const AsyncLoading();
   }
   return AsyncData(buildDashboardData(
     taskList,
     now,
     any,
+    events: eventList,
     recurringWeekTasks: week.tasks,
     projectedRecurringDates: week.projected,
   ));
@@ -167,6 +185,52 @@ final taskDetailProvider =
       .watchTaskById(taskId)
       .map((task) => task == null ? null : TaskDetailSnapshot(task));
 });
+
+// ── Repeating events ──────────────────────────────────────────────────────────
+
+/// Creates the next event of each series whose latest one is over, for whoever
+/// the app shows tasks for, and then puts the reminders in step. Never two runs
+/// at once: asked while one is going, it has one more follow it.
+class EventSeriesRunner {
+  EventSeriesRunner(this._ref);
+
+  final Ref _ref;
+  bool _running = false;
+  bool _again = false;
+
+  /// Does nothing while nobody is signed in or a guest. It never throws.
+  Future<void> run() async {
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    try {
+      do {
+        _again = false;
+        await _runOnce();
+      } while (_again);
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<void> _runOnce() async {
+    final auth = _ref.read(authProvider);
+    if (!auth.isAuthenticated && !auth.isGuest) return;
+    try {
+      final created = await _ref
+          .read(taskRepositoryProvider)
+          .createNextEvents(auth.userId ?? 'guest');
+      if (created) await _ref.read(reminderSchedulerProvider).rescheduleAll();
+    } catch (error) {
+      debugPrint('EventSeriesRunner: next events not created: $error');
+    }
+  }
+}
+
+final eventSeriesRunnerProvider =
+    Provider<EventSeriesRunner>(EventSeriesRunner.new);
 
 // ── Action notifier ───────────────────────────────────────────────────────────
 
@@ -241,6 +305,12 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// Soft-delete a task.
   Future<void> deleteTask(String taskId) async {
     await _repo.deleteTask(taskId);
+    await _remind(taskId);
+  }
+
+  /// Soft-delete an event and end its series; the events already over stay.
+  Future<void> deleteEventAndFuture(String taskId) async {
+    await _repo.deleteEventAndFuture(taskId);
     await _remind(taskId);
   }
 

@@ -9,8 +9,8 @@ import '../../../theme/taskara_tokens.dart';
 import 'calendar_morph.dart';
 
 /// The Month view's indigo grid: the weekdays over a row of days for each week
-/// of the month, each day with labels for its tasks. A tap selects a day, and a
-/// swipe moves a month.
+/// of the month, each day with labels for its tasks and events. A tap selects a
+/// day, and a swipe moves a month.
 class MonthGrid extends StatefulWidget {
   const MonthGrid({
     super.key,
@@ -100,17 +100,7 @@ class _MonthGridState extends State<MonthGrid> {
                   const SizedBox(
                     height: TaskaraMetrics.calendarMonthCellSpacing,
                   ),
-                Row(
-                  children: [
-                    for (var i = 0; i < DateTime.daysPerWeek; i++) ...[
-                      if (i > 0)
-                        const SizedBox(
-                          width: TaskaraMetrics.calendarMonthCellSpacing,
-                        ),
-                      Expanded(child: _day(week * DateTime.daysPerWeek + i)),
-                    ],
-                  ],
-                ),
+                _week(week),
               ],
               if (widget.emptyState != null) widget.emptyState!,
             ],
@@ -145,7 +135,103 @@ class _MonthGridState extends State<MonthGrid> {
     );
   }
 
-  Widget _day(int index) {
+  /// One row of days, with the events over several days as bars across them.
+  Widget _week(int week) {
+    final first = week * DateTime.daysPerWeek;
+    final days = widget.days;
+    final labels = days == null || widget.emptyState != null
+        ? null
+        : calendarWeekLabels(
+            days.sublist(first, first + DateTime.daysPerWeek),
+            slots: TaskaraMetrics.calendarMonthMaxLabels,
+          );
+
+    final cells = Row(
+      children: [
+        for (var i = 0; i < DateTime.daysPerWeek; i++) ...[
+          if (i > 0)
+            const SizedBox(width: TaskaraMetrics.calendarMonthCellSpacing),
+          Expanded(child: _day(first + i, labels?[i])),
+        ],
+      ],
+    );
+    final bars = [
+      if (labels != null)
+        for (final (i, cell) in labels.indexed)
+          for (final (slot, entry) in cell.slots.indexed)
+            // Where the event starts, or the row does.
+            if (entry != null &&
+                entry.spanDays > 1 &&
+                (i == 0 || entry.spanDay == 1))
+              (slot: slot, from: i, entry: entry),
+    ];
+
+    return Stack(
+      children: [
+        cells,
+        // The cells under the bars take the taps, and are read out.
+        if (bars.isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    children: [
+                      for (final bar in bars)
+                        _bar(
+                          box.maxWidth,
+                          slot: bar.slot,
+                          from: bar.from,
+                          entry: bar.entry,
+                          // An event from before the grid starts in its first
+                          // cell, as far as the grid shows.
+                          titled: bar.entry.spanDay == 1 || week == 0,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The bar of [entry]'s event, from cell [from] to its last day or the end of
+  /// a row that is [width] wide, level with the labels in [slot].
+  Widget _bar(
+    double width, {
+    required int slot,
+    required int from,
+    required CalendarEntry entry,
+    required bool titled,
+  }) {
+    const spacing = TaskaraMetrics.calendarMonthCellSpacing;
+    const padding = TaskaraMetrics.calendarMonthCellPadding;
+    final step = (width + spacing) / DateTime.daysPerWeek;
+    final left = entry.spanDays - entry.spanDay + 1;
+    final room = DateTime.daysPerWeek - from;
+    final ends = left <= room;
+
+    return Positioned(
+      left: from * step + padding.left,
+      width: (ends ? left : room) * step - spacing - padding.horizontal,
+      top: padding.top +
+          TaskaraMetrics.calendarMonthNumberSize +
+          TaskaraMetrics.calendarMonthCellGap +
+          slot *
+              (TaskaraMetrics.calendarMonthLabelHeight +
+                  TaskaraMetrics.calendarMonthCellGap),
+      child: _Label(
+        entry: entry,
+        titled: titled,
+        roundStart: entry.spanDay == 1,
+        roundEnd: ends,
+      ),
+    );
+  }
+
+  Widget _day(int index, CalendarCellLabels? labels) {
     final date = _date(index);
     final selected = widget.selected;
     final inMonth =
@@ -153,7 +239,8 @@ class _MonthGridState extends State<MonthGrid> {
 
     return _MonthCell(
       date: date,
-      entries: widget.days?[index].entries ?? const [],
+      count: widget.days?[index].totalCount ?? 0,
+      labels: labels,
       selected: date == selected,
       today: date == widget.today,
       inMonth: inMonth,
@@ -164,12 +251,13 @@ class _MonthGridState extends State<MonthGrid> {
   }
 }
 
-/// One day: its number over labels for its first tasks, the open ones before
-/// the done, and a count of the rest. A [bare] one is the number alone.
+/// One day: its number over its labels, and a count of the rest. A [bare] one
+/// is the number alone.
 class _MonthCell extends StatelessWidget {
   const _MonthCell({
     required this.date,
-    required this.entries,
+    required this.count,
+    required this.labels,
     required this.selected,
     required this.today,
     required this.inMonth,
@@ -179,7 +267,12 @@ class _MonthCell extends StatelessWidget {
   });
 
   final DateTime date;
-  final List<CalendarEntry> entries;
+
+  /// How many tasks and events the day has.
+  final int count;
+
+  /// Null for none, and while they load.
+  final CalendarCellLabels? labels;
   final bool selected;
   final bool today;
   final bool inMonth;
@@ -189,15 +282,8 @@ class _MonthCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Both halves keep the day's own order: all day first, then by time.
-    final ordered = [
-      ...entries.where((entry) => !entry.isDone),
-      ...entries.where((entry) => entry.isDone),
-    ];
-    final shown =
-        ordered.take(bare ? 0 : TaskaraMetrics.calendarMonthMaxLabels);
-    final more = bare ? 0 : ordered.length - shown.length;
-    final tasks = switch (entries.length) {
+    final more = labels?.more ?? 0;
+    final tasks = switch (count) {
       0 => 'no tasks',
       1 => '1 task',
       final n => '$n tasks',
@@ -220,9 +306,13 @@ class _MonthCell extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Center(child: _number()),
-          for (final entry in shown) ...[
+          for (final entry in labels?.slots ?? const <CalendarEntry?>[]) ...[
             const SizedBox(height: TaskaraMetrics.calendarMonthCellGap),
-            _label(entry),
+            // The row draws a bar over the room a longer event leaves.
+            if (entry == null || entry.spanDays > 1)
+              const SizedBox(height: TaskaraMetrics.calendarMonthLabelHeight)
+            else
+              _Label(entry: entry, onToday: today),
           ],
           if (more > 0) ...[
             const SizedBox(height: TaskaraMetrics.calendarMonthCellGap),
@@ -287,11 +377,33 @@ class _MonthCell extends StatelessWidget {
       ),
     );
   }
+}
 
-  /// A task's title on a frosted label: white on today's cell, and coral text
-  /// on the frosted one for an overdue task wherever it is.
-  Widget _label(CalendarEntry entry) {
-    final solid = today && !entry.isOverdue;
+/// The title of a task or event on a frosted label: white on today's cell, and
+/// coral text on the frosted one for an overdue task wherever it is.
+///
+/// An event over several days has one as a bar across them.
+class _Label extends StatelessWidget {
+  const _Label({
+    required this.entry,
+    this.onToday = false,
+    this.titled = true,
+    this.roundStart = true,
+    this.roundEnd = true,
+  });
+
+  final CalendarEntry entry;
+  final bool onToday;
+  final bool titled;
+
+  /// Whether the entry starts, or ends, at that end of the label. Where an
+  /// event goes on in another row the end is square.
+  final bool roundStart;
+  final bool roundEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final solid = onToday && !entry.isOverdue;
     final Color text;
     if (entry.isOverdue) {
       text = TaskaraAccents.monthOverdueLabelText;
@@ -300,59 +412,62 @@ class _MonthCell extends StatelessWidget {
     } else {
       text = TaskaraAccents.monthLabelText;
     }
+    Radius corner(bool round) =>
+        Radius.circular(round ? TaskaraMetrics.calendarMonthLabelRadius : 0);
 
     // The clip is the label's own edge, so the title runs on to it.
     final label = ClipRRect(
-      borderRadius: BorderRadius.circular(
-        TaskaraMetrics.calendarMonthLabelRadius,
+      borderRadius: BorderRadius.horizontal(
+        left: corner(roundStart),
+        right: corner(roundEnd),
       ),
       child: ColoredBox(
         color:
             solid ? TaskaraAccents.heroText : TaskaraAccents.monthLabelFill,
         child: _line(
           height: TaskaraMetrics.calendarMonthLabelHeight,
-          text: entry.task.title,
+          text: titled ? entry.task.title : '',
           style: TaskaraText.calendarMonthLabel.copyWith(color: text),
         ),
       ),
     );
 
-    return entry.isDone
+    return entry.isDone || entry.isEnded
         ? Opacity(
             opacity: TaskaraMetrics.calendarMonthDoneOpacity,
             child: label,
           )
         : label;
   }
+}
 
-  /// One line of small text in a box of a fixed height, cut off without an
-  /// ellipsis. The box keeps its height at a larger font size.
-  Widget _line({
-    required double height,
-    required String text,
-    required TextStyle style,
-  }) {
-    return SizedBox(
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.only(
-          left: TaskaraMetrics.calendarMonthLabelInset,
-        ),
-        child: OverflowBox(
-          alignment: Alignment.centerLeft,
-          minWidth: 0,
-          maxWidth: double.infinity,
-          minHeight: 0,
-          maxHeight: double.infinity,
-          child: Text(
-            text,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-            style: style,
-          ),
+/// One line of small text in a box of a fixed height, cut off without an
+/// ellipsis. The box keeps its height at a larger font size.
+Widget _line({
+  required double height,
+  required String text,
+  required TextStyle style,
+}) {
+  return SizedBox(
+    height: height,
+    child: Padding(
+      padding: const EdgeInsets.only(
+        left: TaskaraMetrics.calendarMonthLabelInset,
+      ),
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: 0,
+        maxWidth: double.infinity,
+        minHeight: 0,
+        maxHeight: double.infinity,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+          style: style,
         ),
       ),
-    );
-  }
+    ),
+  );
 }

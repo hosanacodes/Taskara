@@ -208,6 +208,26 @@ void main() {
     expect(next.startAt, DateTime(2026, 1, 7, 8));
   });
 
+  test('an event keeps its kind and location, and end_at its gap', () {
+    final next = nextRecurringTask(
+      completed: done(dueAt: DateTime(2026, 1, 5, 9)).copyWith(
+        kind: 'event',
+        endAt: DateTime(2026, 1, 5, 10, 30),
+        eventAllDay: true,
+        location: 'Library',
+      ),
+      rule: rule('daily', interval: 2),
+      existingCount: 1,
+      now: DateTime(2026, 1, 5, 11),
+      newId: ids(),
+    );
+    expect(next!.kind, 'event');
+    expect(next.location, 'Library');
+    expect(next.eventAllDay, isTrue);
+    expect(next.dueAt, DateTime(2026, 1, 7, 9));
+    expect(next.endAt, DateTime(2026, 1, 7, 10, 30));
+  });
+
   test('a new pending task with the same details, subtasks unchecked', () {
     final now = DateTime(2026, 1, 5, 10);
     final next = nextRecurringTask(
@@ -244,6 +264,7 @@ void main() {
     expect(next.status, 'pending');
     expect(next.completedAt, isNull);
     expect(next.startAt, isNull);
+    expect(next.endAt, isNull);
     expect(next.isRecurring, isTrue);
     expect(next.recurrenceId, 'rule-1');
     expect(

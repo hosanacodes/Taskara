@@ -10,6 +10,8 @@ import 'package:taskara/models/task_detail_data.dart';
 import 'package:taskara/providers/category_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/screens/task/task_detail_screen.dart';
+import 'package:taskara/screens/task/task_form_pickers.dart'
+    show reminderLeadLabel;
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
@@ -19,7 +21,8 @@ import 'package:taskara/widgets/taskara/sheet/sheet_pieces.dart';
 import 'package:taskara/widgets/taskara/sheet/taskara_sheet.dart';
 
 /// A task in a tall sheet: what it is, when, its notes, sub-tasks and tags,
-/// over the actions that move it on.
+/// over the actions that move it on. An event's sheet is as tall as what it
+/// says, and has no actions.
 class TaskDetailSheet extends ConsumerStatefulWidget {
   const TaskDetailSheet({super.key, required this.taskId});
 
@@ -40,6 +43,10 @@ class TaskDetailSheet extends ConsumerStatefulWidget {
 class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
   /// True while a status change is being saved.
   bool _saving = false;
+
+  /// The event last shown. It stays while the sheet closes after it is deleted,
+  /// so that the sheet keeps its height on the way out.
+  Task? _event;
 
   Future<void> _setStatus(String status) async {
     if (_saving) return;
@@ -70,7 +77,9 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
       if (next.hasValue && next.value == null) _close();
     });
 
-    final task = ref.watch(provider).value?.task;
+    final read = ref.watch(provider).value?.task;
+    if (read != null) _event = read.isEvent ? read : null;
+    final task = read ?? _event;
     // Loading, failed or gone: the sheet alone.
     if (task == null) return const TaskaraSheet();
 
@@ -83,6 +92,18 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
     final notes = task.description?.trim() ?? '';
     final notifier = ref.read(taskNotifierProvider.notifier);
     void edit() => openTaskEditFromSheet(context, task.id);
+    void delete() => showTaskDeleteSheet(context, ref, task);
+
+    if (!detailHasActions(task)) {
+      return _EventSheet(
+        event: task,
+        now: now,
+        category: category,
+        notes: notes,
+        onEdit: edit,
+        onDelete: delete,
+      );
+    }
 
     // A done task is only shown: nothing in it invites adding.
     final open = !task.isDone;
@@ -105,7 +126,7 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
               task: task,
               category: category,
               onEdit: edit,
-              onDelete: () => showTaskDeleteSheet(context, ref, task),
+              onDelete: delete,
             ),
             Padding(
               padding: const EdgeInsets.only(
@@ -134,23 +155,7 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
                       onAdd: (title) => notifier.addSubtask(task.id, title),
                     ),
                   ],
-                  if (task.tags.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        TaskaraMetrics.detailInset,
-                        TaskaraMetrics.detailCardGap,
-                        TaskaraMetrics.detailInset,
-                        0,
-                      ),
-                      child: Wrap(
-                        spacing: TaskaraMetrics.detailTagGap,
-                        runSpacing: TaskaraMetrics.detailTagGap,
-                        children: [
-                          for (final tag in task.tags)
-                            TagPill(label: '#${tag.name}'),
-                        ],
-                      ),
-                    ),
+                  if (task.tags.isNotEmpty) _Tags(task: task),
                   // Room to scroll the sub-task field clear of the keyboard.
                   SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
                 ],
@@ -158,6 +163,120 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// An event: what it is, when and where, its notes and its tags.
+class _EventSheet extends StatelessWidget {
+  const _EventSheet({
+    required this.event,
+    required this.now,
+    required this.category,
+    required this.notes,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Task event;
+  final DateTime now;
+  final Category? category;
+
+  /// Trimmed; empty for none.
+  final String notes;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final location = event.location?.trim() ?? '';
+    // The sheet's own height over its content: the line and the handle.
+    const above = TaskaraMetrics.sheetTopLineWidth +
+        TaskaraMetrics.sheetHandleTop +
+        TaskaraMetrics.sheetHandleHeight;
+
+    return TaskaraSheet.short(
+      child: ConstrainedBox(
+        // No taller than a task's sheet; what is longer scrolls.
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height -
+              TaskaraMetrics.sheetTop -
+              above,
+        ),
+        child: SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            TaskaraMetrics.sheetSidePadding,
+            TaskaraMetrics.sheetContentTop,
+            TaskaraMetrics.sheetSidePadding,
+            TaskaraMetrics.detailEventBottomPadding +
+                MediaQuery.viewPaddingOf(context).bottom,
+          ),
+          child: _Bleed(
+            right: TaskaraMetrics.detailHeaderBleed,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Header(
+                  task: event,
+                  category: category,
+                  onEdit: onEdit,
+                  onDelete: onDelete,
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(
+                    right: TaskaraMetrics.detailHeaderBleed,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Title(task: event, now: now, category: category),
+                      const SizedBox(height: TaskaraMetrics.detailCardGap),
+                      _DetailsCard(task: event, now: now),
+                      if (location.isNotEmpty) ...[
+                        const SizedBox(height: TaskaraMetrics.detailCardGap),
+                        _LocationCard(location: location),
+                      ],
+                      if (notes.isNotEmpty) ...[
+                        const SizedBox(height: TaskaraMetrics.detailCardGap),
+                        _NotesCard(notes: notes),
+                      ],
+                      if (event.tags.isNotEmpty) _Tags(task: event),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tags extends StatelessWidget {
+  const _Tags({required this.task});
+
+  final Task task;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        TaskaraMetrics.detailInset,
+        TaskaraMetrics.detailCardGap,
+        TaskaraMetrics.detailInset,
+        0,
+      ),
+      child: Wrap(
+        spacing: TaskaraMetrics.detailTagGap,
+        runSpacing: TaskaraMetrics.detailTagGap,
+        children: [
+          for (final tag in task.tags) TagPill(label: '#${tag.name}'),
+        ],
       ),
     );
   }
@@ -228,6 +347,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final art = categoryArtFor(category, fallback: tokens.indt);
+    final noun = task.isEvent ? 'event' : 'task';
 
     return Padding(
       padding: const EdgeInsets.only(left: TaskaraMetrics.detailInset),
@@ -235,16 +355,20 @@ class _Header extends StatelessWidget {
         children: [
           Opacity(
             opacity: task.isDone ? TaskaraMetrics.detailDoneOpacity : 1,
-            child: SheetArtTile(kind: art.kind, color: art.color),
+            child: SheetArtTile(
+              kind: art.kind,
+              color: art.color,
+              tinted: task.isEvent,
+            ),
           ),
           const Spacer(),
           SheetIconButton(
             onTap: onEdit,
-            icon: const SheetIcon(SheetIconKind.pencil, label: 'Edit task'),
+            icon: SheetIcon(SheetIconKind.pencil, label: 'Edit $noun'),
           ),
           SheetIconButton(
             onTap: onDelete,
-            icon: const SheetIcon(SheetIconKind.bin, label: 'Delete task'),
+            icon: SheetIcon(SheetIconKind.bin, label: 'Delete $noun'),
           ),
         ],
       ),
@@ -326,7 +450,8 @@ class _Title extends StatelessWidget {
   }
 }
 
-/// When the task is due, over its duration, priority and repeat.
+/// When the task is due, over its duration, priority and repeat. For an event,
+/// when it is, over its length, repeat and reminder.
 class _DetailsCard extends StatelessWidget {
   const _DetailsCard({required this.task, required this.now});
 
@@ -336,7 +461,18 @@ class _DetailsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final time = detailTimeLabel(task);
+    final (date, time) = task.isEvent
+        ? detailEventWhen(task, now)
+        : (detailDateLabel(task, now), detailTimeLabel(task));
+    final reminder = task.reminderMins;
+    final start = task.dueAt;
+    final end = task.endAt;
+    // First to last day, which is too long for half of the row.
+    final isRange = task.isEvent &&
+        task.isAllDay &&
+        start != null &&
+        end != null &&
+        end.isAfter(start);
     // "No date set" is drawn weaker than a date.
     final when = TaskaraText.detailWhen.copyWith(
       color: task.dueAt == null ? tokens.mut2 : tokens.ink,
@@ -384,8 +520,9 @@ class _DetailsCard extends StatelessWidget {
                   const SizedBox(height: TaskaraMetrics.detailWhenValueTop),
                   _Columns(
                     line: tokens.btnline,
+                    fitFirst: isRange,
                     children: [
-                      _OneLine(detailDateLabel(task, now), style: when),
+                      _OneLine(date, style: when),
                       if (time != null) _OneLine(time, style: when),
                     ],
                   ),
@@ -402,11 +539,28 @@ class _DetailsCard extends StatelessWidget {
               ),
               child: _Columns(
                 line: tokens.btnline,
-                children: [
-                  _Fact(label: 'Duration', value: detailDurationLabel(task)),
-                  _Fact(label: 'Priority', value: detailPriorityLabel(task)),
-                  _Fact(label: 'Repeats', value: detailRepeatLabel(task)),
-                ],
+                children: task.isEvent
+                    ? [
+                        _Fact(label: 'Length', value: detailEventLength(task)),
+                        _Fact(label: 'Repeats', value: detailRepeatLabel(task)),
+                        _Fact(
+                          label: 'Reminder',
+                          value: reminder == null
+                              ? 'None'
+                              : reminderLeadLabel(reminder),
+                        ),
+                      ]
+                    : [
+                        _Fact(
+                          label: 'Duration',
+                          value: detailDurationLabel(task),
+                        ),
+                        _Fact(
+                          label: 'Priority',
+                          value: detailPriorityLabel(task),
+                        ),
+                        _Fact(label: 'Repeats', value: detailRepeatLabel(task)),
+                      ],
               ),
             ),
           ],
@@ -418,13 +572,22 @@ class _DetailsCard extends StatelessWidget {
 
 /// Equal columns, each after the first behind an upright hairline.
 class _Columns extends StatelessWidget {
-  const _Columns({required this.line, required this.children});
+  const _Columns({
+    required this.line,
+    this.fitFirst = false,
+    required this.children,
+  });
 
   final Color line;
+
+  /// Whether the first column is as wide as what it holds, with the same space
+  /// on both sides of the hairline, and the second takes the rest.
+  final bool fitFirst;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
+    if (fitFirst) return _fitted();
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -436,6 +599,23 @@ class _Columns extends StatelessWidget {
             ],
             Expanded(child: child),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _fitted() {
+    final [first, second] = children;
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(child: first),
+          const SizedBox(width: TaskaraMetrics.detailColumnInset),
+          Container(width: TaskaraMetrics.detailHairline, color: line),
+          const SizedBox(width: TaskaraMetrics.detailColumnInset),
+          second,
         ],
       ),
     );
@@ -482,10 +662,43 @@ class _OneLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.centerLeft,
+      // Takes the column's width when that is set, and the text's when not.
+      widthFactor: 1,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
         child: Text(text, maxLines: 1, style: style),
+      ),
+    );
+  }
+}
+
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({required this.location});
+
+  final String location;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return FrostedCard(
+      radius: TaskaraMetrics.detailCardRadius,
+      padding: TaskaraMetrics.detailNotesPadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Location',
+            style: TaskaraText.detailCardHeading.copyWith(color: tokens.mut),
+          ),
+          const SizedBox(height: TaskaraMetrics.taskFormNotesTextTop),
+          Text(
+            location,
+            style: TaskaraText.detailSubtask.copyWith(color: tokens.ink),
+          ),
+        ],
       ),
     );
   }

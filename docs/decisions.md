@@ -66,7 +66,8 @@
   2026-12-15, Morning summary.
 - The time picker's text-input mode crashes (reported, not
   reproduced).
-- test/widget_test.dart is the broken Flutter template.
+- test/widget_test.dart was the broken Flutter template. Removed on
+  2026-12-11.
 
 # Decisions - 2026-12-07
 
@@ -239,7 +240,7 @@
 - Search keeps listing a task deleted from the full page until the
   query changes.
 - TaskRepository.createTask and updateTask are used only by tests.
-- test/widget_test.dart does not compile.
+- test/widget_test.dart did not compile. Removed on 2026-12-11.
 
 ## Deploy order
 - The backend must be deployed before an app build from this branch
@@ -665,3 +666,78 @@
   "Battery saver (recommended)" and "Pause app activity if unused" is on.
   The phone says the last one can stop notifications from an unused app.
 - The release APK was signed with the debug key.
+
+# Decisions - 2026-12-16
+
+## Events
+- An event is a task record with kind "event". The phone and the server
+  gained four fields: kind, end_at, is_all_day and location. Drift schema
+  5; backend migration 430bf71ed3dd.
+- A timed event keeps its start in due_at and its end in end_at. An
+  all-day event has is_all_day true, due_at at local midnight of its first
+  day and end_at at local midnight of its last day.
+- Tasks keep the midnight rule for all day. In Dart the stored flag is
+  Task.eventAllDay; Task.isAllDay is the getter both kinds use.
+- In a sync update, a field missing from the payload leaves the stored
+  value, on the server and on pull. A present null clears end_at and
+  location and makes is_all_day false. A null or unknown kind leaves the
+  server's stored kind; on pull a null kind reads as "task".
+- The app keeps events pending and ignores a status change for one. The
+  server does not enforce this.
+- Events are never overdue and get no missed-task alert. They keep
+  reminders.
+- Events are not counted on the dashboard and its hero cards, in the week
+  counts, in the morning summary, or on Search's status and category
+  tiles.
+- The Calendar shows an event on every day it covers. The dashboard's
+  Today card lists events covering today, uncounted. Search finds them
+  through the Events tile and by typing; a status or priority filter
+  leaves them out.
+- An event's tile is filled with its category's tint, indigo with no
+  category, and has no circle. An ended event fades as a whole, with no
+  strike-through.
+- Month grid labels and bars for events are drawn like task labels.
+  Dashboard and Search rows show the category and the time only, under the
+  title.
+
+## Repeating events
+- When the latest event of a series has ended, the app creates the next
+  one and keeps the ended one. An occurrence under way is taken; missed
+  ones are skipped.
+- The new event's id is a UUID v5 from the rule and the start in UTC, so
+  devices agree. Nothing is created when that id exists, deleted or not.
+- Its created and updated times are the moment the one before it ended, so
+  an edit on one device is newer than another device's creating it.
+- This runs when the user is known, on return to the app, each minute while
+  it is open, and after a sync.
+- "This and all future events" deletes the event and turns repeat off on
+  the series' other rows. An ended event is deleted alone, with no choice.
+- Coming events are projected in the Calendar from the series' latest row,
+  while it repeats and has not ended. Tapping one opens the real event.
+- Checked on the Redmi on 16 Dec 2026, all passed: the next event appeared
+  within about a minute and only once, also after a restart; coming days
+  showed in Week and Month; a daily all-day event got no second row the
+  same day; "This and all future events" stopped the series.
+
+## Known issues, not fixed
+- Nothing runs while the app is closed, so a next event and its reminder
+  wait for the app to be opened.
+- Moving a coming event to an earlier day can skip the day it left.
+- Devices in different time zones can derive different ids for the same
+  occurrence: when the start falls on another weekday or day of the month
+  there (weekly on chosen days, monthly), or when one zone changes its
+  clocks. It is likeliest for all-day events, which start at midnight.
+- Two devices syncing one series was not tested on devices.
+- The Today card shows three rows, so ended events can push later items
+  off it.
+- REST PATCH /tasks/{id} with is_all_day null fails. The app does not use
+  that route.
+- Export has no kind, end_at or location, so an event reads as a task. Its
+  all_day value is right.
+- The Calendar's screen-reader labels count events as tasks.
+- The test "titleMatchRanges finds the query whatever its case or the
+  title's" fails. It predates this work.
+
+## Deploy order
+- The next backend deploy also runs 430bf71ed3dd, after a7c3e19d5b42,
+  c4d8f2a61b93, 2d4fcc40c9b9 and 9f1c6b2e4a87.

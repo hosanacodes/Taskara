@@ -268,6 +268,203 @@ void main() {
     });
   });
 
+  group('event', () {
+    EventTimes timed(DateTime start, DateTime end) => EventTimes(
+          startDay: start,
+          startMinutes: start.hour * 60 + start.minute,
+          endDay: end,
+          endMinutes: end.hour * 60 + end.minute,
+        );
+    final lunch = timed(DateTime(2027, 3, 5, 13), DateTime(2027, 3, 5, 14, 30));
+
+    /// What is stored of it: due_at, end_at and is_all_day.
+    (DateTime?, DateTime?, bool) stored(EventTimes event) {
+      final values = TaskFormValues(title: 'A', event: event);
+      expect(values.kind, 'event');
+      return (values.dueAt, values.endAt, values.eventAllDay);
+    }
+
+    test('a task has no end and is none', () {
+      final values = TaskFormValues(title: 'A', date: DateTime(2027, 3, 5));
+
+      expect(values.kind, 'task');
+      expect(values.endAt, isNull);
+      expect(values.eventAllDay, isFalse);
+    });
+
+    test('a timed event is stored with its start and end', () {
+      expect(
+        stored(lunch),
+        (DateTime(2027, 3, 5, 13), DateTime(2027, 3, 5, 14, 30), false),
+      );
+    });
+
+    test('a one-day all-day event is stored at the midnight of its day', () {
+      final day = DateTime(2027, 3, 5);
+
+      expect(stored(lunch.withAllDay(true)), (day, day, true));
+    });
+
+    test('a three-day all-day event ends at the midnight of its last day', () {
+      final event =
+          lunch.withAllDay(true).endingAt(day: DateTime(2027, 3, 7));
+
+      expect(
+        stored(event),
+        (DateTime(2027, 3, 5), DateTime(2027, 3, 7), true),
+      );
+    });
+
+    /// [event] saved, then read back as the edit form does.
+    TaskFormValues reread(TaskFormValues event) {
+      final created = DateTime(2027, 1, 1, 8);
+      return TaskFormValues.fromTask(
+        Task(
+          id: 'e',
+          userId: 'u',
+          title: event.title,
+          status: 'pending',
+          priority: 'medium',
+          kind: event.kind,
+          dueAt: event.dueAt?.toUtc(),
+          endAt: event.endAt?.toUtc(),
+          eventAllDay: event.eventAllDay,
+          location: event.location,
+          reminderMins: event.reminderMins,
+          isRecurring: false,
+          createdAt: created,
+          updatedAt: created,
+        ),
+        null,
+      );
+    }
+
+    test('fromTask reads a timed event as it was saved', () {
+      final saved = TaskFormValues(
+        title: 'Lunch',
+        event: lunch,
+        location: 'Java House',
+        reminderMins: 15,
+      );
+      final back = reread(saved);
+
+      expect(back.kind, 'event');
+      expect(back.event, lunch);
+      expect(back.location, 'Java House');
+      expect(back.reminderMins, 15);
+      expect(
+        (back.dueAt, back.endAt, back.eventAllDay),
+        (saved.dueAt, saved.endAt, false),
+      );
+      expect(back.sameEventAs(saved), isTrue);
+    });
+
+    test('fromTask reads a three-day all-day event as it was saved', () {
+      final saved = TaskFormValues(
+        title: 'Conference',
+        event: lunch.withAllDay(true).endingAt(day: DateTime(2027, 3, 7)),
+      );
+      final back = reread(saved);
+
+      expect(back.event!.startDay, DateTime(2027, 3, 5));
+      expect(back.event!.endDay, DateTime(2027, 3, 7));
+      expect(
+        (back.dueAt, back.endAt, back.eventAllDay),
+        (DateTime(2027, 3, 5), DateTime(2027, 3, 7), true),
+      );
+      expect(back.sameEventAs(saved), isTrue);
+    });
+
+    test('moving the start keeps the length', () {
+      final later = lunch.startingAt(minutes: 23 * 60);
+      expect(later.start, DateTime(2027, 3, 5, 23));
+      expect(later.end, DateTime(2027, 3, 6, 0, 30));
+
+      final moved = later.startingAt(day: DateTime(2027, 2, 28));
+      expect(moved.start, DateTime(2027, 2, 28, 23));
+      expect(moved.end, DateTime(2027, 3, 1, 0, 30));
+
+      final days = lunch
+          .withAllDay(true)
+          .endingAt(day: DateTime(2027, 3, 7))
+          .startingAt(day: DateTime(2027, 3, 30));
+      expect(days.start, DateTime(2027, 3, 30));
+      expect(days.end, DateTime(2027, 4, 1));
+    });
+
+    test('an end at or before the start snaps to 15 minutes after it', () {
+      final snapped = DateTime(2027, 3, 5, 13, 15);
+
+      expect(lunch.endingAt(minutes: 13 * 60).end, snapped);
+      expect(lunch.endingAt(minutes: 9 * 60).end, snapped);
+      expect(lunch.endingAt(day: DateTime(2027, 3, 4)).end, snapped);
+      expect(lunch.endingAt(minutes: 13 * 60 + 15).end, snapped);
+
+      final late = timed(DateTime(2027, 3, 5, 23, 45), DateTime(2027, 3, 6, 1));
+      expect(
+        late.endingAt(day: DateTime(2027, 3, 5)).end,
+        DateTime(2027, 3, 6),
+      );
+    });
+
+    test('an all-day end before the start snaps to the first day', () {
+      final event =
+          lunch.withAllDay(true).endingAt(day: DateTime(2027, 3, 1));
+
+      expect(event.end, DateTime(2027, 3, 5));
+    });
+
+    test('turning all day off brings the times back on the dates', () {
+      final event = lunch
+          .withAllDay(true)
+          .startingAt(day: DateTime(2027, 3, 8))
+          .endingAt(day: DateTime(2027, 3, 9))
+          .withAllDay(false);
+
+      expect(event.start, DateTime(2027, 3, 8, 13));
+      expect(event.end, DateTime(2027, 3, 9, 14, 30));
+      expect(lunch.withAllDay(true).withAllDay(false), lunch);
+    });
+
+    test('turning all day off with no times gives 09:00 to 10:00', () {
+      final event = EventTimes(
+        startDay: DateTime(2027, 3, 5),
+        endDay: DateTime(2027, 3, 6),
+        allDay: true,
+      ).withAllDay(false);
+
+      expect(event.start, DateTime(2027, 3, 5, 9));
+      expect(event.end, DateTime(2027, 3, 6, 10));
+    });
+
+    test('opens at the next full hour of the day, for an hour', () {
+      final now = DateTime(2027, 3, 5, 12, 20);
+      final today = EventTimes.opening(null, now);
+      final other = EventTimes.opening(DateTime(2027, 3, 9), now);
+
+      expect(today.start, DateTime(2027, 3, 5, 13));
+      expect(today.end, DateTime(2027, 3, 5, 14));
+      expect(today.allDay, isFalse);
+      expect(other.start, DateTime(2027, 3, 9, 13));
+      expect(other.end, DateTime(2027, 3, 9, 14));
+    });
+
+    test('late in the evening it opens at midnight', () {
+      final now = DateTime(2027, 3, 5, 23, 20);
+
+      // Today's next hour is tomorrow; another day is not left.
+      expect(EventTimes.opening(now, now).start, DateTime(2027, 3, 6));
+      expect(
+        EventTimes.opening(DateTime(2027, 3, 9), now).start,
+        DateTime(2027, 3, 9),
+      );
+      expect(
+        EventTimes.opening(null, DateTime(2027, 3, 5, 22, 20)).end,
+        DateTime(2027, 3, 6),
+      );
+    });
+  });
+
   group('cleanTagName', () {
     test('trims, strips the leading # and lower-cases', () {
       expect(cleanTagName('  #Work '), 'work');

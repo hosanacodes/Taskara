@@ -21,8 +21,19 @@ class Task {
   final String? description;
   final String status;
   final String priority;
+
+  /// 'task' or 'event'.
+  final String kind;
   final DateTime? startAt;
   final DateTime? dueAt;
+
+  /// When an event ends.
+  final DateTime? endAt;
+
+  /// Whether this is stored as an all-day event. [isAllDay] follows it for an
+  /// event and goes by the due time for a task.
+  final bool eventAllDay;
+  final String? location;
   final int? durationMins;
 
   /// Minutes before the start that the user is reminded; null for no
@@ -46,8 +57,12 @@ class Task {
     this.description,
     required this.status,
     required this.priority,
+    this.kind = 'task',
     this.startAt,
     this.dueAt,
+    this.endAt,
+    this.eventAllDay = false,
+    this.location,
     this.durationMins,
     this.reminderMins,
     this.categoryId,
@@ -67,9 +82,12 @@ class Task {
   bool get isPending => status == 'pending';
   bool get isOngoing => status == 'ongoing';
   bool get isDone    => status == 'done';
+  bool get isEvent   => kind == 'event';
 
-  /// A task due at exactly local 00:00 has a due day but no due time.
+  /// A task due at exactly local 00:00 has a due day but no due time. An event
+  /// goes by [eventAllDay] instead.
   bool get isAllDay {
+    if (isEvent) return eventAllDay;
     final due = dueAt?.toLocal();
     if (due == null) return false;
     return due.hour == 0 &&
@@ -80,13 +98,28 @@ class Task {
   }
 
   /// An all-day task is overdue once its due day has ended; a timed task once
-  /// its due time has passed. Done tasks are never overdue.
+  /// its due time has passed. Done tasks and events are never overdue.
   bool get isOverdue {
-    if (isDone || dueAt == null) return false;
+    if (isEvent || isDone || dueAt == null) return false;
     final now = DateTime.now();
     if (!isAllDay) return dueAt!.isBefore(now);
     final due = dueAt!.toLocal();
     return due.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  /// The moment an event is over, in local time: a timed one's end, or its
+  /// start when it has none; the midnight after an all-day one's last day. Null
+  /// for a task.
+  DateTime? get eventOverAt {
+    final end = (endAt ?? dueAt)?.toLocal();
+    if (!isEvent || end == null) return null;
+    return eventAllDay ? DateTime(end.year, end.month, end.day + 1) : end;
+  }
+
+  /// Whether an event is over at [now]. Never for a task.
+  bool hasEnded(DateTime now) {
+    final over = eventOverAt;
+    return over != null && !now.isBefore(over);
   }
 
   int get daysOverdue {
@@ -135,12 +168,18 @@ class Task {
       description: row.description,
       status: row.status,
       priority: row.priority,
+      kind: row.kind,
       startAt: row.startAt != null
           ? DateTime.fromMillisecondsSinceEpoch(row.startAt!)
           : null,
       dueAt: row.dueAt != null
           ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
           : null,
+      endAt: row.endAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.endAt!)
+          : null,
+      eventAllDay: row.isAllDay,
+      location: row.location,
       durationMins: row.durationMins,
       reminderMins: row.reminderMins,
       categoryId: row.categoryId,
@@ -170,12 +209,18 @@ class Task {
       description: json['description'] as String?,
       status: json['status'] as String? ?? 'pending',
       priority: json['priority'] as String? ?? 'medium',
+      kind: json['kind'] as String? ?? 'task',
       startAt: json['start_at'] != null
           ? DateTime.parse(json['start_at'] as String)
           : null,
       dueAt: json['due_at'] != null
           ? DateTime.parse(json['due_at'] as String)
           : null,
+      endAt: json['end_at'] != null
+          ? DateTime.parse(json['end_at'] as String)
+          : null,
+      eventAllDay: json['is_all_day'] as bool? ?? false,
+      location: json['location'] as String?,
       durationMins: json['duration_mins'] as int?,
       reminderMins: validReminderMins(json['reminder_mins']),
       categoryId: json['category_id'] as String?,
@@ -210,9 +255,13 @@ class Task {
       'description': description,
       'status': status,
       'priority': priority,
+      'kind': kind,
       // Times go to the server in UTC with a zone marker.
       'start_at': startAt?.toUtc().toIso8601String(),
       'due_at': dueAt?.toUtc().toIso8601String(),
+      'end_at': endAt?.toUtc().toIso8601String(),
+      'is_all_day': eventAllDay,
+      'location': location,
       'duration_mins': durationMins,
       // Always sent, so that no reminder reaches the server as a null.
       'reminder_mins': reminderMins,
@@ -235,8 +284,12 @@ class Task {
     String? description,
     String? status,
     String? priority,
+    String? kind,
     DateTime? startAt,
     DateTime? dueAt,
+    DateTime? endAt,
+    bool? eventAllDay,
+    String? location,
     int? durationMins,
     int? reminderMins,
     String? categoryId,
@@ -257,8 +310,12 @@ class Task {
       description: description ?? this.description,
       status: status ?? this.status,
       priority: priority ?? this.priority,
+      kind: kind ?? this.kind,
       startAt: startAt ?? this.startAt,
       dueAt: dueAt ?? this.dueAt,
+      endAt: endAt ?? this.endAt,
+      eventAllDay: eventAllDay ?? this.eventAllDay,
+      location: location ?? this.location,
       durationMins: durationMins ?? this.durationMins,
       reminderMins: reminderMins ?? this.reminderMins,
       categoryId: categoryId ?? this.categoryId,

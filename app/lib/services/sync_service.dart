@@ -422,7 +422,7 @@ class SyncService {
       }
 
       final owner = _owner(r['user_id'], local?.userId, userId);
-      final companion = _taskCompanion(r, owner).copyWith(
+      final companion = _taskCompanion(r, owner, local).copyWith(
         deletedAt: Value(local?.deletedAt),
         syncedAt:  Value(local?.syncedAt),
         // A server copy with no recurrence_id never blanks the local link.
@@ -507,7 +507,14 @@ class SyncService {
 
   // ── Companion builders ────────────────────────────────────────────────────
 
-  TasksTableCompanion _taskCompanion(Map<String, dynamic> r, String owner) {
+  /// An event field the server copy has no key for (a server from before
+  /// events) keeps the value of [local], the row on this device; a null end or
+  /// location clears it.
+  TasksTableCompanion _taskCompanion(
+    Map<String, dynamic> r,
+    String owner,
+    TaskRow? local,
+  ) {
     return TasksTableCompanion(
       id:           Value(r['id'] as String),
       userId:       Value(owner),
@@ -515,8 +522,12 @@ class SyncService {
       description:  Value(r['description'] as String?),
       status:       Value(r['status'] as String? ?? 'pending'),
       priority:     Value(r['priority'] as String? ?? 'medium'),
+      kind:         Value((r.containsKey('kind') ? r['kind'] as String? : local?.kind) ?? 'task'),
       startAt:      Value(_parseMs(r['start_at'])),
       dueAt:        Value(_parseMs(r['due_at'])),
+      endAt:        Value(r.containsKey('end_at') ? _parseMs(r['end_at']) : local?.endAt),
+      isAllDay:     Value((r.containsKey('is_all_day') ? r['is_all_day'] as bool? : local?.isAllDay) ?? false),
+      location:     Value(r.containsKey('location') ? r['location'] as String? : local?.location),
       durationMins: Value(r['duration_mins'] as int?),
       reminderMins: Value(validReminderMins(r['reminder_mins'])),
       categoryId:   Value(r['category_id'] as String?),

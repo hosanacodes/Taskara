@@ -39,7 +39,8 @@ DateTime? overdueAlertTime(Task task, DateTime now) {
 ///
 /// A timed task says when it starts, as "Starts at 10:30" on the day of the
 /// notification and as "Starts Fri 11 Dec at 10:30" on any other. An all-day
-/// task says "Due today" on its day and "Due Fri 11 Dec" before it.
+/// task says "Due today" on its day and "Due Fri 11 Dec" before it, and an
+/// all-day event "All day today" and "All day on Fri 11 Dec".
 String reminderBody(Task task, DateTime fireTime) {
   final due = task.dueAt?.toLocal();
   if (due == null) return '';
@@ -49,6 +50,9 @@ String reminderBody(Task task, DateTime fireTime) {
       due.year == fire.year && due.month == fire.month && due.day == fire.day;
 
   if (task.isAllDay) {
+    if (task.isEvent) {
+      return sameDay ? 'All day today' : 'All day on ${_dayLabel(due)}';
+    }
     return sameDay ? 'Due today' : 'Due ${_dayLabel(due)}';
   }
   final time = '${_two(due.hour)}:${_two(due.minute)}';

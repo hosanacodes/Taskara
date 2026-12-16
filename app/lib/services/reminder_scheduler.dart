@@ -45,8 +45,8 @@ class ReminderScheduler {
   /// Puts task [taskId]'s notifications in step with the task as it is stored
   /// now. Its reminder is scheduled for its reminder time, or cancelled when the
   /// task is gone, deleted, not pending, or has no reminder time ahead. Its
-  /// overdue alert is scheduled for its due time, or cancelled when
-  /// [overdueAlertTime] gives none.
+  /// overdue alert is scheduled for its due time, or cancelled when it is an
+  /// event or [overdueAlertTime] gives none.
   Future<void> rescheduleTask(String taskId) {
     _enqueue('reschedule task $taskId', () async {
       final task = await _tasks.findTask(taskId);
@@ -58,7 +58,9 @@ class ReminderScheduler {
           await _notifications.scheduleTaskReminder(task);
         }
       });
-      if (task == null || overdueAlertTime(task, DateTime.now()) == null) {
+      if (task == null ||
+          task.isEvent ||
+          overdueAlertTime(task, DateTime.now()) == null) {
         await _notifications.cancelOverdueAlert(taskId);
       } else {
         await _notifications.scheduleOverdueAlert(task);
@@ -114,7 +116,8 @@ class ReminderScheduler {
 
   /// Removes each showing reminder and overdue alert that is not for one of the
   /// owner's open tasks with a due date: its task was finished, deleted or left
-  /// without a date on another device, or is another account's. Told apart by
+  /// without a date on another device, or is another account's. A reminder of an
+  /// event that still has one stays too; an event has no alert. Told apart by
   /// channel, since a reminder and an alert can share an id; anything on
   /// another channel, or on none, stays.
   Future<void> _removeLeftovers() async {
@@ -128,6 +131,9 @@ class ReminderScheduler {
     final current = {
       NotificationService.reminderChannelId: {
         for (final task in tasks) NotificationService.reminderId(task.id),
+        // Events are only among these.
+        for (final task in await _tasks.reminderTasks(owner))
+          NotificationService.reminderId(task.id),
       },
       NotificationService.overdueChannelId: {
         for (final task in tasks) NotificationService.overdueAlertId(task.id),

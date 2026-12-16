@@ -253,6 +253,11 @@ abstract class TaskaraMetrics {
   static const double calendarDurationRadius = 11;
   static const double calendarDurationFillOpacity = 0.14;
 
+  /// In an event's tile, inside its border: the box at the top that the art is
+  /// centred in, and what is under the length in a tall one.
+  static const double calendarEventArtBoxHeight = 48;
+  static const double calendarEventDurationBottom = 9;
+
   /// The repeat mark after a time line: its size, the space before it, and how
   /// far it hangs below the text's baseline.
   static const double calendarRepeatSize = 13;
@@ -458,7 +463,7 @@ abstract class TaskaraMetrics {
 
   static const double calendarMonthMoreHeight = 10;
 
-  /// A done task's label.
+  /// A done task's label, and an ended event's.
   static const double calendarMonthDoneOpacity = 0.55;
 
   /// The cells after the month's last day.
@@ -947,6 +952,9 @@ abstract class TaskaraMetrics {
   /// The title and meta lines dim to this opacity while the strike draws.
   static const double motionCompleteDimOpacity = 0.55;
 
+  /// An event that is over, as a whole: as strong as a done task's text.
+  static const double eventEndedOpacity = motionCompleteDimOpacity;
+
   /// The Week hero's bars (the motion-calendar-week mockups): each grows from
   /// the base line over [motionWeekBarMs], Monday first, each one
   /// [motionWeekBarStep] after the bar before it. A change of height takes the
@@ -1108,6 +1116,11 @@ abstract class TaskaraMetrics {
   /// The category-coloured band along the tile's top.
   static const double sheetTileBand = 3;
 
+  /// An event's tile has no band: its fill and border are the category's
+  /// colour at these opacities.
+  static const double sheetTileTintOpacity = 0.16;
+  static const double sheetTileTintBorderOpacity = 0.26;
+
   /// The size the category art is scaled to inside the tile.
   static const double sheetArtWidth = 50;
   static const double sheetArtHeight = 44;
@@ -1214,6 +1227,9 @@ abstract class TaskaraMetrics {
   /// Between "Notes" and the text, as the mockup draws it: its 6, less the 2.5
   /// its heading row comes out short by in the browser.
   static const double detailNotesTextTop = 3.5;
+
+  /// Below the content of an event's sheet, which has no pinned actions.
+  static const double detailEventBottomPadding = 40;
 
   static const EdgeInsets detailSubtasksPadding = EdgeInsets.fromLTRB(
     detailCardSidePadding,

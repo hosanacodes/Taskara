@@ -174,22 +174,27 @@ class _WeekHeroState extends State<WeekHero>
       ..value = 1;
   }
 
+  /// [day]'s entries that are tasks: events are in no count.
+  static Iterable<CalendarEntry> _tasksOf(CalendarDay day) =>
+      day.entries.where((entry) => !entry.isEvent);
+
   /// Each day's bar height at rest, Monday first.
   static List<double> _barHeights(List<CalendarDay> days) {
     const base = TaskaraMetrics.calendarChartBarBase;
     double heightFor(int tasks) =>
         base + TaskaraMetrics.calendarChartBarPerTask * tasks;
 
-    final most = days.fold(0, (most, day) => math.max(most, day.totalCount));
+    final counts = [for (final day in days) _tasksOf(day).length];
+    final most = counts.fold(0, math.max<int>);
     // A day past the full height scales every bar down to fit it there.
     final scale = most > TaskaraMetrics.calendarChartFullTasks
         ? heightFor(TaskaraMetrics.calendarChartFullTasks) / heightFor(most)
         : 1.0;
 
     return [
-      for (final day in days)
+      for (final count in counts)
         // A day without tasks has the faint stub, today's too.
-        day.totalCount == 0 ? base : heightFor(day.totalCount) * scale,
+        count == 0 ? base : heightFor(count) * scale,
     ];
   }
 
@@ -247,8 +252,11 @@ class _WeekHeroState extends State<WeekHero>
   Widget _summary() {
     final days = widget.days;
     final date = DateFormat('d MMM');
-    final total = days?.fold(0, (sum, day) => sum + day.totalCount);
-    final done = days?.fold(0, (sum, day) => sum + day.doneCount);
+    final total = days?.fold(0, (sum, day) => sum + _tasksOf(day).length);
+    final done = days?.fold(
+      0,
+      (sum, day) => sum + _tasksOf(day).where((entry) => entry.isDone).length,
+    );
 
     final String count;
     final String progress;
@@ -300,7 +308,7 @@ class _WeekHeroState extends State<WeekHero>
     ];
     final counts = [
       for (var i = 0; i < DateTime.daysPerWeek; i++)
-        widget.days?[i].totalCount,
+        if (widget.days?[i] case final day?) _tasksOf(day).length else null,
     ];
 
     final spoken = [

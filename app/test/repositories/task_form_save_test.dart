@@ -103,6 +103,107 @@ void main() {
       expect(await queued('tag'), isEmpty);
     });
 
+    test('saves an event with its end and place, and no sub-tasks', () async {
+      final task = await repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'Lunch with Maya',
+          description: 'Bring the plans',
+          priority: 'urgent',
+          durationMins: 45,
+          reminderMins: 15,
+          categoryId: 'c',
+          tagNames: const ['family'],
+          subtaskTitles: const ['Book a table'],
+          repeat: const RecurrenceSettings(
+            frequency: 'weekly',
+            daysOfWeek: ['fri'],
+          ),
+          event: EventTimes(
+            startDay: DateTime(2027, 3, 5),
+            startMinutes: 13 * 60,
+            endDay: DateTime(2027, 3, 5),
+            endMinutes: 14 * 60,
+          ),
+          location: '  Java House ',
+        ),
+      );
+
+      final row = (await db.tasksDao.getTaskById(task.id))!;
+      final start = DateTime(2027, 3, 5, 13);
+      final end = DateTime(2027, 3, 5, 14);
+      expect(row.kind, 'event');
+      expect(row.status, 'pending');
+      expect(row.priority, 'medium');
+      expect(row.durationMins, isNull);
+      expect(row.dueAt, start.millisecondsSinceEpoch);
+      expect(row.endAt, end.millisecondsSinceEpoch);
+      expect(row.isAllDay, isFalse);
+      expect(row.location, 'Java House');
+      expect(row.description, 'Bring the plans');
+      expect(row.reminderMins, 15);
+      expect(row.categoryId, 'c');
+      expect(row.isRecurring, isTrue);
+      expect(await tagNamesOf(task.id), ['family']);
+
+      final rule = (await db.recurrenceRulesDao.getRuleById(row.recurrenceId!))!;
+      expect(RecurrenceRule.fromRow(rule).daysOfWeek, ['fri']);
+
+      expect(await db.subtasksDao.getSubtasksForTask(task.id), isEmpty);
+      expect(await queued(subtaskEntity), isEmpty);
+
+      final item = (await queued('task')).single;
+      expect(item.operation, 'create');
+      final payload = jsonDecode(item.payload) as Map<String, dynamic>;
+      expect(payload['kind'], 'event');
+      expect(DateTime.parse(payload['due_at'] as String).toLocal(), start);
+      expect(DateTime.parse(payload['end_at'] as String).toLocal(), end);
+      expect(payload['is_all_day'], isFalse);
+      expect(payload['location'], 'Java House');
+    });
+
+    test('saves an all-day event, with a blank place as none', () async {
+      final task = await repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'Design conference',
+          event: EventTimes(
+            startDay: DateTime(2027, 3, 5),
+            endDay: DateTime(2027, 3, 7),
+            allDay: true,
+          ),
+          location: '  ',
+        ),
+      );
+
+      final row = (await db.tasksDao.getTaskById(task.id))!;
+      expect(row.dueAt, DateTime(2027, 3, 5).millisecondsSinceEpoch);
+      expect(row.endAt, DateTime(2027, 3, 7).millisecondsSinceEpoch);
+      expect(row.isAllDay, isTrue);
+      expect(row.location, isNull);
+
+      final item = (await queued('task')).single;
+      final payload = jsonDecode(item.payload) as Map<String, dynamic>;
+      expect(payload['is_all_day'], isTrue);
+    });
+
+    test('a task has none of what an event has', () async {
+      final task = await repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'A',
+          date: DateTime(2027, 3, 5),
+          location: 'Java House',
+        ),
+      );
+
+      final row = (await db.tasksDao.getTaskById(task.id))!;
+      expect(row.kind, 'task');
+      expect(row.endAt, isNull);
+      expect(row.isAllDay, isFalse);
+      expect(row.location, isNull);
+    });
+
     test('the same tag name used twice reuses one tag row', () async {
       final first = await repo.createTaskFromForm(
         userId: 'u',
@@ -388,6 +489,124 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+  });
+
+  group('updateTaskFromForm on an event', () {
+    late Task saved;
+
+    EventTimes until(int hour, int minute) => EventTimes(
+          startDay: DateTime(2027, 3, 5),
+          startMinutes: 13 * 60,
+          endDay: DateTime(2027, 3, 5),
+          endMinutes: hour * 60 + minute,
+        );
+
+    setUp(() async {
+      saved = await repo.createTaskFromForm(
+        userId: 'u',
+        values: TaskFormValues(
+          title: 'Lunch with Maya',
+          description: 'Bring the album',
+          event: until(14, 0),
+          location: 'Java House',
+          reminderMins: 15,
+          tagNames: const ['family'],
+          repeat: const RecurrenceSettings(
+            frequency: 'weekly',
+            daysOfWeek: ['fri'],
+          ),
+        ),
+      );
+      await db.delete(db.syncQueueTable).go();
+      await tick();
+    });
+
+    test('keeps it an event, and stores and queues its end and place',
+        () async {
+      await repo.updateTaskFromForm(
+        taskId: saved.id,
+        values: TaskFormValues(
+          title: 'Lunch with Maya',
+          description: 'Bring the album',
+          event: until(15, 30),
+          location: ' Artcaffe ',
+          reminderMins: 15,
+          tagNames: const ['family'],
+          repeat: const RecurrenceSettings(
+            frequency: 'weekly',
+            daysOfWeek: ['fri'],
+          ),
+        ),
+      );
+
+      final row = (await db.tasksDao.getTaskById(saved.id))!;
+      expect(row.kind, 'event');
+      expect(row.dueAt, DateTime(2027, 3, 5, 13).millisecondsSinceEpoch);
+      expect(row.endAt, DateTime(2027, 3, 5, 15, 30).millisecondsSinceEpoch);
+      expect(row.isAllDay, isFalse);
+      expect(row.location, 'Artcaffe');
+      expect(row.durationMins, isNull);
+      expect(row.recurrenceId, saved.recurrenceId);
+
+      final item = (await db.select(db.syncQueueTable).get()).single;
+      expect((item.entityType, item.operation), ('task', 'update'));
+      final payload = jsonDecode(item.payload) as Map<String, dynamic>;
+      expect(payload['kind'], 'event');
+      expect(payload['location'], 'Artcaffe');
+      expect(
+        DateTime.parse(payload['end_at'] as String).toLocal(),
+        DateTime(2027, 3, 5, 15, 30),
+      );
+    });
+
+    test('turned into an all-day one, it ends at the midnight of its last day',
+        () async {
+      await repo.updateTaskFromForm(
+        taskId: saved.id,
+        values: TaskFormValues(
+          title: 'Lunch with Maya',
+          event: until(14, 0)
+              .withAllDay(true)
+              .endingAt(day: DateTime(2027, 3, 6)),
+          location: '  ',
+        ),
+      );
+
+      final row = (await db.tasksDao.getTaskById(saved.id))!;
+      expect(row.isAllDay, isTrue);
+      expect(row.dueAt, DateTime(2027, 3, 5).millisecondsSinceEpoch);
+      expect(row.endAt, DateTime(2027, 3, 6).millisecondsSinceEpoch);
+      expect(row.location, isNull);
+    });
+
+    test('saved as it is, it writes and queues nothing', () async {
+      final before = (await db.tasksDao.getTaskById(saved.id))!;
+
+      await repo.updateTaskFromForm(
+        taskId: saved.id,
+        values: TaskFormValues.fromTask(saved, saved.recurrence),
+      );
+
+      expect(await db.tasksDao.getTaskById(saved.id), before);
+      expect(await db.select(db.syncQueueTable).get(), isEmpty);
+      expect(await tagNamesOf(saved.id), ['family']);
+    });
+
+    test('a task does not turn into one', () async {
+      final task = await repo.createTaskFromForm(
+        userId: 'u',
+        values: const TaskFormValues(title: 'Pack'),
+      );
+
+      await expectLater(
+        repo.updateTaskFromForm(
+          taskId: task.id,
+          values: TaskFormValues(title: 'Pack', event: until(14, 0)),
+        ),
+        throwsArgumentError,
+      );
+      expect((await db.tasksDao.getTaskById(task.id))!.kind, 'task');
     });
   });
 

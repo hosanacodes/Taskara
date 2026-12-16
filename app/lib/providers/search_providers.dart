@@ -13,7 +13,7 @@ String _userId(Ref ref) => ref.watch(currentUserIdProvider) ?? 'guest';
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
-/// Every non-deleted task of the current user, any status, without tags,
+/// Every non-deleted task and event of the current user, any status, without tags,
 /// sub-tasks or repeat rules. Emits again whenever a task changes.
 final allTasksProvider = StreamProvider<List<Task>>((ref) {
   return ref.watch(taskRepositoryProvider).watchAllTasks(_userId(ref));
@@ -89,25 +89,28 @@ final searchCountsProvider = Provider<AsyncValue<SearchCounts>>((ref) {
   return _fromTasks(ref, searchCounts);
 });
 
-/// The tasks the current criteria ask for, in order. Recalculated when tasks,
-/// categories or the criteria change.
+/// The tasks and events the current criteria ask for, in order. Recalculated
+/// when they, the categories or the criteria change, and when the clock moves.
 final searchListProvider = Provider<AsyncValue<List<Task>>>((ref) {
   final criteria = ref.watch(searchCriteriaProvider);
-  return _fromTasks(
-    ref,
-    (tasks, liveCategoryIds) => searchResults(tasks, criteria, liveCategoryIds),
-  );
-});
-
-/// How many tasks the given criteria would list, whatever the current
-/// criteria are: the filter sheet's "Show N tasks" for choices not yet
-/// applied.
-final searchResultCountProvider =
-    Provider.autoDispose.family<AsyncValue<int>, SearchCriteria>(
-        (ref, criteria) {
+  final now = ref.watch(dashboardClockProvider);
   return _fromTasks(
     ref,
     (tasks, liveCategoryIds) =>
-        searchResults(tasks, criteria, liveCategoryIds).length,
+        searchResults(tasks, criteria, liveCategoryIds, now: now),
+  );
+});
+
+/// What the filter sheet's button says for the given criteria, whatever the
+/// current ones are: "Show N tasks", events or results, for choices not yet
+/// applied.
+final searchShowLabelProvider =
+    Provider.autoDispose.family<AsyncValue<String>, SearchCriteria>(
+        (ref, criteria) {
+  final now = ref.watch(dashboardClockProvider);
+  return _fromTasks(
+    ref,
+    (tasks, liveCategoryIds) =>
+        searchShowLabel(tasks, criteria, liveCategoryIds, now: now),
   );
 });

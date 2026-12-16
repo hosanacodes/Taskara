@@ -25,8 +25,8 @@ enum CategoryArtKind {
   fitness,
 }
 
-/// The picture and colour of a task in [category], which is null when it has
-/// none. [fallback] colours a task without a category.
+/// The picture and colour of a task or event in [category], which is null when
+/// it has none. [fallback] colours one without a category.
 ///
 /// This is the one place that chooses: by the category's saved icon, and for
 /// a category without one, or with one this build does not know, by its name.
@@ -44,6 +44,27 @@ enum CategoryArtKind {
         _ => CategoryArtKind.checklist,
       };
   return (kind: kind, color: category?.flutterColor ?? fallback);
+}
+
+/// An event's tile or chip: filled with a soft tint of [color], and bordered
+/// with it.
+BoxDecoration eventTint(
+  TaskaraTokens tokens,
+  Color color, {
+  required double radius,
+}) {
+  return BoxDecoration(
+    // Opaque, so the Day view's line stays behind it.
+    color: Color.alphaBlend(
+      color.withValues(alpha: TaskaraMetrics.sheetTileTintOpacity),
+      tokens.thumbSolid,
+    ),
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(
+      color: color.withValues(alpha: TaskaraMetrics.sheetTileTintBorderOpacity),
+      width: TaskaraMetrics.buttonBorderWidth,
+    ),
+  );
 }
 
 /// One of the pictures in [color]. Decoration only.

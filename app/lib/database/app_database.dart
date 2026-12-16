@@ -23,7 +23,7 @@ part 'app_database.g.dart';
 
 /// Current schema version. Increment this whenever tables change
 /// and add a migration step in [migration] below.
-const int _kSchemaVersion = 4;
+const int _kSchemaVersion = 5;
 
 /// The single Drift database instance for the app.
 ///
@@ -83,6 +83,14 @@ class AppDatabase extends _$AppDatabase {
           // Tasks gain a reminder. Existing rows keep everything and have
           // none.
           await m.addColumn(tasksTable, tasksTable.reminderMins);
+        }
+        if (from < 5) {
+          // Tasks gain what an event needs. Existing rows keep everything and
+          // are plain tasks.
+          await m.addColumn(tasksTable, tasksTable.kind);
+          await m.addColumn(tasksTable, tasksTable.endAt);
+          await m.addColumn(tasksTable, tasksTable.isAllDay);
+          await m.addColumn(tasksTable, tasksTable.location);
         }
       },
       beforeOpen: (details) async {

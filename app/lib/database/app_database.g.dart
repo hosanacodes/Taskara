@@ -45,6 +45,13 @@ class $TasksTableTable extends TasksTable
       type: DriftSqlType.string,
       requiredDuringInsert: false,
       defaultValue: const Constant('medium'));
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+      'kind', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('task'));
   static const VerificationMeta _startAtMeta =
       const VerificationMeta('startAt');
   @override
@@ -56,6 +63,27 @@ class $TasksTableTable extends TasksTable
   late final GeneratedColumn<int> dueAt = GeneratedColumn<int>(
       'due_at', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _endAtMeta = const VerificationMeta('endAt');
+  @override
+  late final GeneratedColumn<int> endAt = GeneratedColumn<int>(
+      'end_at', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _isAllDayMeta =
+      const VerificationMeta('isAllDay');
+  @override
+  late final GeneratedColumn<bool> isAllDay = GeneratedColumn<bool>(
+      'is_all_day', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_all_day" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _locationMeta =
+      const VerificationMeta('location');
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+      'location', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _durationMinsMeta =
       const VerificationMeta('durationMins');
   @override
@@ -128,8 +156,12 @@ class $TasksTableTable extends TasksTable
         description,
         status,
         priority,
+        kind,
         startAt,
         dueAt,
+        endAt,
+        isAllDay,
+        location,
         durationMins,
         reminderMins,
         categoryId,
@@ -182,6 +214,10 @@ class $TasksTableTable extends TasksTable
       context.handle(_priorityMeta,
           priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta));
     }
+    if (data.containsKey('kind')) {
+      context.handle(
+          _kindMeta, kind.isAcceptableOrUnknown(data['kind']!, _kindMeta));
+    }
     if (data.containsKey('start_at')) {
       context.handle(_startAtMeta,
           startAt.isAcceptableOrUnknown(data['start_at']!, _startAtMeta));
@@ -189,6 +225,18 @@ class $TasksTableTable extends TasksTable
     if (data.containsKey('due_at')) {
       context.handle(
           _dueAtMeta, dueAt.isAcceptableOrUnknown(data['due_at']!, _dueAtMeta));
+    }
+    if (data.containsKey('end_at')) {
+      context.handle(
+          _endAtMeta, endAt.isAcceptableOrUnknown(data['end_at']!, _endAtMeta));
+    }
+    if (data.containsKey('is_all_day')) {
+      context.handle(_isAllDayMeta,
+          isAllDay.isAcceptableOrUnknown(data['is_all_day']!, _isAllDayMeta));
+    }
+    if (data.containsKey('location')) {
+      context.handle(_locationMeta,
+          location.isAcceptableOrUnknown(data['location']!, _locationMeta));
     }
     if (data.containsKey('duration_mins')) {
       context.handle(
@@ -267,10 +315,18 @@ class $TasksTableTable extends TasksTable
           .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
       priority: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}priority'])!,
+      kind: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}kind'])!,
       startAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}start_at']),
       dueAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}due_at']),
+      endAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}end_at']),
+      isAllDay: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_all_day'])!,
+      location: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}location']),
       durationMins: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}duration_mins']),
       reminderMins: attachedDatabase.typeMapping
@@ -307,8 +363,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
   final String? description;
   final String status;
   final String priority;
+  final String kind;
   final int? startAt;
   final int? dueAt;
+  final int? endAt;
+  final bool isAllDay;
+  final String? location;
   final int? durationMins;
   final int? reminderMins;
   final String? categoryId;
@@ -326,8 +386,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       this.description,
       required this.status,
       required this.priority,
+      required this.kind,
       this.startAt,
       this.dueAt,
+      this.endAt,
+      required this.isAllDay,
+      this.location,
       this.durationMins,
       this.reminderMins,
       this.categoryId,
@@ -349,11 +413,19 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
     }
     map['status'] = Variable<String>(status);
     map['priority'] = Variable<String>(priority);
+    map['kind'] = Variable<String>(kind);
     if (!nullToAbsent || startAt != null) {
       map['start_at'] = Variable<int>(startAt);
     }
     if (!nullToAbsent || dueAt != null) {
       map['due_at'] = Variable<int>(dueAt);
+    }
+    if (!nullToAbsent || endAt != null) {
+      map['end_at'] = Variable<int>(endAt);
+    }
+    map['is_all_day'] = Variable<bool>(isAllDay);
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
     }
     if (!nullToAbsent || durationMins != null) {
       map['duration_mins'] = Variable<int>(durationMins);
@@ -392,11 +464,18 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           : Value(description),
       status: Value(status),
       priority: Value(priority),
+      kind: Value(kind),
       startAt: startAt == null && nullToAbsent
           ? const Value.absent()
           : Value(startAt),
       dueAt:
           dueAt == null && nullToAbsent ? const Value.absent() : Value(dueAt),
+      endAt:
+          endAt == null && nullToAbsent ? const Value.absent() : Value(endAt),
+      isAllDay: Value(isAllDay),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
       durationMins: durationMins == null && nullToAbsent
           ? const Value.absent()
           : Value(durationMins),
@@ -434,8 +513,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       description: serializer.fromJson<String?>(json['description']),
       status: serializer.fromJson<String>(json['status']),
       priority: serializer.fromJson<String>(json['priority']),
+      kind: serializer.fromJson<String>(json['kind']),
       startAt: serializer.fromJson<int?>(json['startAt']),
       dueAt: serializer.fromJson<int?>(json['dueAt']),
+      endAt: serializer.fromJson<int?>(json['endAt']),
+      isAllDay: serializer.fromJson<bool>(json['isAllDay']),
+      location: serializer.fromJson<String?>(json['location']),
       durationMins: serializer.fromJson<int?>(json['durationMins']),
       reminderMins: serializer.fromJson<int?>(json['reminderMins']),
       categoryId: serializer.fromJson<String?>(json['categoryId']),
@@ -458,8 +541,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
       'description': serializer.toJson<String?>(description),
       'status': serializer.toJson<String>(status),
       'priority': serializer.toJson<String>(priority),
+      'kind': serializer.toJson<String>(kind),
       'startAt': serializer.toJson<int?>(startAt),
       'dueAt': serializer.toJson<int?>(dueAt),
+      'endAt': serializer.toJson<int?>(endAt),
+      'isAllDay': serializer.toJson<bool>(isAllDay),
+      'location': serializer.toJson<String?>(location),
       'durationMins': serializer.toJson<int?>(durationMins),
       'reminderMins': serializer.toJson<int?>(reminderMins),
       'categoryId': serializer.toJson<String?>(categoryId),
@@ -480,8 +567,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           Value<String?> description = const Value.absent(),
           String? status,
           String? priority,
+          String? kind,
           Value<int?> startAt = const Value.absent(),
           Value<int?> dueAt = const Value.absent(),
+          Value<int?> endAt = const Value.absent(),
+          bool? isAllDay,
+          Value<String?> location = const Value.absent(),
           Value<int?> durationMins = const Value.absent(),
           Value<int?> reminderMins = const Value.absent(),
           Value<String?> categoryId = const Value.absent(),
@@ -499,8 +590,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
         description: description.present ? description.value : this.description,
         status: status ?? this.status,
         priority: priority ?? this.priority,
+        kind: kind ?? this.kind,
         startAt: startAt.present ? startAt.value : this.startAt,
         dueAt: dueAt.present ? dueAt.value : this.dueAt,
+        endAt: endAt.present ? endAt.value : this.endAt,
+        isAllDay: isAllDay ?? this.isAllDay,
+        location: location.present ? location.value : this.location,
         durationMins:
             durationMins.present ? durationMins.value : this.durationMins,
         reminderMins:
@@ -524,8 +619,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           data.description.present ? data.description.value : this.description,
       status: data.status.present ? data.status.value : this.status,
       priority: data.priority.present ? data.priority.value : this.priority,
+      kind: data.kind.present ? data.kind.value : this.kind,
       startAt: data.startAt.present ? data.startAt.value : this.startAt,
       dueAt: data.dueAt.present ? data.dueAt.value : this.dueAt,
+      endAt: data.endAt.present ? data.endAt.value : this.endAt,
+      isAllDay: data.isAllDay.present ? data.isAllDay.value : this.isAllDay,
+      location: data.location.present ? data.location.value : this.location,
       durationMins: data.durationMins.present
           ? data.durationMins.value
           : this.durationMins,
@@ -557,8 +656,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           ..write('description: $description, ')
           ..write('status: $status, ')
           ..write('priority: $priority, ')
+          ..write('kind: $kind, ')
           ..write('startAt: $startAt, ')
           ..write('dueAt: $dueAt, ')
+          ..write('endAt: $endAt, ')
+          ..write('isAllDay: $isAllDay, ')
+          ..write('location: $location, ')
           ..write('durationMins: $durationMins, ')
           ..write('reminderMins: $reminderMins, ')
           ..write('categoryId: $categoryId, ')
@@ -574,25 +677,30 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id,
-      userId,
-      title,
-      description,
-      status,
-      priority,
-      startAt,
-      dueAt,
-      durationMins,
-      reminderMins,
-      categoryId,
-      recurrenceId,
-      isRecurring,
-      completedAt,
-      createdAt,
-      updatedAt,
-      deletedAt,
-      syncedAt);
+  int get hashCode => Object.hashAll([
+        id,
+        userId,
+        title,
+        description,
+        status,
+        priority,
+        kind,
+        startAt,
+        dueAt,
+        endAt,
+        isAllDay,
+        location,
+        durationMins,
+        reminderMins,
+        categoryId,
+        recurrenceId,
+        isRecurring,
+        completedAt,
+        createdAt,
+        updatedAt,
+        deletedAt,
+        syncedAt
+      ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -603,8 +711,12 @@ class TaskRow extends DataClass implements Insertable<TaskRow> {
           other.description == this.description &&
           other.status == this.status &&
           other.priority == this.priority &&
+          other.kind == this.kind &&
           other.startAt == this.startAt &&
           other.dueAt == this.dueAt &&
+          other.endAt == this.endAt &&
+          other.isAllDay == this.isAllDay &&
+          other.location == this.location &&
           other.durationMins == this.durationMins &&
           other.reminderMins == this.reminderMins &&
           other.categoryId == this.categoryId &&
@@ -624,8 +736,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
   final Value<String?> description;
   final Value<String> status;
   final Value<String> priority;
+  final Value<String> kind;
   final Value<int?> startAt;
   final Value<int?> dueAt;
+  final Value<int?> endAt;
+  final Value<bool> isAllDay;
+  final Value<String?> location;
   final Value<int?> durationMins;
   final Value<int?> reminderMins;
   final Value<String?> categoryId;
@@ -644,8 +760,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     this.description = const Value.absent(),
     this.status = const Value.absent(),
     this.priority = const Value.absent(),
+    this.kind = const Value.absent(),
     this.startAt = const Value.absent(),
     this.dueAt = const Value.absent(),
+    this.endAt = const Value.absent(),
+    this.isAllDay = const Value.absent(),
+    this.location = const Value.absent(),
     this.durationMins = const Value.absent(),
     this.reminderMins = const Value.absent(),
     this.categoryId = const Value.absent(),
@@ -665,8 +785,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     this.description = const Value.absent(),
     this.status = const Value.absent(),
     this.priority = const Value.absent(),
+    this.kind = const Value.absent(),
     this.startAt = const Value.absent(),
     this.dueAt = const Value.absent(),
+    this.endAt = const Value.absent(),
+    this.isAllDay = const Value.absent(),
+    this.location = const Value.absent(),
     this.durationMins = const Value.absent(),
     this.reminderMins = const Value.absent(),
     this.categoryId = const Value.absent(),
@@ -690,8 +814,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     Expression<String>? description,
     Expression<String>? status,
     Expression<String>? priority,
+    Expression<String>? kind,
     Expression<int>? startAt,
     Expression<int>? dueAt,
+    Expression<int>? endAt,
+    Expression<bool>? isAllDay,
+    Expression<String>? location,
     Expression<int>? durationMins,
     Expression<int>? reminderMins,
     Expression<String>? categoryId,
@@ -711,8 +839,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       if (description != null) 'description': description,
       if (status != null) 'status': status,
       if (priority != null) 'priority': priority,
+      if (kind != null) 'kind': kind,
       if (startAt != null) 'start_at': startAt,
       if (dueAt != null) 'due_at': dueAt,
+      if (endAt != null) 'end_at': endAt,
+      if (isAllDay != null) 'is_all_day': isAllDay,
+      if (location != null) 'location': location,
       if (durationMins != null) 'duration_mins': durationMins,
       if (reminderMins != null) 'reminder_mins': reminderMins,
       if (categoryId != null) 'category_id': categoryId,
@@ -734,8 +866,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       Value<String?>? description,
       Value<String>? status,
       Value<String>? priority,
+      Value<String>? kind,
       Value<int?>? startAt,
       Value<int?>? dueAt,
+      Value<int?>? endAt,
+      Value<bool>? isAllDay,
+      Value<String?>? location,
       Value<int?>? durationMins,
       Value<int?>? reminderMins,
       Value<String?>? categoryId,
@@ -754,8 +890,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
       description: description ?? this.description,
       status: status ?? this.status,
       priority: priority ?? this.priority,
+      kind: kind ?? this.kind,
       startAt: startAt ?? this.startAt,
       dueAt: dueAt ?? this.dueAt,
+      endAt: endAt ?? this.endAt,
+      isAllDay: isAllDay ?? this.isAllDay,
+      location: location ?? this.location,
       durationMins: durationMins ?? this.durationMins,
       reminderMins: reminderMins ?? this.reminderMins,
       categoryId: categoryId ?? this.categoryId,
@@ -791,11 +931,23 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
     if (priority.present) {
       map['priority'] = Variable<String>(priority.value);
     }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
     if (startAt.present) {
       map['start_at'] = Variable<int>(startAt.value);
     }
     if (dueAt.present) {
       map['due_at'] = Variable<int>(dueAt.value);
+    }
+    if (endAt.present) {
+      map['end_at'] = Variable<int>(endAt.value);
+    }
+    if (isAllDay.present) {
+      map['is_all_day'] = Variable<bool>(isAllDay.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
     }
     if (durationMins.present) {
       map['duration_mins'] = Variable<int>(durationMins.value);
@@ -842,8 +994,12 @@ class TasksTableCompanion extends UpdateCompanion<TaskRow> {
           ..write('description: $description, ')
           ..write('status: $status, ')
           ..write('priority: $priority, ')
+          ..write('kind: $kind, ')
           ..write('startAt: $startAt, ')
           ..write('dueAt: $dueAt, ')
+          ..write('endAt: $endAt, ')
+          ..write('isAllDay: $isAllDay, ')
+          ..write('location: $location, ')
           ..write('durationMins: $durationMins, ')
           ..write('reminderMins: $reminderMins, ')
           ..write('categoryId: $categoryId, ')
@@ -3107,8 +3263,12 @@ typedef $$TasksTableTableCreateCompanionBuilder = TasksTableCompanion Function({
   Value<String?> description,
   Value<String> status,
   Value<String> priority,
+  Value<String> kind,
   Value<int?> startAt,
   Value<int?> dueAt,
+  Value<int?> endAt,
+  Value<bool> isAllDay,
+  Value<String?> location,
   Value<int?> durationMins,
   Value<int?> reminderMins,
   Value<String?> categoryId,
@@ -3128,8 +3288,12 @@ typedef $$TasksTableTableUpdateCompanionBuilder = TasksTableCompanion Function({
   Value<String?> description,
   Value<String> status,
   Value<String> priority,
+  Value<String> kind,
   Value<int?> startAt,
   Value<int?> dueAt,
+  Value<int?> endAt,
+  Value<bool> isAllDay,
+  Value<String?> location,
   Value<int?> durationMins,
   Value<int?> reminderMins,
   Value<String?> categoryId,
@@ -3205,11 +3369,23 @@ class $$TasksTableTableFilterComposer
   ColumnFilters<String> get priority => $composableBuilder(
       column: $table.priority, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<String> get kind => $composableBuilder(
+      column: $table.kind, builder: (column) => ColumnFilters(column));
+
   ColumnFilters<int> get startAt => $composableBuilder(
       column: $table.startAt, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get dueAt => $composableBuilder(
       column: $table.dueAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get endAt => $composableBuilder(
+      column: $table.endAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isAllDay => $composableBuilder(
+      column: $table.isAllDay, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get location => $composableBuilder(
+      column: $table.location, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get durationMins => $composableBuilder(
       column: $table.durationMins, builder: (column) => ColumnFilters(column));
@@ -3311,11 +3487,23 @@ class $$TasksTableTableOrderingComposer
   ColumnOrderings<String> get priority => $composableBuilder(
       column: $table.priority, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get kind => $composableBuilder(
+      column: $table.kind, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get startAt => $composableBuilder(
       column: $table.startAt, builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<int> get dueAt => $composableBuilder(
       column: $table.dueAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get endAt => $composableBuilder(
+      column: $table.endAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isAllDay => $composableBuilder(
+      column: $table.isAllDay, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get location => $composableBuilder(
+      column: $table.location, builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<int> get durationMins => $composableBuilder(
       column: $table.durationMins,
@@ -3378,11 +3566,23 @@ class $$TasksTableTableAnnotationComposer
   GeneratedColumn<String> get priority =>
       $composableBuilder(column: $table.priority, builder: (column) => column);
 
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
   GeneratedColumn<int> get startAt =>
       $composableBuilder(column: $table.startAt, builder: (column) => column);
 
   GeneratedColumn<int> get dueAt =>
       $composableBuilder(column: $table.dueAt, builder: (column) => column);
+
+  GeneratedColumn<int> get endAt =>
+      $composableBuilder(column: $table.endAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isAllDay =>
+      $composableBuilder(column: $table.isAllDay, builder: (column) => column);
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
 
   GeneratedColumn<int> get durationMins => $composableBuilder(
       column: $table.durationMins, builder: (column) => column);
@@ -3486,8 +3686,12 @@ class $$TasksTableTableTableManager extends RootTableManager<
             Value<String?> description = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String> priority = const Value.absent(),
+            Value<String> kind = const Value.absent(),
             Value<int?> startAt = const Value.absent(),
             Value<int?> dueAt = const Value.absent(),
+            Value<int?> endAt = const Value.absent(),
+            Value<bool> isAllDay = const Value.absent(),
+            Value<String?> location = const Value.absent(),
             Value<int?> durationMins = const Value.absent(),
             Value<int?> reminderMins = const Value.absent(),
             Value<String?> categoryId = const Value.absent(),
@@ -3507,8 +3711,12 @@ class $$TasksTableTableTableManager extends RootTableManager<
             description: description,
             status: status,
             priority: priority,
+            kind: kind,
             startAt: startAt,
             dueAt: dueAt,
+            endAt: endAt,
+            isAllDay: isAllDay,
+            location: location,
             durationMins: durationMins,
             reminderMins: reminderMins,
             categoryId: categoryId,
@@ -3528,8 +3736,12 @@ class $$TasksTableTableTableManager extends RootTableManager<
             Value<String?> description = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String> priority = const Value.absent(),
+            Value<String> kind = const Value.absent(),
             Value<int?> startAt = const Value.absent(),
             Value<int?> dueAt = const Value.absent(),
+            Value<int?> endAt = const Value.absent(),
+            Value<bool> isAllDay = const Value.absent(),
+            Value<String?> location = const Value.absent(),
             Value<int?> durationMins = const Value.absent(),
             Value<int?> reminderMins = const Value.absent(),
             Value<String?> categoryId = const Value.absent(),
@@ -3549,8 +3761,12 @@ class $$TasksTableTableTableManager extends RootTableManager<
             description: description,
             status: status,
             priority: priority,
+            kind: kind,
             startAt: startAt,
             dueAt: dueAt,
+            endAt: endAt,
+            isAllDay: isAllDay,
+            location: location,
             durationMins: durationMins,
             reminderMins: reminderMins,
             categoryId: categoryId,

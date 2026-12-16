@@ -22,7 +22,7 @@ from app.models.category import Category
 from app.models.tag import Tag
 from app.models.recurrence import RecurrenceRule
 from app.models.subtask import Subtask
-from app.schemas.task import TaskResponse, reminder_mins_or_none
+from app.schemas.task import TASK_KINDS, TaskResponse, reminder_mins_or_none
 from app.schemas.category import ICON_MAX_LENGTH, CategoryResponse
 from app.schemas.tag import TagResponse
 from app.schemas.recurrence import RecurrenceRuleResponse, RecurrenceRuleSyncIn
@@ -247,8 +247,12 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
             description=data.get("description"),
             status=data.get("status", "pending"),
             priority=data.get("priority", "medium"),
+            kind=data["kind"] if data.get("kind") in TASK_KINDS else "task",
             start_at=_parse_datetime(data.get("start_at")),
             due_at=_parse_datetime(data.get("due_at")),
+            end_at=_parse_datetime(data.get("end_at")),
+            is_all_day=data.get("is_all_day") is True,
+            location=_location_in(data),
             duration_mins=data.get("duration_mins"),
             reminder_mins=reminder_mins_or_none(data.get("reminder_mins")),
             category_id=category_id,
@@ -281,7 +285,7 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
         if field in data:
             setattr(existing, field, data[field])
 
-    for dt_field in ["start_at", "due_at", "completed_at"]:
+    for dt_field in ["start_at", "due_at", "end_at", "completed_at"]:
         if dt_field in data:
             setattr(existing, dt_field, _parse_datetime(data[dt_field]))
 
@@ -289,10 +293,24 @@ def _sync_task(operation: str, entity_id: str, data: dict, user_id: str, db: Ses
     if "reminder_mins" in data:
         existing.reminder_mins = reminder_mins_or_none(data["reminder_mins"])
 
+    # An invalid kind leaves the stored one alone.
+    if data.get("kind") in TASK_KINDS:
+        existing.kind = data["kind"]
+    if "is_all_day" in data:
+        existing.is_all_day = data["is_all_day"] is True
+    if "location" in data:
+        existing.location = _location_in(data)
+
     existing.updated_at = incoming_updated_at or datetime.now(timezone.utc)
     _set_task_tags(existing, data, user_id, db)
     db.flush()
     return _task_out(existing), False
+
+
+def _location_in(data: dict) -> Optional[str]:
+    """The payload's location, or None when it is not a string."""
+    location = data.get("location")
+    return location if isinstance(location, str) else None
 
 
 def _set_task_tags(task: Task, data: dict, user_id: str, db: Session) -> None:

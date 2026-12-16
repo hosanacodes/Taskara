@@ -1,5 +1,6 @@
 // The dashboard rules, as pure Dart: no database, provider or Flutter code.
 
+import 'calendar_data.dart';
 import 'task.dart';
 
 /// A task on the Overdue list.
@@ -40,8 +41,12 @@ class DashboardData {
   /// Oldest due first.
   final List<OverdueTask> overdue;
 
-  /// Timed tasks by due time, then all-day, then undated.
+  /// Timed tasks by due time, then all-day, then undated. The events that cover
+  /// today, over or not, are among them.
   final List<Task> today;
+
+  /// Today's entry of each event in [today], by id.
+  final Map<String, CalendarEntry> todayEvents;
 
   /// Latest finished first.
   final List<Task> doneToday;
@@ -64,6 +69,7 @@ class DashboardData {
   DashboardData({
     required List<OverdueTask> overdue,
     required List<Task> today,
+    Map<String, CalendarEntry> todayEvents = const {},
     required List<Task> doneToday,
     required List<Task> needsAttention,
     required List<UpcomingDay> upcoming,
@@ -75,22 +81,27 @@ class DashboardData {
         ),
         overdue = List.unmodifiable(overdue),
         today = List.unmodifiable(today),
+        todayEvents = Map.unmodifiable(todayEvents),
         doneToday = List.unmodifiable(doneToday),
         needsAttention = List.unmodifiable(needsAttention),
         upcoming = List.unmodifiable(upcoming),
         recurringDueSoon = List.unmodifiable(recurringDueSoon);
 
-  // ── Today counts ──────────────────────────────────────────────────────────
+  // ── Today counts, of tasks only ───────────────────────────────────────────
 
-  int get pendingCount => today.where((t) => t.isPending).length;
-  int get ongoingCount => today.where((t) => t.isOngoing).length;
+  int get pendingCount =>
+      today.where((t) => !t.isEvent && t.isPending).length;
+  int get ongoingCount =>
+      today.where((t) => !t.isEvent && t.isOngoing).length;
   int get doneCount => doneToday.length;
   int get totalCount => pendingCount + ongoingCount + doneCount;
 
   int get recurringDueSoonCount => recurringDueSoon.length;
 
-  /// The user has tasks, and none are overdue or left for today.
-  bool get caughtUp => hasAnyTask && overdue.isEmpty && today.isEmpty;
+  /// The user has tasks, and none are overdue or left for today. Events do not
+  /// count.
+  bool get caughtUp =>
+      hasAnyTask && overdue.isEmpty && today.every((t) => t.isEvent);
 }
 
 /// Applies the dashboard rules to [tasks] as of [now].
@@ -102,13 +113,20 @@ class DashboardData {
 /// [recurringWeekTasks] are the user's recurring tasks due this week, any
 /// status. [projectedRecurringDates] are the dates the rules of the open ones
 /// produce, counted from each one's due date.
+///
+/// Those of [events] that cover today, over or not, are added to the Today list.
+/// Events among the other lists are ignored.
 DashboardData buildDashboardData(
   List<Task> tasks,
   DateTime now,
   bool hasAnyTask, {
+  List<Task> events = const [],
   List<Task> recurringWeekTasks = const [],
   List<DateTime> projectedRecurringDates = const [],
 }) {
+  tasks = tasks.where((t) => !t.isEvent).toList();
+  recurringWeekTasks = recurringWeekTasks.where((t) => !t.isEvent).toList();
+
   final today = _dayOf(now);
   final nextDays = [
     for (var i = 1; i <= 3; i++)
@@ -130,6 +148,22 @@ DashboardData buildDashboardData(
               (t.isPending && t.dueAt == null)))
       .toList();
   final inToday = todayTasks.toSet();
+
+  final todayEvents = {
+    for (final entry in buildCalendarDays(
+      events.where((t) => t.isEvent).toList(),
+      rules: const {},
+      range: calendarDayRange(today),
+      now: now,
+    ).single.entries)
+      entry.task.id: entry,
+  };
+  // A later day of an event stands with the all-day tasks.
+  int compareInToday(Task a, Task b) => _compareWithinDay(
+        a,
+        b,
+        isAllDay: (t) => t.isAllDay || (todayEvents[t.id]?.spanDay ?? 1) > 1,
+      );
 
   final doneToday = tasks.where((t) {
     final completed = t.completedAt;
@@ -156,7 +190,11 @@ DashboardData buildDashboardData(
       for (final t in overdue)
         OverdueTask(t, _calendarDaysBetween(_dayOf(t.dueAt!), today)),
     ],
-    today: todayTasks,
+    today: [
+      ...todayTasks,
+      for (final entry in todayEvents.values) entry.task,
+    ]..sort(compareInToday),
+    todayEvents: todayEvents,
     doneToday: doneToday,
     needsAttention: needsAttention,
     upcoming: [
@@ -206,6 +244,14 @@ List<RecurringDayState> _recurringWeek(
   ];
 }
 
+/// When one of today's events is: "Today, 13:00 – 14:00", "Today, all day", or
+/// "Day 2 of 3" when it covers several days.
+String todayEventText(CalendarEntry entry) {
+  final time = eventTimeText(entry);
+  if (entry.spanDays > 1) return time;
+  return 'Today, ${entry.isAllDay ? 'all day' : time}';
+}
+
 // ── Dates ───────────────────────────────────────────────────────────────────
 
 /// Local midnight at the start of the day [time] falls on.
@@ -230,7 +276,7 @@ bool _isDueOn(Task task, DateTime day) {
 /// device clock.
 bool _isOverdue(Task task, DateTime now) {
   final due = task.dueAt;
-  if (task.isDone || due == null) return false;
+  if (task.isEvent || task.isDone || due == null) return false;
   return task.isAllDay ? _dayOf(due).isBefore(_dayOf(now)) : due.isBefore(now);
 }
 
@@ -253,8 +299,14 @@ int _compareByDue(Task a, Task b) {
 }
 
 /// Timed tasks by due time, then all-day, then undated.
-int _compareWithinDay(Task a, Task b) {
-  int group(Task t) => t.dueAt == null ? 2 : (t.isAllDay ? 1 : 0);
+int _compareWithinDay(
+  Task a,
+  Task b, {
+  bool Function(Task task) isAllDay = _isAllDay,
+}) {
+  int group(Task t) => t.dueAt == null ? 2 : (isAllDay(t) ? 1 : 0);
   final byGroup = group(a).compareTo(group(b));
   return byGroup != 0 ? byGroup : _compareByDue(a, b);
 }
+
+bool _isAllDay(Task task) => task.isAllDay;
