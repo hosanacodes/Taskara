@@ -8,6 +8,8 @@ from app.schemas.recurrence import RecurrenceRuleResponse
 # The earliest a reminder can be set before a task's due_at: one week.
 REMINDER_MINS_MAX = 10080
 
+TASK_KINDS = ("task", "event")
+
 
 def reminder_mins_or_none(value) -> Optional[int]:
     """
@@ -30,8 +32,12 @@ class TaskBase(BaseModel):
     description: Optional[str] = None
     status: str = "pending"             # 'pending' | 'ongoing' | 'done'
     priority: str = "medium"            # 'low' | 'medium' | 'high' | 'urgent'
+    kind: str = "task"                  # 'task' | 'event'
     start_at: Optional[datetime] = None
     due_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    is_all_day: bool = False
+    location: Optional[str] = None
     duration_mins: Optional[int] = None
     reminder_mins: ReminderMins = None
     category_id: Optional[str] = None
@@ -48,8 +54,12 @@ class TaskUpdate(BaseModel):
     description: Optional[str] = None
     status: Optional[str] = None
     priority: Optional[str] = None
+    kind: Optional[str] = None
     start_at: Optional[datetime] = None
     due_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    is_all_day: Optional[bool] = None
+    location: Optional[str] = None
     duration_mins: Optional[int] = None
     reminder_mins: ReminderMins = None
     category_id: Optional[str] = None

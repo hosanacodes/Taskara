@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, ForeignKey, func
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, ForeignKey, false, func
 from sqlalchemy.orm import relationship
 from app.services.database import Base
 from app.models.tag import task_tags
@@ -14,8 +14,12 @@ class Task(Base):
     description   = Column(String, nullable=True)
     status        = Column(String, nullable=False, default="pending")   # 'pending' | 'ongoing' | 'done'
     priority      = Column(String, nullable=False, default="medium")    # 'low' | 'medium' | 'high' | 'urgent'
+    kind          = Column(String, nullable=False, default="task", server_default="task")  # 'task' | 'event'
     start_at      = Column(DateTime(timezone=True), nullable=True)
     due_at        = Column(DateTime(timezone=True), nullable=True)
+    end_at        = Column(DateTime(timezone=True), nullable=True)
+    is_all_day    = Column(Boolean, nullable=False, default=False, server_default=false())
+    location      = Column(String, nullable=True)
     duration_mins = Column(Integer, nullable=True)
     # Minutes before due_at at which to remind; null means no reminder.
     reminder_mins = Column(Integer, nullable=True)

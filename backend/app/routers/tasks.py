@@ -12,7 +12,7 @@ from app.models.task import Task
 from app.models.subtask import Subtask
 from app.models.tag import Tag
 from app.models.recurrence import RecurrenceRule
-from app.schemas.task import TaskCreate, TaskUpdate, TaskResponse
+from app.schemas.task import TASK_KINDS, TaskCreate, TaskUpdate, TaskResponse
 from app.schemas.subtask import SubtaskCreate, SubtaskUpdate, SubtaskResponse
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -126,8 +126,12 @@ def create_task(
         description=task_in.description,
         status=task_in.status,
         priority=task_in.priority,
+        kind=task_in.kind if task_in.kind in TASK_KINDS else "task",
         start_at=task_in.start_at,
         due_at=task_in.due_at,
+        end_at=task_in.end_at,
+        is_all_day=task_in.is_all_day,
+        location=task_in.location,
         duration_mins=task_in.duration_mins,
         reminder_mins=task_in.reminder_mins,
         category_id=task_in.category_id,
@@ -172,6 +176,10 @@ def update_task(
 
     if "category_id" in update_data:
         _check_category_or_400(update_data["category_id"], current_user.id, db, task.category_id)
+
+    # An invalid kind leaves the stored one alone
+    if update_data.get("kind") not in TASK_KINDS:
+        update_data.pop("kind", None)
 
     # Handle tags separately
     if "tags" in update_data:
