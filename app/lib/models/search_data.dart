@@ -407,6 +407,19 @@ String searchCountLine(List<Task> found, SearchScope? scope) {
   };
 }
 
+/// What the filter sheet's button says for [c]: "Show 3 tasks", "Show 1 event"
+/// or "Show 5 results". The number and the words are those of the line above
+/// the list that [searchResults] gives for the same [c].
+String searchShowLabel(
+  List<Task> tasks,
+  SearchCriteria c,
+  Set<String> liveCategoryIds, {
+  required DateTime now,
+}) {
+  final found = searchResults(tasks, c, liveCategoryIds, now: now);
+  return 'Show ${searchCountLine(found, c.scope)}';
+}
+
 /// "1 task", "2 tasks".
 String countLabel(int count, String noun) =>
     count == 1 ? '1 $noun' : '$count ${noun}s';

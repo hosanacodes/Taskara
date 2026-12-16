@@ -350,6 +350,60 @@ void main() {
       expect(searchCountLine([], const StatusScope('done')), '0 tasks');
     });
 
+    test('the filter button says what the list will show', () {
+      final items = [
+        task('a', title: 'Review notes', categoryId: 'work'),
+        task('b', title: 'Review budget', status: 'done'),
+        event('e', title: 'Review call', startAt: day(1)),
+        event('f', title: 'Trip', startAt: day(2)),
+      ];
+      String show(SearchCriteria criteria) {
+        final label = searchShowLabel(items, criteria, live, now: now);
+        // The same rows and words as the list and its count line.
+        final found = searchResults(items, criteria, live, now: now);
+        expect(label, 'Show ${searchCountLine(found, criteria.scope)}');
+        return label;
+      }
+
+      // Tasks and events, only events, and only tasks.
+      expect(show(const SearchCriteria(query: 'review')), 'Show 3 results');
+      expect(show(const SearchCriteria(query: 'trip')), 'Show 1 event');
+      expect(show(const SearchCriteria(query: 'budget')), 'Show 1 task');
+
+      // A status or priority filter leaves events out.
+      expect(
+        show(const SearchCriteria(query: 'review', statuses: {'pending'})),
+        'Show 1 task',
+      );
+      expect(
+        show(const SearchCriteria(
+          query: 'review',
+          statuses: {'pending', 'done'},
+        )),
+        'Show 2 tasks',
+      );
+      expect(
+        show(const SearchCriteria(query: 'review', priorities: {'medium'})),
+        'Show 2 tasks',
+      );
+      expect(
+        show(const SearchCriteria(query: 'trip', statuses: {'pending'})),
+        'Show 0 results',
+      );
+
+      // An open tile keeps its own word.
+      expect(show(const SearchCriteria(scope: AllTasksScope())), 'Show 2 tasks');
+      expect(
+        show(const SearchCriteria(scope: CategoryScope('work'))),
+        'Show 1 task',
+      );
+      expect(
+        show(const SearchCriteria(scope: StatusScope('ongoing'))),
+        'Show 0 tasks',
+      );
+      expect(show(const SearchCriteria(scope: EventsScope())), 'Show 2 events');
+    });
+
     test('a row says when they are', () {
       String when(Task e) => searchEventWhen(eventFirstEntry(e, now), now);
 

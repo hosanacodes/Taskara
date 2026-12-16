@@ -60,9 +60,9 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   /// The choices as they stand in the sheet, not yet applied.
   late SearchCriteria _draft;
 
-  /// How many tasks, or in the Events tile events, [_draft] lists. The last
-  /// number stays while a new one is on its way.
-  int _count = 0;
+  /// What the button says [_draft] lists. The last words stay while new ones
+  /// are on their way.
+  String _showLabel = 'Show';
 
   @override
   void initState() {
@@ -83,7 +83,8 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = theme.extension<TaskaraTokens>()!;
-    _count = ref.watch(searchResultCountProvider(_draft)).value ?? _count;
+    _showLabel =
+        ref.watch(searchShowLabelProvider(_draft)).value ?? _showLabel;
     final categories =
         ref.watch(categoriesProvider).value ?? const <Category>[];
 
@@ -134,10 +135,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 Flexible(child: _groups(categories)),
                 const SizedBox(height: TaskaraMetrics.searchFilterButtonTop),
                 _ShowButton(
-                  label: 'Show ${countLabel(
-                    _count,
-                    _draft.scope is EventsScope ? 'event' : 'task',
-                  )}',
+                  label: _showLabel,
                   onTap: _apply,
                 ),
               ],
@@ -274,7 +272,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   }
 }
 
-/// "Show N tasks", or events: the sheet's indigo button, a little lower and with a softer
+/// "Show N tasks", events or results: the sheet's indigo button, a little lower and with a softer
 /// shadow than the app's other primary buttons.
 class _ShowButton extends StatelessWidget {
   const _ShowButton({required this.label, required this.onTap});

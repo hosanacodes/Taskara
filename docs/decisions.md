@@ -730,8 +730,6 @@
 - Two devices syncing one series was not tested on devices.
 - The Today card shows three rows, so ended events can push later items
   off it.
-- With no tile open, Search's "Show N tasks" filter button counts tasks
-  only.
 - REST PATCH /tasks/{id} with is_all_day null fails. The app does not use
   that route.
 - Export has no kind, end_at or location, so an event reads as a task. Its

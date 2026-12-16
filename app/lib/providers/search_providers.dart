@@ -101,19 +101,16 @@ final searchListProvider = Provider<AsyncValue<List<Task>>>((ref) {
   );
 });
 
-/// How many tasks the given criteria would list, or events in the Events tile,
-/// whatever the current criteria are: the filter sheet's "Show N tasks" for
-/// choices not yet applied.
-final searchResultCountProvider =
-    Provider.autoDispose.family<AsyncValue<int>, SearchCriteria>(
+/// What the filter sheet's button says for the given criteria, whatever the
+/// current ones are: "Show N tasks", events or results, for choices not yet
+/// applied.
+final searchShowLabelProvider =
+    Provider.autoDispose.family<AsyncValue<String>, SearchCriteria>(
         (ref, criteria) {
   final now = ref.watch(dashboardClockProvider);
-  final events = criteria.scope is EventsScope;
   return _fromTasks(
     ref,
     (tasks, liveCategoryIds) =>
-        searchResults(tasks, criteria, liveCategoryIds, now: now)
-            .where((task) => task.isEvent == events)
-            .length,
+        searchShowLabel(tasks, criteria, liveCategoryIds, now: now),
   );
 });
