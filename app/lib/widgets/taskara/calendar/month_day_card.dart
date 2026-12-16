@@ -191,6 +191,7 @@ class _MonthRow extends StatelessWidget {
                 child: EventLines(
                   entry: entry,
                   titleStyle: TaskaraText.calendarMonthRowTitle,
+                  strikeThickness: TaskaraMetrics.calendarMonthStrikeThickness,
                   below: RepeatingLine(
                     text: name == null ? when : '$when · $name',
                     style: TaskaraText.meta.copyWith(color: tokens.mut2),

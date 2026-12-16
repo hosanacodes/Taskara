@@ -540,7 +540,7 @@ class _DoneCircle extends StatelessWidget {
   }
 }
 
-/// The lines beside a tile, dimmed as [struck] goes from 0 to 1.
+/// The lines beside a tile, dimmed as [struck] goes from 0 to 1 when [dims].
 class EntryLines extends StatelessWidget {
   const EntryLines({
     super.key,
@@ -552,6 +552,7 @@ class EntryLines extends StatelessWidget {
     this.below,
     this.titleStyle = TaskaraText.rowTitle,
     this.strikeThickness = TaskaraMetrics.calendarStrikeThickness,
+    this.dims = true,
   });
 
   final Animation<double> struck;
@@ -577,6 +578,9 @@ class EntryLines extends StatelessWidget {
   /// The strike, as a multiple of Figtree's own thickness (0.05 em).
   final double strikeThickness;
 
+  /// Whether the lines dim as the title is struck.
+  final bool dims;
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
@@ -587,7 +591,9 @@ class EntryLines extends StatelessWidget {
     return AnimatedBuilder(
       animation: struck,
       builder: (context, _) => Opacity(
-        opacity: 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck.value,
+        opacity: dims
+            ? 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck.value
+            : 1,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -843,7 +849,8 @@ class _AllDayEventRow extends StatelessWidget {
   }
 }
 
-/// The lines beside an event's tile: a task's, but never struck or dimmed.
+/// The lines beside an event's tile: a task's, with the title struck once the
+/// event is over, and never dimmed.
 class EventLines extends StatelessWidget {
   const EventLines({
     super.key,
@@ -853,21 +860,26 @@ class EventLines extends StatelessWidget {
     this.category,
     this.below,
     this.titleStyle = TaskaraText.rowTitle,
+    this.strikeThickness = TaskaraMetrics.calendarStrikeThickness,
   });
 
   final CalendarEntry entry;
 
-  /// These five as in [EntryLines].
+  /// These six as in [EntryLines].
   final InlineSpan? titleSpan;
   final Widget? above;
   final String? category;
   final Widget? below;
   final TextStyle titleStyle;
+  final double strikeThickness;
 
   @override
   Widget build(BuildContext context) {
     return EntryLines(
-      struck: kAlwaysDismissedAnimation,
+      struck:
+          entry.isEnded ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation,
+      strikeThickness: strikeThickness,
+      dims: false,
       above: above,
       title: entry.task.title,
       titleSpan: titleSpan,
@@ -1160,6 +1172,7 @@ class EventListRow extends StatelessWidget {
                 child: EventLines(
                   entry: entry,
                   titleSpan: titleSpan,
+                  strikeThickness: TaskaraMetrics.taskRowStrikeThickness,
                   // As the task rows around it say.
                   category: category?.name ?? 'No category',
                   below: Text(

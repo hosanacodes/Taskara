@@ -463,12 +463,7 @@ abstract class TaskaraMetrics {
 
   static const double calendarMonthMoreHeight = 10;
 
-  /// The white line round an event's label, and how strong it is on any cell
-  /// but today's.
-  static const double calendarMonthEventLine = 1;
-  static const double calendarMonthEventLineOpacity = 0.45;
-
-  /// A done task's label.
+  /// A done task's label, and an ended event's.
   static const double calendarMonthDoneOpacity = 0.55;
 
   /// The cells after the month's last day.

@@ -661,7 +661,7 @@ class _Chip extends StatelessWidget {
     void open() => TaskDetailScreen.show(context, entry.task.id);
 
     var titleStyle = TaskaraText.calendarChipTitle.copyWith(color: tokens.ink);
-    if (done) {
+    if (done || entry.isEnded) {
       titleStyle = titleStyle.copyWith(
         decoration: TextDecoration.lineThrough,
         decorationColor: tokens.ink,

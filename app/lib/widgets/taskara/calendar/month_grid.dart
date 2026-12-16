@@ -222,7 +222,7 @@ class _MonthGridState extends State<MonthGrid> {
           slot *
               (TaskaraMetrics.calendarMonthLabelHeight +
                   TaskaraMetrics.calendarMonthCellGap),
-      child: _EventLabel(
+      child: _Label(
         entry: entry,
         titled: titled,
         roundStart: entry.spanDay == 1,
@@ -311,10 +311,8 @@ class _MonthCell extends StatelessWidget {
             // The row draws a bar over the room a longer event leaves.
             if (entry == null || entry.spanDays > 1)
               const SizedBox(height: TaskaraMetrics.calendarMonthLabelHeight)
-            else if (entry.isEvent)
-              _EventLabel(entry: entry, onToday: today)
             else
-              _label(entry),
+              _Label(entry: entry, onToday: today),
           ],
           if (more > 0) ...[
             const SizedBox(height: TaskaraMetrics.calendarMonthCellGap),
@@ -379,80 +377,14 @@ class _MonthCell extends StatelessWidget {
       ),
     );
   }
-
-  /// A task's title on a frosted label: white on today's cell, and coral text
-  /// on the frosted one for an overdue task wherever it is.
-  Widget _label(CalendarEntry entry) {
-    final solid = today && !entry.isOverdue;
-    final Color text;
-    if (entry.isOverdue) {
-      text = TaskaraAccents.monthOverdueLabelText;
-    } else if (solid) {
-      text = TaskaraAccents.monthTodayLabelText;
-    } else {
-      text = TaskaraAccents.monthLabelText;
-    }
-
-    // The clip is the label's own edge, so the title runs on to it.
-    final label = ClipRRect(
-      borderRadius: BorderRadius.circular(
-        TaskaraMetrics.calendarMonthLabelRadius,
-      ),
-      child: ColoredBox(
-        color:
-            solid ? TaskaraAccents.heroText : TaskaraAccents.monthLabelFill,
-        child: _line(
-          height: TaskaraMetrics.calendarMonthLabelHeight,
-          text: entry.task.title,
-          style: TaskaraText.calendarMonthLabel.copyWith(color: text),
-        ),
-      ),
-    );
-
-    return entry.isDone
-        ? Opacity(
-            opacity: TaskaraMetrics.calendarMonthDoneOpacity,
-            child: label,
-          )
-        : label;
-  }
-
-  /// One line of small text in a box of a fixed height, cut off without an
-  /// ellipsis. The box keeps its height at a larger font size.
-  Widget _line({
-    required double height,
-    required String text,
-    required TextStyle style,
-  }) {
-    return SizedBox(
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.only(
-          left: TaskaraMetrics.calendarMonthLabelInset,
-        ),
-        child: OverflowBox(
-          alignment: Alignment.centerLeft,
-          minWidth: 0,
-          maxWidth: double.infinity,
-          minHeight: 0,
-          maxHeight: double.infinity,
-          child: Text(
-            text,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-            style: style,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-/// An event's title in a thin white outline with no fill: a label in one cell,
-/// or a bar over several.
-class _EventLabel extends StatelessWidget {
-  const _EventLabel({
+/// The title of a task or event on a frosted label: white on today's cell, and
+/// coral text on the frosted one for an overdue task wherever it is.
+///
+/// An event over several days has one as a bar across them.
+class _Label extends StatelessWidget {
+  const _Label({
     required this.entry,
     this.onToday = false,
     this.titled = true,
@@ -461,77 +393,81 @@ class _EventLabel extends StatelessWidget {
   });
 
   final CalendarEntry entry;
-
-  /// On today's cell the line is solid.
   final bool onToday;
-
   final bool titled;
 
-  /// Whether the event starts, or ends, at that end of the label. Where it goes
-  /// on in another row the end is square.
+  /// Whether the entry starts, or ends, at that end of the label. Where an
+  /// event goes on in another row the end is square.
   final bool roundStart;
   final bool roundEnd;
 
   @override
   Widget build(BuildContext context) {
-    const line = TaskaraMetrics.calendarMonthEventLine;
+    final solid = onToday && !entry.isOverdue;
+    final Color text;
+    if (entry.isOverdue) {
+      text = TaskaraAccents.monthOverdueLabelText;
+    } else if (solid) {
+      text = TaskaraAccents.monthTodayLabelText;
+    } else {
+      text = TaskaraAccents.monthLabelText;
+    }
+    Radius corner(bool round) =>
+        Radius.circular(round ? TaskaraMetrics.calendarMonthLabelRadius : 0);
 
-    // The corners of the label, or of what is inside its line.
-    BorderRadius corners({double inset = 0}) {
-      Radius corner(bool round) => Radius.circular(
-            round ? TaskaraMetrics.calendarMonthLabelRadius - inset : 0,
-          );
-      return BorderRadius.horizontal(
+    // The clip is the label's own edge, so the title runs on to it.
+    final label = ClipRRect(
+      borderRadius: BorderRadius.horizontal(
         left: corner(roundStart),
         right: corner(roundEnd),
-      );
-    }
-
-    final label = Container(
-      height: TaskaraMetrics.calendarMonthLabelHeight,
-      decoration: BoxDecoration(
-        borderRadius: corners(),
-        border: Border.all(
-          color: TaskaraAccents.heroText.withValues(
-            alpha: onToday ? 1 : TaskaraMetrics.calendarMonthEventLineOpacity,
-          ),
-          width: line,
+      ),
+      child: ColoredBox(
+        color:
+            solid ? TaskaraAccents.heroText : TaskaraAccents.monthLabelFill,
+        child: _line(
+          height: TaskaraMetrics.calendarMonthLabelHeight,
+          text: titled ? entry.task.title : '',
+          style: TaskaraText.calendarMonthLabel.copyWith(color: text),
         ),
       ),
-      child: titled
-          // The title runs on to the line, as a task's does to its edge.
-          ? ClipRRect(
-              borderRadius: corners(inset: line),
-              child: Padding(
-                padding: const EdgeInsets.only(
-                  left: TaskaraMetrics.calendarMonthLabelInset,
-                ),
-                child: OverflowBox(
-                  alignment: Alignment.centerLeft,
-                  minWidth: 0,
-                  maxWidth: double.infinity,
-                  minHeight: 0,
-                  maxHeight: double.infinity,
-                  child: Text(
-                    entry.task.title,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.visible,
-                    style: TaskaraText.calendarMonthLabel.copyWith(
-                      color: TaskaraAccents.heroText,
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : null,
     );
 
-    return entry.isEnded
+    return entry.isDone || entry.isEnded
         ? Opacity(
             opacity: TaskaraMetrics.calendarMonthDoneOpacity,
             child: label,
           )
         : label;
   }
+}
+
+/// One line of small text in a box of a fixed height, cut off without an
+/// ellipsis. The box keeps its height at a larger font size.
+Widget _line({
+  required double height,
+  required String text,
+  required TextStyle style,
+}) {
+  return SizedBox(
+    height: height,
+    child: Padding(
+      padding: const EdgeInsets.only(
+        left: TaskaraMetrics.calendarMonthLabelInset,
+      ),
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: 0,
+        maxWidth: double.infinity,
+        minHeight: 0,
+        maxHeight: double.infinity,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+          style: style,
+        ),
+      ),
+    ),
+  );
 }
