@@ -23,12 +23,13 @@ import '../../widgets/taskara/calendar/category_art.dart';
 import '../../widgets/taskara/frosted_card.dart';
 import '../../widgets/taskara/sheet/sheet_pieces.dart';
 import '../../widgets/taskara/sheet/taskara_sheet.dart';
+import '../../widgets/taskara/task_tiles.dart' show taskaraTileShadows;
 import 'new_category_sheet.dart';
 import 'task_form_entries.dart';
 import 'task_form_pickers.dart';
 
-/// Opens the sheet that adds a task. The day of [initialDueDate] fills in its
-/// date.
+/// Opens the sheet that adds a task or an event. The day of [initialDueDate]
+/// fills in its date.
 Future<void> showTaskFormSheet(
   BuildContext context, {
   DateTime? initialDueDate,
@@ -92,7 +93,17 @@ String? _trimmed(String? text) {
 }
 
 /// What opens a picker: the header's category, and cells of the details card.
-enum _Picker { category, date, time, duration, priority, repeat, reminder }
+enum _Picker {
+  category,
+  date,
+  time,
+  duration,
+  priority,
+  repeat,
+  reminder,
+  starts,
+  ends,
+}
 
 class _TaskFormSheet extends ConsumerStatefulWidget {
   const _TaskFormSheet({this.initialDueDate, this.task});
@@ -146,6 +157,20 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   late final TaskFormEntries _tags =
       TaskFormEntries.tags(_saved?.tagNames ?? const []);
 
+  /// Whether an event is being added. Only a new one can be; what it holds that
+  /// a task also has, but for the title, category, notes and tags, is its own.
+  bool _isEvent = false;
+
+  /// When the event is, from the first time the form is switched to one. What
+  /// it opened with tells whether it was changed.
+  EventTimes? _event;
+  EventTimes? _openedEvent;
+
+  final TextEditingController _location = TextEditingController();
+  final FocusNode _locationFocus = FocusNode();
+  TaskRepeat _eventRepeat = TaskRepeat.never;
+  int? _eventReminderMins;
+
   /// The open picker, if any.
   _Picker? _open;
 
@@ -163,6 +188,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     _title.dispose();
     _notes.dispose();
     _notesFocus.dispose();
+    _location.dispose();
+    _locationFocus.dispose();
     _subtasks.dispose();
     _tags.dispose();
     super.dispose();
@@ -201,9 +228,37 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   void _defaultReminder() {
     if (widget.task != null || _reminderChosen || _reminderDefaulted) return;
     _reminderDefaulted = true;
+    _reminderMins = _settingsReminder();
+  }
+
+  /// The reminder Settings gives new tasks, and events.
+  int? _settingsReminder() {
     final mins = ref.read(notificationPreferencesProvider).defaultReminderMins;
     // 0 is what Settings stores for None.
-    _reminderMins = mins > 0 ? mins : null;
+    return mins > 0 ? mins : null;
+  }
+
+  /// Switches a new one between a task and an event. Each keeps what was set
+  /// for it, should the form be switched back.
+  void _setEvent(bool isEvent) {
+    if (isEvent == _isEvent) return;
+    // The sub-tasks leave the form, with the field one is typed in.
+    _subtasks.close();
+    setState(() {
+      _isEvent = isEvent;
+      _open = null;
+      if (!isEvent || _event != null) return;
+      _event = _openedEvent =
+          EventTimes.opening(widget.initialDueDate, DateTime.now());
+      _eventReminderMins = _settingsReminder();
+    });
+  }
+
+  /// Takes what the wheels of [picker] report. They may still be spinning after
+  /// it was told to close.
+  void _moveEvent(_Picker picker, EventTimes Function(EventTimes event) move) {
+    if (_open != picker) return;
+    setState(() => _event = move(_event!));
   }
 
   /// Sets what was chosen in a picker that one choice closes.
@@ -237,6 +292,10 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   /// one needs a day; None does not.
   void _setReminder(int? minutes) {
     _choose(() {
+      if (_isEvent) {
+        _eventReminderMins = minutes;
+        return;
+      }
       _reminderChosen = true;
       _reminderMins = minutes;
       if (minutes != null) _date ??= DateUtils.dateOnly(DateTime.now());
@@ -289,7 +348,22 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     return _sameRepeat(settings, opened) ? saved.repeat : settings;
   }
 
+  /// The event's repeat. An end date that its start has passed does not count.
+  TaskRepeat get _eventRepeatNow => _eventRepeat.movedTo(_event!.startDay);
+
   TaskFormValues get _values {
+    if (_isEvent) {
+      return TaskFormValues(
+        title: _title.text.trim(),
+        description: _trimmed(_notes.text),
+        event: _event,
+        location: _trimmed(_location.text),
+        reminderMins: _eventReminderMins,
+        categoryId: _categoryId,
+        tagNames: _tags.items,
+        repeat: _eventRepeatNow.settingsFor(_event!.startDay),
+      );
+    }
     return TaskFormValues(
       title: _title.text.trim(),
       description: _trimmed(_notes.text),
@@ -322,17 +396,21 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         _subtasks.changed;
   }
 
-  /// The form as a task, to be put into the words the detail sheet uses.
-  Task _preview(DateTime now) {
-    final repeat = _repeat.settingsFor(_date);
+  /// The form as a task, to be put into the words the detail sheet uses. For an
+  /// event, [at] is the moment to put into words: its start or its end.
+  Task _preview(DateTime now, {DateTime? at}) {
+    final values = _values;
+    final repeat = _isEvent ? values.repeat : _repeat.settingsFor(_date);
     return Task(
       id: '',
       userId: '',
       title: '',
       status: 'pending',
       priority: _priority,
-      dueAt: _values.dueAt,
-      durationMins: _durationMins,
+      kind: values.kind,
+      eventAllDay: values.eventAllDay,
+      dueAt: at ?? values.dueAt,
+      durationMins: values.durationMins,
       isRecurring: repeat != null,
       createdAt: now,
       updatedAt: now,
@@ -378,7 +456,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         ?..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text("Couldn't save task. Try again."),
+            content: Text(
+              _isEvent
+                  ? "Couldn't save event. Try again."
+                  : "Couldn't save task. Try again.",
+            ),
             // Clear of the button, so that it can be pressed again.
             behavior: SnackBarBehavior.floating,
             margin: EdgeInsets.fromLTRB(
@@ -397,7 +479,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
 
   /// Whether the sheet may close now. It asks first if something would be
   /// lost: for a new task, what was typed in the title or notes, or as a
-  /// sub-task or tag; for a saved one, any change.
+  /// sub-task or tag, and an event's place, times, repeat and reminder; for a
+  /// saved one, any change.
   Future<bool> _mayClose() async {
     // The save closes the sheet itself.
     if (_saving) return false;
@@ -407,14 +490,18 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         ? _title.text.trim().isEmpty &&
             _notes.text.trim().isEmpty &&
             _subtasks.items.isEmpty &&
-            _tags.items.isEmpty
+            _tags.items.isEmpty &&
+            _location.text.trim().isEmpty &&
+            _event == _openedEvent &&
+            _eventRepeat.frequency == null &&
+            (_event == null || _eventReminderMins == _settingsReminder())
         : !_changed;
     if (untouched) return true;
     final discard = await showTaskaraSheet<bool>(
       context,
       builder: (_) => adding
-          ? const _DiscardSheet(
-              title: 'Discard this task?',
+          ? _DiscardSheet(
+              title: _isEvent ? 'Discard this event?' : 'Discard this task?',
               body: 'What you typed will be lost.',
             )
           : const _DiscardSheet(
@@ -462,7 +549,11 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
               ],
             ),
             bottomBar: _SaveButton(
-              label: widget.task == null ? 'Add task' : 'Save changes',
+              label: widget.task != null
+                  ? 'Save changes'
+                  : _isEvent
+                      ? 'Add event'
+                      : 'Add task',
               title: _title,
               onTap: _save,
             ),
@@ -480,6 +571,8 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     final category = categories
         .where((category) => category.id == _categoryId)
         .firstOrNull;
+    final adding = widget.task == null;
+    void close() => Navigator.of(context).maybePop();
 
     // The header is wider than the rest: the X's tap area reaches into the
     // sheet's side padding.
@@ -489,11 +582,16 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (adding) ...[
+            _KindRow(isEvent: _isEvent, onSelect: _setEvent, onClose: close),
+            const SizedBox(height: TaskaraMetrics.taskFormTitleTop),
+          ],
           _Header(
             category: category,
+            tinted: _isEvent,
             open: _open == _Picker.category,
             onCategory: () => _toggle(_Picker.category),
-            onClose: () => Navigator.of(context).maybePop(),
+            onClose: adding ? null : close,
           ),
           Padding(
             padding: const EdgeInsets.only(
@@ -518,16 +616,37 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                   ),
                 ),
                 _TitleField(
+                  hint: _isEvent
+                      ? "What's happening?"
+                      : 'What needs to be done?',
                   controller: _title,
                   autofocus: widget.task == null,
                 ),
                 const SizedBox(height: TaskaraMetrics.taskFormDetailsTop),
-                _detailsCard(tokens),
+                if (_isEvent) _eventCard(tokens) else _detailsCard(tokens),
                 const SizedBox(height: TaskaraMetrics.detailCardGap),
-                _NotesCard(controller: _notes, focusNode: _notesFocus),
-                const SizedBox(height: TaskaraMetrics.detailCardGap),
-                TaskFormSubtasks(entries: _subtasks, onStart: _startEntry),
-                TaskFormTags(entries: _tags, onStart: _startEntry),
+                if (_isEvent) ...[
+                  _LocationCard(
+                    controller: _location,
+                    focusNode: _locationFocus,
+                  ),
+                  const SizedBox(height: TaskaraMetrics.detailCardGap),
+                ],
+                // Keyed, as a field keeps its focus when the form is switched.
+                _NotesCard(
+                  key: const ValueKey('notes'),
+                  controller: _notes,
+                  focusNode: _notesFocus,
+                ),
+                if (!_isEvent) ...[
+                  const SizedBox(height: TaskaraMetrics.detailCardGap),
+                  TaskFormSubtasks(entries: _subtasks, onStart: _startEntry),
+                ],
+                TaskFormTags(
+                  key: const ValueKey('tags'),
+                  entries: _tags,
+                  onStart: _startEntry,
+                ),
               ],
             ),
           ),
@@ -536,38 +655,147 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
     );
   }
 
+  _CellData _cell(
+    String label,
+    String value,
+    Color color,
+    _Picker picker, {
+    String? line,
+  }) =>
+      (
+        label: label,
+        value: value,
+        line: line,
+        color: color,
+        open: _open == picker,
+        onTap: () => _toggle(picker),
+      );
+
+  Widget _reveal(_Picker picker, WidgetBuilder builder) =>
+      PickerReveal(open: _open == picker, builder: builder);
+
+  /// An event's details: when it starts and ends, its repeat and its reminder.
+  Widget _eventCard(TaskaraTokens tokens) {
+    final now = DateTime.now();
+    final event = _event!;
+    final repeat = _eventRepeatNow;
+
+    _CellData moment(String label, DateTime at, _Picker picker) {
+      final task = _preview(now, at: at);
+      return _cell(
+        label,
+        detailDateLabel(task, now),
+        tokens.ink,
+        picker,
+        line: detailTimeLabel(task),
+      );
+    }
+
+    return _DetailsCard(
+      key: const ValueKey('event'),
+      rows: [
+        (
+          left: moment('Starts', event.start, _Picker.starts),
+          right: moment('Ends', event.end, _Picker.ends),
+          pickers: [
+            _reveal(
+              _Picker.starts,
+              (_) => EventMomentPicker(
+                day: event.startDay,
+                minutes: event.startMinutes,
+                allDay: event.allDay,
+                onAllDay: (allDay) =>
+                    _moveEvent(_Picker.starts, (e) => e.withAllDay(allDay)),
+                onDay: (day) =>
+                    _moveEvent(_Picker.starts, (e) => e.startingAt(day: day)),
+                onMinutes: (minutes) => _moveEvent(
+                  _Picker.starts,
+                  (e) => e.startingAt(minutes: minutes),
+                ),
+              ),
+            ),
+            _reveal(
+              _Picker.ends,
+              (_) => EventMomentPicker(
+                day: event.endDay,
+                minutes: event.endMinutes,
+                allDay: event.allDay,
+                onDay: (day) =>
+                    _moveEvent(_Picker.ends, (e) => e.endingAt(day: day)),
+                onMinutes: (minutes) => _moveEvent(
+                  _Picker.ends,
+                  (e) => e.endingAt(minutes: minutes),
+                ),
+              ),
+            ),
+          ],
+        ),
+        (
+          left: _cell(
+            'Repeats',
+            detailRepeatLabel(_preview(now)),
+            repeat.frequency == null ? tokens.mut : tokens.ink,
+            _Picker.repeat,
+          ),
+          right: _cell(
+            'Reminder',
+            reminderCellLabel(_eventReminderMins),
+            _eventReminderMins == null ? tokens.mut : tokens.ink,
+            _Picker.reminder,
+          ),
+          pickers: [
+            _reveal(
+              _Picker.repeat,
+              (_) => TaskRepeatPicker(
+                repeat: repeat,
+                date: event.startDay,
+                today: DateUtils.dateOnly(now),
+                open: _open == _Picker.repeat,
+                onChanged: (repeat) {
+                  if (repeat.frequency == null) {
+                    _choose(() => _eventRepeat = repeat);
+                  } else {
+                    setState(() => _eventRepeat = repeat);
+                  }
+                },
+              ),
+            ),
+            _reveal(
+              _Picker.reminder,
+              (_) => TaskReminderPicker(
+                reminderMins: _eventReminderMins,
+                note: 'Before the event starts',
+                onPick: _setReminder,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _detailsCard(TaskaraTokens tokens) {
     final now = DateTime.now();
     final task = _preview(now);
     final time = _startMinutes == null ? null : detailTimeLabel(task);
 
-    _CellData cell(String label, String value, Color color, [_Picker? picker]) =>
-        (
-          label: label,
-          value: value,
-          color: color,
-          open: picker != null && _open == picker,
-          onTap: picker == null ? null : () => _toggle(picker),
-        );
-    Widget reveal(_Picker picker, WidgetBuilder builder) =>
-        PickerReveal(open: _open == picker, builder: builder);
-
     return _DetailsCard(
+      key: const ValueKey('task'),
       rows: [
         (
           left: _date == null
-              ? cell('Date', 'Add date', tokens.indt, _Picker.date)
-              : cell(
+              ? _cell('Date', 'Add date', tokens.indt, _Picker.date)
+              : _cell(
                   'Date',
                   detailDateLabel(task, now),
                   tokens.ink,
                   _Picker.date,
                 ),
           right: time == null
-              ? cell('Time', 'Add time', tokens.indt, _Picker.time)
-              : cell('Time', time, tokens.ink, _Picker.time),
+              ? _cell('Time', 'Add time', tokens.indt, _Picker.time)
+              : _cell('Time', time, tokens.ink, _Picker.time),
           pickers: [
-            reveal(
+            _reveal(
               _Picker.date,
               (_) => TaskDatePicker(
                 selected: _date,
@@ -583,7 +811,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 }),
               ),
             ),
-            reveal(
+            _reveal(
               _Picker.time,
               (_) => TaskTimePicker(
                 startMinutes: _startMinutes,
@@ -597,27 +825,27 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
           ],
         ),
         (
-          left: cell(
+          left: _cell(
             'Duration',
             detailDurationLabel(task),
             _durationMins == null ? tokens.mut : tokens.ink,
             _Picker.duration,
           ),
-          right: cell(
+          right: _cell(
             'Priority',
             detailPriorityLabel(task),
             tokens.ink,
             _Picker.priority,
           ),
           pickers: [
-            reveal(
+            _reveal(
               _Picker.duration,
               (_) => TaskDurationPicker(
                 durationMins: _durationMins,
                 onPick: (minutes) => _choose(() => _durationMins = minutes),
               ),
             ),
-            reveal(
+            _reveal(
               _Picker.priority,
               (_) => TaskPriorityPicker(
                 priority: _priority,
@@ -627,20 +855,20 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
           ],
         ),
         (
-          left: cell(
+          left: _cell(
             'Repeats',
             detailRepeatLabel(task),
             _repeat.frequency == null ? tokens.mut : tokens.ink,
             _Picker.repeat,
           ),
-          right: cell(
+          right: _cell(
             'Reminder',
             reminderCellLabel(_reminderMins),
             _reminderMins == null ? tokens.mut : tokens.ink,
             _Picker.reminder,
           ),
           pickers: [
-            reveal(
+            _reveal(
               _Picker.repeat,
               (_) => TaskRepeatPicker(
                 repeat: _repeat,
@@ -650,7 +878,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
                 onChanged: _setRepeat,
               ),
             ),
-            reveal(
+            _reveal(
               _Picker.reminder,
               (_) => TaskReminderPicker(
                 reminderMins: _reminderMins,
@@ -664,30 +892,141 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   }
 }
 
+/// The Task and Event switch over a form that adds, and the close X across from
+/// it.
+class _KindRow extends StatelessWidget {
+  const _KindRow({
+    required this.isEvent,
+    required this.onSelect,
+    required this.onClose,
+  });
+
+  final bool isEvent;
+  final ValueChanged<bool> onSelect;
+  final VoidCallback onClose;
+
+  /// The switch's border and the room round its segments.
+  static const double _edge =
+      TaskaraFrost.borderWidth + TaskaraMetrics.calendarSwitchPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Padding(
+      // The X stands a little further in here than in the header.
+      padding: const EdgeInsets.only(
+        left: TaskaraMetrics.detailInset,
+        right: TaskaraMetrics.taskFormCloseBleed - TaskaraMetrics.detailInset,
+      ),
+      child: SizedBox(
+        height: TaskaraMetrics.taskPickerShortcutHeight + 2 * _edge,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Stack(
+              children: [
+                // Behind the segments rather than round them: the card clips
+                // what is in it, and the pill's shadow reaches past its edge.
+                const Positioned.fill(
+                  child: FrostedCard(
+                    radius: TaskaraMetrics.calendarSunTileRadius,
+                    blurSigma: TaskaraMetrics.calendarSwitchBlurSigma,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _edge),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _segment(tokens, 'Task', event: false),
+                      _segment(tokens, 'Event', event: true),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            SheetIconButton(
+              onTap: onClose,
+              icon: const SheetIcon(SheetIconKind.close, label: 'Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _segment(TaskaraTokens tokens, String label, {required bool event}) {
+    final active = event == isEvent;
+
+    return Semantics(
+      button: true,
+      selected: active,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSelect(event),
+        // The padding above and below the pill takes the tap too.
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: _edge),
+          child: Container(
+            height: TaskaraMetrics.taskPickerShortcutHeight,
+            padding: const EdgeInsets.symmetric(
+              horizontal: TaskaraMetrics.detailCardSidePadding,
+            ),
+            alignment: Alignment.center,
+            decoration: active
+                ? BoxDecoration(
+                    color: tokens.thumbSolid,
+                    borderRadius: BorderRadius.circular(
+                      TaskaraMetrics.taskPickerCellInkRadius,
+                    ),
+                    boxShadow: taskaraTileShadows(tokens),
+                  )
+                : null,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: active
+                  ? TaskaraText.taskPickerChoice.copyWith(color: tokens.indt)
+                  : TaskaraText.taskRepeatLabel.copyWith(color: tokens.mut),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The art tile and the category, which open the category card, and the close
-/// X across from them.
+/// X across from them, unless it is in a row above.
 class _Header extends StatelessWidget {
   const _Header({
     required this.category,
+    required this.tinted,
     required this.open,
     required this.onCategory,
     required this.onClose,
   });
 
   final Category? category;
+
+  /// Whether the tile is an event's.
+  final bool tinted;
   final bool open;
   final VoidCallback onCategory;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final category = this.category;
+    final onClose = this.onClose;
     final art = categoryArtFor(category, fallback: tokens.indt);
 
     final tile = category == null
-        ? const SheetArtTile.empty()
-        : SheetArtTile(kind: art.kind, color: art.color);
+        ? SheetArtTile.empty(tinted: tinted)
+        : SheetArtTile(kind: art.kind, color: art.color, tinted: tinted);
     final words = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -753,10 +1092,11 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          SheetIconButton(
-            onTap: onClose,
-            icon: const SheetIcon(SheetIconKind.close, label: 'Close'),
-          ),
+          if (onClose != null)
+            SheetIconButton(
+              onTap: onClose,
+              icon: const SheetIcon(SheetIconKind.close, label: 'Close'),
+            ),
         ],
       ),
     );
@@ -792,8 +1132,14 @@ class _Chevron extends StatelessWidget {
 /// The title, which wraps but holds no line breaks. A new task's is focused as
 /// the sheet opens.
 class _TitleField extends StatelessWidget {
-  const _TitleField({required this.controller, required this.autofocus});
+  const _TitleField({
+    required this.hint,
+    required this.controller,
+    required this.autofocus,
+  });
 
+  /// Shown while the title is empty.
+  final String hint;
   final TextEditingController controller;
   final bool autofocus;
 
@@ -829,7 +1175,7 @@ class _TitleField extends StatelessWidget {
           hint: Padding(
             padding: const EdgeInsets.only(left: TaskaraMetrics.taskFormHintInset),
             child: Text(
-              'What needs to be done?',
+              hint,
               style: style.copyWith(
                 color: tokens.mut2.withValues(
                   alpha: TaskaraMetrics.taskFormHintOpacity,
@@ -846,6 +1192,9 @@ class _TitleField extends StatelessWidget {
 typedef _CellData = ({
   String label,
   String value,
+
+  /// Under the value, such as an event's time.
+  String? line,
   Color color,
   bool open,
   VoidCallback? onTap,
@@ -856,7 +1205,7 @@ typedef _RowData = ({_CellData left, _CellData right, List<Widget> pickers});
 
 /// Two columns of labelled values, with hairlines between them.
 class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({required this.rows});
+  const _DetailsCard({super.key, required this.rows});
 
   final List<_RowData> rows;
 
@@ -984,6 +1333,15 @@ class _Cell extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (data.line case final line?) ...[
+                  const SizedBox(height: TaskaraMetrics.calendarTextInset),
+                  _OneLine(
+                    line,
+                    style: TaskaraText.taskRepeatLabel.copyWith(
+                      color: tokens.mut,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1013,9 +1371,62 @@ class _OneLine extends StatelessWidget {
   }
 }
 
+/// An event's place, on one line under its heading. A tap anywhere on the card
+/// goes to it.
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({required this.controller, required this.focusNode});
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: focusNode.requestFocus,
+      child: FrostedCard(
+        radius: TaskaraMetrics.detailCardRadius,
+        padding: TaskaraMetrics.detailNotesPadding,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Location',
+              style: TaskaraText.taskFormCardHeading.copyWith(color: tokens.mut),
+            ),
+            const SizedBox(height: TaskaraMetrics.taskFormNotesTextTop),
+            TextField(
+              controller: controller,
+              focusNode: focusNode,
+              maxLines: 1,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.words,
+              inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+              style: TaskaraText.taskFormSubtask.copyWith(color: tokens.ink),
+              cursorColor: tokens.indt,
+              decoration: InputDecoration.collapsed(
+                hintText: 'Add a place',
+                hintStyle: TaskaraText.taskFormNotes.copyWith(color: tokens.mut2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The notes under their heading. A tap anywhere on the card goes to them.
 class _NotesCard extends StatelessWidget {
-  const _NotesCard({required this.controller, required this.focusNode});
+  const _NotesCard({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+  });
 
   final TextEditingController controller;
   final FocusNode focusNode;

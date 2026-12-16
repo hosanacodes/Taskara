@@ -423,6 +423,9 @@ class TaskRepository {
   /// transaction with its recurrence rule, its tags and one sub-task for each
   /// title that is not blank. Queues the rule, the task and each sub-task for
   /// sync. A repeating task needs a date.
+  ///
+  /// An event is saved the same way, with its end and place, a medium priority,
+  /// no duration and no sub-tasks.
   Future<Task> createTaskFromForm({
     required String userId,
     required TaskFormValues values,
@@ -432,6 +435,7 @@ class TaskRepository {
     if (repeat != null && dueAt == null) {
       throw ArgumentError('A repeating task needs a due date.');
     }
+    final location = values.location?.trim() ?? '';
     final id = _uuid.v4();
     final now = _now;
 
@@ -452,14 +456,16 @@ class TaskRepository {
         title: Value(values.title),
         description: Value(values.description),
         status: const Value('pending'),
-        priority: Value(values.priority),
-        kind: const Value('task'),
+        priority: Value(values.isEvent ? 'medium' : values.priority),
+        kind: Value(values.kind),
         startAt: const Value(null),
         dueAt: Value(dueAt?.millisecondsSinceEpoch),
-        endAt: const Value(null),
-        isAllDay: const Value(false),
-        location: const Value(null),
-        durationMins: Value(values.durationMins),
+        endAt: Value(values.endAt?.millisecondsSinceEpoch),
+        isAllDay: Value(values.eventAllDay),
+        location: Value(
+          values.isEvent && location.isNotEmpty ? location : null,
+        ),
+        durationMins: Value(values.isEvent ? null : values.durationMins),
         reminderMins: Value(values.reminderMins),
         categoryId: Value(values.categoryId),
         isRecurring: Value(repeat != null),
@@ -475,7 +481,7 @@ class TaskRepository {
       }
 
       var position = 0;
-      for (final raw in values.subtaskTitles) {
+      for (final raw in values.isEvent ? const <String>[] : values.subtaskTitles) {
         final title = raw.trim();
         if (title.isEmpty) continue;
         await _db.subtasksDao.insertSubtask(SubtasksTableCompanion(

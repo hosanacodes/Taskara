@@ -105,40 +105,61 @@ class SheetIconButton extends StatelessWidget {
 }
 
 /// The tile at the top of a sheet: a category's art under a band of its
-/// colour. Decoration only.
+/// colour, or on a soft tint of it for an event. Decoration only.
 class SheetArtTile extends StatelessWidget {
   const SheetArtTile({
     super.key,
     required CategoryArtKind this.kind,
     required Color this.color,
+    this.tinted = false,
   });
 
-  /// For no category: grey lines under a faint band.
-  const SheetArtTile.empty({super.key})
+  /// For no category: grey lines under a faint band, or on a grey tint.
+  const SheetArtTile.empty({super.key, this.tinted = false})
       : kind = null,
         color = null;
 
   final CategoryArtKind? kind;
   final Color? color;
 
+  /// Filled and bordered with the colour, in place of the band and shadow.
+  final bool tinted;
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final kind = this.kind;
     final color = this.color;
+    final tint = color ?? tokens.mut2;
 
     return ExcludeSemantics(
       child: Container(
         width: TaskaraMetrics.sheetTileSize,
         height: TaskaraMetrics.sheetTileSize,
         decoration: BoxDecoration(
-          color: tokens.thumbSolid,
+          color: tinted
+              ? Color.alphaBlend(
+                  tint.withValues(alpha: TaskaraMetrics.sheetTileTintOpacity),
+                  tokens.thumbSolid,
+                )
+              : tokens.thumbSolid,
           borderRadius: BorderRadius.circular(TaskaraMetrics.sheetTileRadius),
-          boxShadow: taskaraTileShadows(tokens),
+          border: tinted
+              ? Border.all(
+                  color: tint.withValues(
+                    alpha: TaskaraMetrics.sheetTileTintBorderOpacity,
+                  ),
+                  width: TaskaraMetrics.buttonBorderWidth,
+                )
+              : null,
+          boxShadow: tinted ? null : taskaraTileShadows(tokens),
         ),
-        foregroundDecoration: _TileBand(color ?? tokens.btnline),
+        foregroundDecoration:
+            tinted ? null : _TileBand(color ?? tokens.btnline),
         // The art sits in the middle of what the band leaves.
-        padding: const EdgeInsets.only(top: TaskaraMetrics.sheetTileBand),
+        padding: tinted
+            ? null
+            : const EdgeInsets.only(top: TaskaraMetrics.sheetTileBand),
         alignment: Alignment.center,
         child: SizedBox(
           width: TaskaraMetrics.sheetArtWidth,
