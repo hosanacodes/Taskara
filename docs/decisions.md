@@ -226,7 +226,9 @@
   device, Doze, and a refused notification permission. The reboot was
   checked on 2026-12-15; see Decisions - 2026-12-15, Phone restart. So
   was the refused permission; see Decisions - 2026-12-15, Notification
-  permission.
+  permission. The release build's shrinker rules, the reboot with a
+  release build, and Doze with battery saver were checked on 2026-12-15
+  too; see Decisions - 2026-12-15, Release build and battery checks.
 - Two app cards can appear in recents after a notification tap.
 - Morning digest is never scheduled; overdue alerts have no caller;
   the rollover notification cancels itself; the rollover counts
@@ -604,6 +606,20 @@
   their exact times, and an overdue alert due after that arrived on time
   with the app still not opened.
 
+## Release build and battery checks
+- Checked on the Redmi Note 11 (Android 13, HyperOS) on 15 Dec 2026 with
+  a release build, code shrinking (R8) on, pointed at the local backend.
+  All six passed.
+- The app starts and signs in.
+- An overdue alert, a reminder and the morning summary each arrived on
+  time with the app swiped away. Tapping the alert and the reminder opened
+  their task's sheet; tapping the summary opened the dashboard.
+- After a normal restart and unlock the alarms came back, and an overdue
+  alert arrived on time without the app being opened.
+- With Android's battery saver on and the phone forced into device idle
+  about a minute before, an overdue alert arrived 0.4 seconds late. The
+  app was in the background, not swiped away.
+
 ## Known issues, not fixed
 - The rollover counts pending tasks only. The Dashboard's Overdue card
   also counts ongoing ones, so the two can differ. Fixed; see Morning
@@ -643,3 +659,9 @@
   app next opens or syncs.
 - Not checked: an alert that falls due between a restart and the first
   unlock.
+- Not checked: HyperOS's own battery mode, which is separate from
+  Android's battery saver, and several hours of idle.
+- On the Redmi, Taskara's auto-start is off, its battery setting is
+  "Battery saver (recommended)" and "Pause app activity if unused" is on.
+  The phone says the last one can stop notifications from an unused app.
+- The release APK was signed with the debug key.
