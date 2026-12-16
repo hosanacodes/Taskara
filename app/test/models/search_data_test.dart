@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:taskara/models/calendar_data.dart' show eventFirstEntry;
 import 'package:taskara/models/search_data.dart';
 import 'package:taskara/models/task.dart';
 
@@ -41,7 +42,7 @@ Task task(
 List<String> ids(List<Task> tasks) => [for (final t in tasks) t.id];
 
 List<String> search(List<Task> tasks, SearchCriteria criteria) =>
-    ids(searchResults(tasks, criteria, live));
+    ids(searchResults(tasks, criteria, live, now: now));
 
 void main() {
   group('searchCounts', () {
@@ -117,39 +118,265 @@ void main() {
     });
   });
 
-  test('events are in no count and no result', () {
-    final tasks = [
-      task('e1', title: 'Review', kind: 'event', categoryId: 'work'),
-      task('e2', title: 'Review', kind: 'event', status: 'done'),
-      task('a', title: 'Review', categoryId: 'work'),
+  group('events', () {
+    /// A timed event of one hour unless [endAt] is given.
+    Task event(
+      String id, {
+      String? title,
+      String? categoryId,
+      required DateTime startAt,
+      DateTime? endAt,
+      bool allDay = false,
+      DateTime? createdAt,
+    }) {
+      final created = createdAt ?? day(-30);
+      return Task(
+        id: id,
+        userId: 'user',
+        title: title ?? id,
+        status: 'pending',
+        priority: 'medium',
+        kind: 'event',
+        categoryId: categoryId,
+        dueAt: startAt,
+        endAt: endAt ??
+            (allDay ? startAt : startAt.add(const Duration(hours: 1))),
+        eventAllDay: allDay,
+        isRecurring: false,
+        createdAt: created,
+        updatedAt: created,
+      );
+    }
+
+    final mixed = [
+      event('e1', title: 'Review', categoryId: 'work', startAt: day(1, 9)),
+      event('e2', title: 'Review', startAt: day(3, 9)),
+      task('a', title: 'Review', categoryId: 'work', dueAt: day(2)),
+      task('b', title: 'Review', status: 'done', dueAt: day(4)),
     ];
 
-    final counts = searchCounts(tasks, live);
-    expect(
-      [counts.pending, counts.ongoing, counts.done, counts.all],
-      [1, 0, 0, 1],
-    );
-    expect(counts.byCategory, {'work': 1, 'home': 0});
-    expect(counts.noCategory, 0);
+    test('have a count of their own and are in no other', () {
+      final counts = searchCounts(mixed, live);
 
-    for (final criteria in const [
-      SearchCriteria(),
-      SearchCriteria(query: 'review'),
-      SearchCriteria(scope: AllTasksScope()),
-      SearchCriteria(scope: StatusScope('pending')),
-      SearchCriteria(scope: CategoryScope('work')),
-      SearchCriteria(categoryIds: {'work'}),
-    ]) {
-      expect(search(tasks, criteria), ['a'], reason: '$criteria');
-    }
-    expect(
-      search(tasks, const SearchCriteria(scope: StatusScope('done'))),
-      isEmpty,
-    );
-    expect(
-      search(tasks, const SearchCriteria(scope: NoCategoryScope())),
-      isEmpty,
-    );
+      expect(counts.events, 2);
+      expect(
+        [counts.pending, counts.ongoing, counts.done, counts.all],
+        [1, 0, 1, 2],
+      );
+      expect(counts.byCategory, {'work': 1, 'home': 0});
+      expect(counts.noCategory, 1);
+      expect(searchCounts([task('a')], live).events, 0);
+    });
+
+    test('are in no task tile', () {
+      for (final (scope, found) in const [
+        (AllTasksScope(), ['a', 'b']),
+        (StatusScope('pending'), ['a']),
+        (StatusScope('done'), ['b']),
+        (CategoryScope('work'), ['a']),
+        (NoCategoryScope(), ['b']),
+      ]) {
+        for (final query in ['', 'review']) {
+          expect(
+            search(mixed, SearchCriteria(scope: scope, query: query)),
+            found,
+            reason: '$scope "$query"',
+          );
+        }
+      }
+    });
+
+    test('the Events tile lists coming ones first, then ended ones', () {
+      final events = [
+        event('ended long ago', startAt: day(-9, 9)),
+        event('ended today', startAt: day(0, 9)),
+        // Over at the midnight after its last day, so after 'yesterday noon'.
+        event('all day yesterday', startAt: day(-1), allDay: true),
+        event('yesterday noon', startAt: day(-1, 12)),
+        event('next week', startAt: day(7, 9)),
+        event('running', startAt: day(0, 14)),
+        event('several days',
+            startAt: day(-2), endAt: day(1), allDay: true),
+        event('all day today', startAt: day(0), allDay: true),
+        task('a', dueAt: day(0, 10)),
+      ];
+
+      expect(search(events, const SearchCriteria(scope: EventsScope())), [
+        'several days',
+        'all day today',
+        'running',
+        'next week',
+        'ended today',
+        'all day yesterday',
+        'yesterday noon',
+        'ended long ago',
+      ]);
+    });
+
+    test('the Events tile takes the query, the category and the sorts', () {
+      final events = [
+        event('1',
+            title: 'Lunch', startAt: day(-1, 9), createdAt: day(-2)),
+        event('2',
+            title: 'design', categoryId: 'work', startAt: day(1, 9)),
+        event('3',
+            title: 'Breakfast', startAt: day(2, 9), createdAt: day(-1)),
+      ];
+      List<String> found(SearchCriteria criteria) =>
+          search(events, criteria.withScope(const EventsScope()));
+
+      expect(found(const SearchCriteria(query: 'LUN')), ['1']);
+      expect(found(const SearchCriteria(categoryIds: {'work'})), ['2']);
+      expect(
+        found(const SearchCriteria(sort: SearchSort.created)),
+        ['3', '1', '2'],
+      );
+      expect(
+        found(const SearchCriteria(sort: SearchSort.aToZ)),
+        ['3', '2', '1'],
+      );
+    });
+
+    test('the Events tile opens without what an event has none of', () {
+      const asked = SearchCriteria(
+        query: 'a',
+        statuses: {'done'},
+        priorities: {'high'},
+        categoryIds: {'work'},
+        sort: SearchSort.priority,
+      );
+
+      expect(
+        asked.withScope(const EventsScope()),
+        const SearchCriteria(
+          query: 'a',
+          scope: EventsScope(),
+          categoryIds: {'work'},
+        ),
+      );
+      expect(
+        const SearchCriteria(sort: SearchSort.aToZ)
+            .withScope(const EventsScope())
+            .sort,
+        SearchSort.aToZ,
+      );
+    });
+
+    test('typing finds both, an event by its start where a task is by due', () {
+      expect(
+        search(mixed, const SearchCriteria(query: 'review')),
+        ['e1', 'a', 'e2', 'b'],
+      );
+      // An ended event keeps its place here.
+      expect(
+        search([
+          task('later', title: 'x', dueAt: day(1)),
+          event('ended', title: 'x', startAt: day(-1, 9)),
+        ], const SearchCriteria(query: 'x')),
+        ['ended', 'later'],
+      );
+    });
+
+    test('by priority they come after every task, by start', () {
+      final both = [
+        event('late', startAt: day(5, 9)),
+        event('early', startAt: day(1, 9)),
+        task('low', priority: 'low', dueAt: day(9)),
+        task('undated', priority: 'low', createdAt: day(-40)),
+        task('urgent', priority: 'urgent', dueAt: day(9)),
+      ];
+
+      expect(
+        search(both, const SearchCriteria(sort: SearchSort.priority)),
+        ['urgent', 'low', 'undated', 'early', 'late'],
+      );
+    });
+
+    test('created and A to Z treat both alike', () {
+      final both = [
+        task('t1', title: 'Banana', createdAt: day(-3)),
+        event('e1', title: 'apple', startAt: day(1), createdAt: day(-2)),
+        task('t2', title: 'Cherry', createdAt: day(-1)),
+      ];
+
+      expect(
+        search(both, const SearchCriteria(sort: SearchSort.created)),
+        ['t2', 'e1', 't1'],
+      );
+      expect(
+        search(both, const SearchCriteria(sort: SearchSort.aToZ)),
+        ['e1', 't1', 't2'],
+      );
+    });
+
+    test('a status or priority filter leaves them out', () {
+      for (final (criteria, found) in const [
+        (SearchCriteria(statuses: {'pending'}), ['a']),
+        (SearchCriteria(priorities: {'medium'}), ['a', 'b']),
+        (SearchCriteria(scope: EventsScope(), statuses: {'pending'}), []),
+        (SearchCriteria(scope: EventsScope(), priorities: {'medium'}), []),
+      ]) {
+        expect(search(mixed, criteria), found, reason: '$criteria');
+      }
+    });
+
+    test('the category filter applies to both', () {
+      expect(
+        search(
+          mixed,
+          const SearchCriteria(query: 'review', categoryIds: {'work'}),
+        ),
+        ['e1', 'a'],
+      );
+      expect(
+        search(mixed, const SearchCriteria(categoryIds: {'home'})),
+        isEmpty,
+      );
+    });
+
+    test('the count line says what was found', () {
+      final e = event('e', startAt: day(1));
+      final t = task('t');
+
+      expect(searchCountLine([t], null), '1 task');
+      expect(searchCountLine([t, t], null), '2 tasks');
+      expect(searchCountLine([e], null), '1 event');
+      expect(searchCountLine([e, e], null), '2 events');
+      expect(searchCountLine([t, e], null), '2 results');
+      expect(searchCountLine([], null), '0 results');
+      expect(searchCountLine([e], const EventsScope()), '1 event');
+      expect(searchCountLine([], const EventsScope()), '0 events');
+      expect(searchCountLine([t], const AllTasksScope()), '1 task');
+      expect(searchCountLine([], const StatusScope('done')), '0 tasks');
+    });
+
+    test('a row says when they are', () {
+      String when(Task e) => searchEventWhen(eventFirstEntry(e, now), now);
+
+      expect(when(event('e', startAt: day(0, 13))), 'Today, 13:00 \u2013 14:00');
+      expect(when(event('e', startAt: day(0), allDay: true)), 'Today, all day');
+      expect(
+        when(event('e', startAt: day(6, 13), endAt: day(6, 15))),
+        'Sun 21 Jun, 13:00 \u2013 15:00',
+      );
+      expect(
+        when(event('e', startAt: day(6), allDay: true)),
+        'Sun 21 Jun, all day',
+      );
+      expect(
+        when(event('e', startAt: day(3), endAt: day(4), allDay: true)),
+        'Thu 18 Jun \u2013 Fri 19 Jun',
+      );
+      expect(
+        when(event('e', startAt: day(3, 22), endAt: day(4, 23))),
+        'Thu 18 Jun, 22:00 \u2013 Fri 19 Jun, 23:00',
+      );
+      // Up to midnight is still one day.
+      expect(
+        when(event('e', startAt: day(3, 22), endAt: day(4))),
+        'Thu 18 Jun, 22:00 \u2013 00:00',
+      );
+    });
   });
 
   group('searchResults filters', () {
@@ -352,7 +579,7 @@ void main() {
 
     test('the list given is left as it was', () {
       final given = [...tasks.reversed];
-      searchResults(given, const SearchCriteria(), live);
+      searchResults(given, const SearchCriteria(), live, now: now);
 
       expect(ids(given), ['e', 'd', 'c', 'b', 'a']);
     });

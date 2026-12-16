@@ -1,6 +1,9 @@
 // The Search rules, as pure Dart: no database, provider or Flutter code.
 
+import 'calendar_data.dart';
+import 'dashboard_data.dart' show todayEventText;
 import 'task.dart';
+import 'task_detail_data.dart' show detailEventWhen;
 
 /// The order of a search's results.
 enum SearchSort { dueDate, priority, created, aToZ }
@@ -23,6 +26,20 @@ final class AllTasksScope extends SearchScope {
 
   @override
   String toString() => 'AllTasksScope()';
+}
+
+/// Every event, and no task. The other scopes hold tasks only.
+final class EventsScope extends SearchScope {
+  const EventsScope();
+
+  @override
+  bool operator ==(Object other) => other is EventsScope;
+
+  @override
+  int get hashCode => (EventsScope).hashCode;
+
+  @override
+  String toString() => 'EventsScope()';
 }
 
 /// The tasks of one status: 'pending', 'ongoing' or 'done'.
@@ -126,8 +143,17 @@ class SearchCriteria {
 
   SearchCriteria withQuery(String query) => _copy(query: query);
 
-  /// Null closes the open tile.
-  SearchCriteria withScope(SearchScope? scope) => _copy(scope: scope);
+  /// Null closes the open tile. An event has no status or priority, so the
+  /// Events tile opens without those filters and not sorted by priority.
+  SearchCriteria withScope(SearchScope? scope) {
+    if (scope is! EventsScope) return _copy(scope: scope);
+    return _copy(
+      scope: scope,
+      statuses: const {},
+      priorities: const {},
+      sort: sort == SearchSort.priority ? SearchSort.dueDate : sort,
+    );
+  }
 
   /// Adds [status] to the status filter, or takes it out when it is there.
   SearchCriteria toggleStatus(String status) =>
@@ -208,7 +234,8 @@ class SearchCriteria {
       'categoryIds: $categoryIds, sort: $sort)';
 }
 
-/// How many tasks each Search tile stands for.
+/// How many tasks each Search tile stands for, and how many events the Events
+/// tile does.
 class SearchCounts {
   SearchCounts({
     required this.pending,
@@ -216,6 +243,7 @@ class SearchCounts {
     required this.done,
     required this.all,
     required this.noCategory,
+    required this.events,
     required Map<String, int> byCategory,
   }) : byCategory = Map.unmodifiable(byCategory);
 
@@ -229,6 +257,9 @@ class SearchCounts {
 
   /// Tasks with no category, or with one that was deleted.
   final int noCategory;
+
+  /// Every event. No other number counts them.
+  final int events;
 
   /// By category id. Every live category is here, with 0 when it has no task.
   final Map<String, int> byCategory;
@@ -258,10 +289,11 @@ String? _categoryOf(Task task, Set<String> liveCategoryIds) {
   return id != null && liveCategoryIds.contains(id) ? id : null;
 }
 
-/// Counts [tasks], the user's non-deleted tasks, for the Search tiles. Events
-/// are not counted.
+/// Counts [tasks], the user's non-deleted tasks and events, for the Search
+/// tiles. Events have a number of their own and are in no other.
 /// [liveCategoryIds] are the ids of the categories that still exist.
 SearchCounts searchCounts(List<Task> tasks, Set<String> liveCategoryIds) {
+  final events = tasks.where((t) => t.isEvent).length;
   tasks = tasks.where((t) => !t.isEvent).toList();
 
   var pending = 0;
@@ -293,22 +325,31 @@ SearchCounts searchCounts(List<Task> tasks, Set<String> liveCategoryIds) {
     done: done,
     all: tasks.length,
     noCategory: noCategory,
+    events: events,
     byCategory: byCategory,
   );
 }
 
-/// The tasks of [tasks] that [c] asks for, in its order. A task is kept only
-/// when it passes every part of [c] that is in use. Events are never kept.
+/// The tasks and events of [tasks] that [c] asks for, in its order. One is kept
+/// only when it passes every part of [c] that is in use.
+///
+/// Events are kept with no tile open and in the Events tile, and never while a
+/// status or priority filter is on. In the Events tile the order by date has
+/// those that are over at [now] last.
 List<Task> searchResults(
   List<Task> tasks,
   SearchCriteria c,
-  Set<String> liveCategoryIds,
-) {
+  Set<String> liveCategoryIds, {
+  required DateTime now,
+}) {
   final query = c.trimmedQuery.toLowerCase();
   final scope = c.scope;
 
   bool inScope(Task task) => switch (scope) {
-        null || AllTasksScope() => true,
+        null => true,
+        EventsScope() => task.isEvent,
+        _ when task.isEvent => false,
+        AllTasksScope() => true,
         StatusScope(:final status) => _statusOf(task) == status,
         CategoryScope(:final categoryId) =>
           _categoryOf(task, liveCategoryIds) == categoryId,
@@ -316,7 +357,10 @@ List<Task> searchResults(
       };
 
   bool passes(Task task) {
-    if (task.isEvent || !inScope(task)) return false;
+    if (!inScope(task)) return false;
+    if (task.isEvent && (c.statuses.isNotEmpty || c.priorities.isNotEmpty)) {
+      return false;
+    }
     if (query.isNotEmpty && !task.title.toLowerCase().contains(query)) {
       return false;
     }
@@ -335,6 +379,8 @@ List<Task> searchResults(
   }
 
   final compare = switch (c.sort) {
+    SearchSort.dueDate when scope is EventsScope => (Task a, Task b) =>
+        _compareComingFirst(a, b, now),
     SearchSort.dueDate => _compareByDue,
     SearchSort.priority => _compareByPriority,
     SearchSort.created => _compareNewestFirst,
@@ -346,6 +392,36 @@ List<Task> searchResults(
       final order = compare(a, b);
       return order != 0 ? order : _compareNewestFirst(a, b);
     });
+}
+
+/// What the line above the results says of [found], which [scope] lists:
+/// "3 tasks", "1 event", or "5 results" when it holds both.
+String searchCountLine(List<Task> found, SearchScope? scope) {
+  final events = found.where((t) => t.isEvent).length;
+  return switch (scope) {
+    EventsScope() => countLabel(events, 'event'),
+    null when events == found.length =>
+      countLabel(events, events == 0 ? 'result' : 'event'),
+    null when events > 0 => countLabel(found.length, 'result'),
+    _ => countLabel(found.length, 'task'),
+  };
+}
+
+/// "1 task", "2 tasks".
+String countLabel(int count, String noun) =>
+    count == 1 ? '1 $noun' : '$count ${noun}s';
+
+/// When an event is, on one line: "Today, 13:00 – 14:00", "Sun 6 Dec, all day",
+/// "Thu 3 Dec – Fri 4 Dec", or "Thu 3 Dec, 22:00 – Fri 4 Dec, 23:00".
+/// [entry] is the event's on its first day.
+String searchEventWhen(CalendarEntry entry, DateTime now) {
+  if (entry.task.dueAt == null) return 'No date';
+  if (entry.spanDays == 1 && entry.date == calendarDayRange(now).first) {
+    return todayEventText(entry);
+  }
+  final (first, last) = detailEventWhen(entry.task, now);
+  if (entry.spanDays > 1) return entry.isAllDay ? first : '$first – $last';
+  return '$first, ${entry.isAllDay ? 'all day' : last}';
 }
 
 /// Where the trimmed [query] occurs in [title], compared in lower case: each
@@ -390,7 +466,17 @@ int _compareNewestFirst(Task a, Task b) {
   return byCreated != 0 ? byCreated : a.id.compareTo(b.id);
 }
 
-/// Earliest due first, undated last.
+/// The events still to end first, soonest start first, then those over at [now],
+/// latest end first.
+int _compareComingFirst(Task a, Task b, DateTime now) {
+  final aEnded = a.hasEnded(now);
+  if (aEnded != b.hasEnded(now)) return aEnded ? 1 : -1;
+  return aEnded
+      ? b.eventOverAt!.compareTo(a.eventOverAt!)
+      : _compareByDue(a, b);
+}
+
+/// Earliest due first, undated last. An event's due time is its start.
 int _compareByDue(Task a, Task b) {
   final aDue = a.dueAt;
   final bDue = b.dueAt;
@@ -402,8 +488,11 @@ int _compareByDue(Task a, Task b) {
   return aDue.compareTo(bDue);
 }
 
-/// Urgent, high, medium, low.
+/// Urgent, high, medium, low, then events by their start.
 int _compareByPriority(Task a, Task b) {
+  if (a.isEvent && b.isEvent) return _compareByDue(a, b);
+  if (a.isEvent != b.isEvent) return a.isEvent ? 1 : -1;
+
   int rank(Task task) => switch (_priorityOf(task)) {
         'urgent' => 0,
         'high' => 1,

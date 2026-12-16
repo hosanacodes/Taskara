@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../models/calendar_data.dart' show eventFirstEntry;
 import '../../../models/category.dart';
-import '../../../models/search_data.dart' show titleMatchRanges;
+import '../../../models/search_data.dart'
+    show countLabel, searchEventWhen, titleMatchRanges;
 import '../../../models/task.dart';
 import '../../../providers/task_providers.dart';
 import '../../../screens/task/task_detail_screen.dart';
@@ -13,6 +15,7 @@ import '../../../theme/taskara_metrics.dart';
 import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
 import '../calendar/category_art.dart';
+import '../calendar/day_timeline.dart' show EventListRow;
 import '../complete_circle.dart';
 import '../frosted_card.dart';
 import '../task_row.dart' show TaskaraTaskRow;
@@ -54,8 +57,6 @@ Widget _lineIcon(String svg, double size, Color color) {
     excludeFromSemantics: true,
   );
 }
-
-String _taskCount(int count) => count == 1 ? '1 task' : '$count tasks';
 
 /// The Search page's field: a magnifier, the open tile's chip, the words, and
 /// while there are any, a round button that clears them.
@@ -450,19 +451,24 @@ class SearchTileGrid extends StatelessWidget {
   }
 }
 
-/// One tile of the grid: art in a small square, a name and a count of tasks.
+/// One tile of the grid: art in a small square, a name and a count of tasks, or
+/// of what [noun] says.
 class SearchTile extends StatelessWidget {
   const SearchTile({
     super.key,
     required this.art,
     required this.name,
     required this.count,
+    this.noun = 'task',
     required this.onTap,
   });
 
   final Widget art;
   final String name;
   final int count;
+
+  /// What is counted, for one of it.
+  final String noun;
 
   /// Null for a tile that does nothing.
   final VoidCallback? onTap;
@@ -496,7 +502,7 @@ class SearchTile extends StatelessWidget {
                     ),
                     const SizedBox(height: TaskaraMetrics.searchTileCountTop),
                     _Line(
-                      _taskCount(count),
+                      countLabel(count, noun),
                       style: TaskaraText.meta.copyWith(color: tokens.mut2),
                     ),
                   ],
@@ -529,12 +535,13 @@ class SearchTile extends StatelessWidget {
 class SearchMetaLine extends StatelessWidget {
   const SearchMetaLine({
     super.key,
-    required this.count,
+    required this.label,
     required this.filterCount,
     required this.onTap,
   });
 
-  final int count;
+  /// How many results there are, in words.
+  final String label;
 
   /// How many filters are on.
   final int filterCount;
@@ -546,7 +553,7 @@ class SearchMetaLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final color = filterCount > 0 ? tokens.indt : tokens.mut2;
-    final label = switch (filterCount) {
+    final filterLabel = switch (filterCount) {
       0 => 'Filter and sort',
       1 => '1 filter',
       _ => '$filterCount filters',
@@ -563,7 +570,7 @@ class SearchMetaLine extends StatelessWidget {
               bottom: around.bottom,
             ),
             child: _Line(
-              _taskCount(count),
+              label,
               style: TaskaraText.fieldLabel.copyWith(color: tokens.mut),
             ),
           ),
@@ -586,7 +593,7 @@ class SearchMetaLine extends StatelessWidget {
                   ),
                   const SizedBox(width: TaskaraMetrics.searchFilterIconGap),
                   _Line(
-                    label,
+                    filterLabel,
                     style: TaskaraText.authDivider.copyWith(color: color),
                   ),
                 ],
@@ -1044,7 +1051,7 @@ class _SearchResultRowState extends ConsumerState<SearchResultRow>
         child: TaskaraTaskRow(
           tile: SearchRowTile(category: widget.category),
           title: task.title,
-          titleSpan: _title(tokens),
+          titleSpan: _matchedTitle(task.title, widget.query, tokens),
           firstMeta: widget.firstMeta,
           secondMeta: widget.secondMeta,
           trailing: circle,
@@ -1053,42 +1060,91 @@ class _SearchResultRowState extends ConsumerState<SearchResultRow>
       ),
     );
 
-    // The Search mockups draw the line between rows the whole way across.
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.separated)
-          Container(
-            height: TaskaraMetrics.sectionDividerHeight,
-            color: tokens.btnline,
-          ),
-        // Keyed, so the row keeps its state when the line above comes or goes.
-        KeyedSubtree(key: const ValueKey('row'), child: row),
-      ],
+    return _separatedRow(tokens, separated: widget.separated, row: row);
+  }
+}
+
+/// One event in the results, as the Dashboard lists it, with where the title
+/// holds the query in indigo.
+class SearchEventRow extends StatelessWidget {
+  const SearchEventRow({
+    super.key,
+    required this.event,
+    required this.category,
+    required this.query,
+    required this.now,
+    required this.separated,
+  });
+
+  final Task event;
+
+  /// The event's category, when it still exists.
+  final Category? category;
+
+  /// These two as in [SearchResultRow].
+  final String query;
+  final bool separated;
+
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final entry = eventFirstEntry(event, now);
+
+    return _separatedRow(
+      tokens,
+      separated: separated,
+      row: EventListRow(
+        entry: entry,
+        category: category,
+        when: searchEventWhen(entry, now),
+        titleSpan: _matchedTitle(event.title, query, tokens),
+      ),
     );
   }
+}
 
-  /// The title, with every place the query is found in indigo.
-  InlineSpan _title(TaskaraTokens tokens) {
-    final title = widget.task.title;
-    final spans = <TextSpan>[];
-    var from = 0;
-    for (final (:start, :end) in titleMatchRanges(title, widget.query)) {
-      if (start > from) {
-        spans.add(TextSpan(text: title.substring(from, start)));
-      }
-      spans.add(
-        TextSpan(
-          text: title.substring(start, end),
-          style: TextStyle(color: tokens.indt),
+/// [row], under a line when it is [separated] from another above it. The Search
+/// mockups draw that line the whole way across.
+Widget _separatedRow(
+  TaskaraTokens tokens, {
+  required bool separated,
+  required Widget row,
+}) {
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (separated)
+        Container(
+          height: TaskaraMetrics.sectionDividerHeight,
+          color: tokens.btnline,
         ),
-      );
-      from = end;
+      // Keyed, so the row keeps its state when the line above comes or goes.
+      KeyedSubtree(key: const ValueKey('row'), child: row),
+    ],
+  );
+}
+
+/// [title], with every place [query] is found in indigo.
+InlineSpan _matchedTitle(String title, String query, TaskaraTokens tokens) {
+  final spans = <TextSpan>[];
+  var from = 0;
+  for (final (:start, :end) in titleMatchRanges(title, query)) {
+    if (start > from) {
+      spans.add(TextSpan(text: title.substring(from, start)));
     }
-    if (from < title.length) spans.add(TextSpan(text: title.substring(from)));
-    return TextSpan(children: spans);
+    spans.add(
+      TextSpan(
+        text: title.substring(start, end),
+        style: TextStyle(color: tokens.indt),
+      ),
+    );
+    from = end;
   }
+  if (from < title.length) spans.add(TextSpan(text: title.substring(from)));
+  return TextSpan(children: spans);
 }
 
 /// A done task's circle: solid green with a white tick. A tap opens the task

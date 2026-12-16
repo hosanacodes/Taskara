@@ -26,7 +26,7 @@ import '../dashboard/dashboard_screen.dart'
 
 /// The Search tab, at `/search`: the title and the search field over either a
 /// tile for each status and category, or, once something is typed or a tile is
-/// opened, the tasks found.
+/// opened, the tasks and events found.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -141,7 +141,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               onClear: _clear,
                               chip: scopeName,
                               hint: switch (scope) {
-                                null => 'Search tasks',
+                                null => 'Search tasks and events',
                                 AllTasksScope() => 'Search all tasks',
                                 _ => 'Search in $scopeName',
                               },
@@ -197,6 +197,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   String _scopeName(SearchScope scope, List<Category> categories) {
     return switch (scope) {
       AllTasksScope() => 'All tasks',
+      EventsScope() => 'Events',
       StatusScope(:final status) => switch (status) {
           'ongoing' => 'Ongoing',
           'done' => 'Done',
@@ -221,7 +222,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     ];
   }
 
-  /// The tiles by status, then by category. Nothing until the tasks and
+  /// The tiles by status, then the rest. Nothing until the tasks and
   /// categories have loaded.
   List<Widget> _tiles(TaskaraTokens tokens, List<Category> categories) {
     return ref.watch(searchCountsProvider).when(
@@ -235,8 +236,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   children: [
                     const SearchSectionLabel('Status'),
                     _statusTiles(counts),
-                    const SearchSectionLabel('Categories'),
-                    _categoryTiles(tokens, counts, categories),
+                    const SearchSectionLabel('Browse'),
+                    _browseTiles(tokens, counts, categories),
                   ],
                 ),
               ),
@@ -270,7 +271,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  Widget _categoryTiles(
+  Widget _browseTiles(
     TaskaraTokens tokens,
     SearchCounts counts,
     List<Category> categories,
@@ -282,6 +283,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           name: 'All tasks',
           count: counts.all,
           onTap: () => _open(const AllTasksScope()),
+        ),
+        SearchTile(
+          art: const EventsArt(),
+          name: 'Events',
+          count: counts.events,
+          noun: 'event',
+          onTap: () => _open(const EventsScope()),
         ),
         for (final category in categories)
           _categoryTile(tokens, category, counts.byCategory[category.id] ?? 0),
@@ -307,7 +315,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  /// The count and the card of tasks, or word that there are none. Nothing
+  /// The count and the card of results, or word that there are none. Nothing
   /// until the tasks and categories have loaded.
   List<Widget> _results(SearchCriteria criteria, List<Category> categories) {
     return ref.watch(searchListProvider).when(
@@ -320,7 +328,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               if (tasks.isNotEmpty || _canHideTasks(criteria))
                 SliverToBoxAdapter(
                   child: SearchMetaLine(
-                    count: tasks.length,
+                    label: searchCountLine(tasks, criteria.scope),
                     filterCount: criteria.filterCount,
                     onTap: () => showSearchFilterSheet(context),
                   ),
@@ -356,6 +364,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ref.watch(allTasksProvider).value ?? found,
         anyStatus,
         {for (final category in categories) category.id},
+        now: ref.watch(dashboardClockProvider),
       ))
         if (listed.contains(task.id) || _kept.contains(task.id)) task,
     ];
@@ -378,6 +387,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         final task = tasks[index];
         final category = byId[task.categoryId];
 
+        if (task.isEvent) {
+          return SearchEventRow(
+            key: ValueKey(task.id),
+            event: task,
+            category: category,
+            query: criteria.trimmedQuery,
+            now: now,
+            separated: index > 0,
+          );
+        }
         return SearchResultRow(
           key: ValueKey(task.id),
           task: task,
@@ -393,10 +412,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _noResults(SearchCriteria criteria) {
+    final what = switch (criteria.scope) {
+      null => 'tasks or events',
+      EventsScope() => 'events',
+      _ => 'tasks',
+    };
+
     // With filters on, they are what to loosen: the words and the tile stay.
     if (_canHideTasks(criteria)) {
       return SearchNoResults(
-        title: 'No tasks match these filters',
+        title: 'No $what match these filters',
         line: 'Try removing a filter.',
         linkLabel: 'Clear filters',
         onLink: _criteria.clearFilters,
@@ -408,7 +433,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final query = criteria.trimmedQuery;
 
     return SearchNoResults(
-      title: query.isEmpty ? 'No tasks here' : 'No tasks match “$query”',
+      title: query.isEmpty ? 'No $what here' : 'No $what match “$query”',
       line: query.isEmpty
           ? 'Nothing matches this view yet.'
           : 'Check the spelling or try another word.',

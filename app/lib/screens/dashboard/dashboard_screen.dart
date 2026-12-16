@@ -22,7 +22,7 @@ import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/calendar/day_timeline.dart'
-    show EventFade, EventLines, EventTile, eventPlaceText;
+    show EventListRow;
 import 'package:taskara/widgets/taskara/complete_circle.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/hero/attention_art.dart';
@@ -743,50 +743,20 @@ class _TodayEventRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final event = entry.task;
     final categories =
         ref.watch(categoriesProvider).value ?? const <Category>[];
-    final category =
-        categories.where((c) => c.id == event.categoryId).firstOrNull;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (RowSeparatorScope.of(context)) const RowSeparator(),
-        Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => TaskDetailScreen.show(context, event.id),
-            borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: TaskaraMetrics.taskRowVerticalPadding,
-              ),
-              child: Row(
-                children: [
-                  EventFade(
-                    entry: entry,
-                    child: EventTile(category: category),
-                  ),
-                  const SizedBox(width: TaskaraMetrics.taskRowGap),
-                  Expanded(
-                    child: EventLines(
-                      entry: entry,
-                      category: eventPlaceText(event, category),
-                      below: Text(
-                        todayEventText(entry),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TaskaraText.meta.copyWith(color: tokens.mut2),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        EventListRow(
+          entry: entry,
+          category: categories
+              .where((c) => c.id == entry.task.categoryId)
+              .firstOrNull,
+          when: todayEventText(entry),
         ),
       ],
     );

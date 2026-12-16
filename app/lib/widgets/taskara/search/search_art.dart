@@ -47,6 +47,17 @@ class AllTasksArt extends StatelessWidget {
   }
 }
 
+/// The Events tile's art: a calendar page with two marks on it.
+class EventsArt extends StatelessWidget {
+  const EventsArt({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    return _Art(_EventsPainter(tokens.indt));
+  }
+}
+
 /// The No category tile's art: a bar over two bulleted lines, all faint.
 ///
 /// The drawing of [SheetArtTile.empty], which keeps its painter to itself.
@@ -210,6 +221,23 @@ class _AllTasksPainter extends CustomPainter {
   @override
   bool shouldRepaint(_AllTasksPainter old) =>
       old.ink != ink || old.indigo != indigo;
+}
+
+class _EventsPainter extends CustomPainter {
+  const _EventsPainter(this.indigo);
+
+  final Color indigo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _bar(canvas, 3, 3, 28, 24, 7, _fill(indigo, 0.16));
+    _bar(canvas, 3, 3, 28, 8, 4, _fill(indigo));
+    _bar(canvas, 8, 15, 11, 7, 3, _fill(indigo));
+    _bar(canvas, 22, 15, 5, 7, 2.5, _fill(indigo, 0.4));
+  }
+
+  @override
+  bool shouldRepaint(_EventsPainter old) => old.indigo != indigo;
 }
 
 class _NoCategoryPainter extends CustomPainter {

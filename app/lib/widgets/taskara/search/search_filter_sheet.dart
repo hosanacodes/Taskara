@@ -20,6 +20,13 @@ const List<(SearchSort, String)> _sorts = [
   (SearchSort.aToZ, 'A to Z'),
 ];
 
+/// The Events tile's, which has no priority to sort by.
+const List<(SearchSort, String)> _eventSorts = [
+  (SearchSort.dueDate, 'Date'),
+  (SearchSort.created, 'Created'),
+  (SearchSort.aToZ, 'A to Z'),
+];
+
 const List<(String, String)> _statuses = [
   ('pending', 'Pending'),
   ('ongoing', 'Ongoing'),
@@ -53,8 +60,8 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   /// The choices as they stand in the sheet, not yet applied.
   late SearchCriteria _draft;
 
-  /// How many tasks [_draft] lists. The last number stays while a new one is
-  /// on its way.
+  /// How many tasks, or in the Events tile events, [_draft] lists. The last
+  /// number stays while a new one is on its way.
   int _count = 0;
 
   @override
@@ -127,7 +134,10 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 Flexible(child: _groups(categories)),
                 const SizedBox(height: TaskaraMetrics.searchFilterButtonTop),
                 _ShowButton(
-                  label: _count == 1 ? 'Show 1 task' : 'Show $_count tasks',
+                  label: 'Show ${countLabel(
+                    _count,
+                    _draft.scope is EventsScope ? 'event' : 'task',
+                  )}',
                   onTap: _apply,
                 ),
               ],
@@ -189,11 +199,12 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   /// The groups, without those the open tile already settles.
   Widget _groups(List<Category> categories) {
     final scope = _draft.scope;
+    final ofEvents = scope is EventsScope;
     final groups = [
       SearchFilterGroup(
         label: 'Sort by',
         pills: [
-          for (final (sort, label) in _sorts)
+          for (final (sort, label) in ofEvents ? _eventSorts : _sorts)
             SearchFilterPill(
               label: label,
               selected: _draft.sort == sort,
@@ -201,7 +212,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
             ),
         ],
       ),
-      if (scope is! StatusScope)
+      if (!ofEvents && scope is! StatusScope)
         SearchFilterGroup(
           label: 'Status',
           pills: [
@@ -213,17 +224,18 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
               ),
           ],
         ),
-      SearchFilterGroup(
-        label: 'Priority',
-        pills: [
-          for (final (priority, label) in _priorities)
-            SearchFilterPill(
-              label: label,
-              selected: _draft.priorities.contains(priority),
-              onTap: () => _change(_draft.togglePriority(priority)),
-            ),
-        ],
-      ),
+      if (!ofEvents)
+        SearchFilterGroup(
+          label: 'Priority',
+          pills: [
+            for (final (priority, label) in _priorities)
+              SearchFilterPill(
+                label: label,
+                selected: _draft.priorities.contains(priority),
+                onTap: () => _change(_draft.togglePriority(priority)),
+              ),
+          ],
+        ),
       if (scope is! CategoryScope &&
           scope is! NoCategoryScope &&
           categories.isNotEmpty)
@@ -262,7 +274,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
   }
 }
 
-/// "Show N tasks": the sheet's indigo button, a little lower and with a softer
+/// "Show N tasks", or events: the sheet's indigo button, a little lower and with a softer
 /// shadow than the app's other primary buttons.
 class _ShowButton extends StatelessWidget {
   const _ShowButton({required this.label, required this.onTap});

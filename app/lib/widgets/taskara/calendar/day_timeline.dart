@@ -546,6 +546,7 @@ class EntryLines extends StatelessWidget {
     super.key,
     required this.struck,
     required this.title,
+    this.titleSpan,
     this.above,
     this.category,
     this.below,
@@ -559,6 +560,10 @@ class EntryLines extends StatelessWidget {
   final Widget? above;
 
   final String title;
+
+  /// The title as rich text, shown in place of [title]; its words must be the
+  /// same.
+  final InlineSpan? titleSpan;
 
   /// Null leaves the line under the title out.
   final String? category;
@@ -622,11 +627,20 @@ class EntryLines extends StatelessWidget {
           style: style,
         );
 
-    if (struck <= 0) return line(style);
+    final titleSpan = this.titleSpan;
+    final shown = titleSpan == null
+        ? line(style)
+        : Text.rich(
+            titleSpan,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          );
+    if (struck <= 0) return shown;
 
     return Stack(
       children: [
-        line(style),
+        shown,
         Positioned(
           left: 0,
           top: 0,
@@ -854,6 +868,7 @@ class EventLines extends StatelessWidget {
   const EventLines({
     super.key,
     required this.entry,
+    this.titleSpan,
     this.above,
     this.category,
     this.below,
@@ -862,7 +877,8 @@ class EventLines extends StatelessWidget {
 
   final CalendarEntry entry;
 
-  /// These four as in [EntryLines].
+  /// These five as in [EntryLines].
+  final InlineSpan? titleSpan;
   final Widget? above;
   final String? category;
   final Widget? below;
@@ -876,6 +892,7 @@ class EventLines extends StatelessWidget {
         struck: kAlwaysDismissedAnimation,
         above: above,
         title: entry.task.title,
+        titleSpan: titleSpan,
         category: category,
         below: below,
         titleStyle: titleStyle,
@@ -1120,6 +1137,66 @@ class _EventRow extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// An event in a card of rows, as the Dashboard and Search list it: its tinted
+/// tile, its title, place and time, and no circle. A tap opens it.
+class EventListRow extends StatelessWidget {
+  const EventListRow({
+    super.key,
+    required this.entry,
+    required this.category,
+    required this.when,
+    this.titleSpan,
+  });
+
+  final CalendarEntry entry;
+
+  /// The event's category, when it still exists.
+  final Category? category;
+
+  /// The last line.
+  final String when;
+
+  /// As in [EntryLines].
+  final InlineSpan? titleSpan;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => TaskDetailScreen.show(context, entry.task.id),
+        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: TaskaraMetrics.taskRowVerticalPadding,
+          ),
+          child: Row(
+            children: [
+              EventFade(entry: entry, child: EventTile(category: category)),
+              const SizedBox(width: TaskaraMetrics.taskRowGap),
+              Expanded(
+                child: EventLines(
+                  entry: entry,
+                  titleSpan: titleSpan,
+                  category: eventPlaceText(entry.task, category),
+                  below: Text(
+                    when,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

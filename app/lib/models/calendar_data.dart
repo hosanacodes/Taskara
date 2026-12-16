@@ -330,6 +330,21 @@ CalendarEntry _entry(
   );
 }
 
+/// [event]'s entry on its first day, for a list that is not laid out by day.
+/// One with no start, which the app never makes, is put on [now]'s day.
+CalendarEntry eventFirstEntry(Task event, DateTime now) {
+  final due = (event.dueAt ?? now).toLocal();
+  final date = _dateOf(due);
+  return _eventEntry(
+    event,
+    due,
+    date,
+    1,
+    _dayNumber(date, _lastDayOf(event, due)),
+    now,
+  );
+}
+
 /// The event [task], which starts at [due] in local time, as it appears on
 /// [date], day [spanDay] of the [spanDays] it covers.
 CalendarEntry _eventEntry(

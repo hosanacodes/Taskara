@@ -107,15 +107,19 @@ class Task {
     return due.isBefore(DateTime(now.year, now.month, now.day));
   }
 
-  /// Whether an event is over at [now]: a timed one from its end, or its start
-  /// when it has none; an all-day one once its last day has ended. Never for a
-  /// task.
-  bool hasEnded(DateTime now) {
+  /// The moment an event is over, in local time: a timed one's end, or its
+  /// start when it has none; the midnight after an all-day one's last day. Null
+  /// for a task.
+  DateTime? get eventOverAt {
     final end = (endAt ?? dueAt)?.toLocal();
-    if (!isEvent || end == null) return false;
-    final over =
-        eventAllDay ? DateTime(end.year, end.month, end.day + 1) : end;
-    return !now.isBefore(over);
+    if (!isEvent || end == null) return null;
+    return eventAllDay ? DateTime(end.year, end.month, end.day + 1) : end;
+  }
+
+  /// Whether an event is over at [now]. Never for a task.
+  bool hasEnded(DateTime now) {
+    final over = eventOverAt;
+    return over != null && !now.isBefore(over);
   }
 
   int get daysOverdue {
