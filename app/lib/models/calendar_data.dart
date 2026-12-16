@@ -32,6 +32,15 @@ class CalendarEntry {
   /// A later occurrence of a repeating task, with no task of its own yet.
   final bool isProjected;
 
+  final bool isEvent;
+
+  /// Which day of an event's span this is, from 1. Always 1 for a task.
+  final int spanDay;
+
+  /// How many days an event covers, the ones outside the range included.
+  /// Always 1 for a task.
+  final int spanDays;
+
   const CalendarEntry({
     required this.task,
     required this.date,
@@ -42,6 +51,9 @@ class CalendarEntry {
     required this.isOverdue,
     required this.isRecurring,
     required this.isProjected,
+    this.isEvent = false,
+    this.spanDay = 1,
+    this.spanDays = 1,
   });
 }
 
@@ -50,7 +62,8 @@ class CalendarDay {
   /// Local midnight at the start of the day.
   final DateTime date;
 
-  /// All-day entries first, then by time, then by title.
+  /// All-day entries and the later days of events first, then by time, then by
+  /// title.
   final List<CalendarEntry> entries;
 
   CalendarDay(this.date, List<CalendarEntry> entries)
@@ -105,6 +118,9 @@ CalendarRange calendarMonthRange(DateTime month) {
 /// without a due date, and deleted tasks, are left out. The start date plays no
 /// part.
 ///
+/// An event has an entry on every day it covers that is in the range. It is
+/// never projected.
+///
 /// [rules] are the repeat rules by id. Each open repeating task also gets a
 /// projected entry for every later occurrence of its rule that falls in the
 /// range, except on a day that already has a task of its series. Projections
@@ -139,6 +155,15 @@ List<CalendarDay> buildCalendarDays(
   for (final task in dated) {
     final due = task.dueAt!.toLocal();
     final date = _dateOf(due);
+    if (task.isEvent) {
+      final spanDays = _dayNumber(date, _lastDayOf(task, due));
+      for (final MapEntry(key: day, value: entries) in byDate.entries) {
+        final spanDay = _dayNumber(date, day);
+        if (spanDay < 1 || spanDay > spanDays) continue;
+        entries.add(_eventEntry(task, due, day, spanDay, spanDays));
+      }
+      continue;
+    }
     final ruleId = task.recurrenceId;
     if (ruleId != null) taken.add((ruleId, date));
     byDate[date]?.add(_entry(task, due, now: now, isProjected: false));
@@ -146,7 +171,9 @@ List<CalendarDay> buildCalendarDays(
 
   // Latest due first: should a series have two open tasks, the later one is
   // projected on the days both would reach.
-  final repeating = dated.where((t) => t.isRecurring && !t.isDone).toList()
+  final repeating = dated
+      .where((t) => !t.isEvent && t.isRecurring && !t.isDone)
+      .toList()
     ..sort((a, b) => b.dueAt!.compareTo(a.dueAt!));
 
   final today = _dateOf(now);
@@ -214,6 +241,51 @@ CalendarEntry _entry(
   );
 }
 
+/// The event [task], which starts at [due] in local time, as it appears on
+/// [date], day [spanDay] of the [spanDays] it covers.
+CalendarEntry _eventEntry(
+  Task task,
+  DateTime due,
+  DateTime date,
+  int spanDay,
+  int spanDays,
+) {
+  return CalendarEntry(
+    task: task,
+    date: date,
+    isAllDay: task.isAllDay,
+    start: task.isAllDay ? null : due,
+    end: null,
+    isDone: task.isDone,
+    isOverdue: false,
+    isRecurring: task.isRecurring,
+    isProjected: false,
+    isEvent: true,
+    spanDay: spanDay,
+    spanDays: spanDays,
+  );
+}
+
+/// The last day the event [task], which starts at [due] in local time, covers.
+/// A timed one that ends at midnight does not reach into that day.
+DateTime _lastDayOf(Task task, DateTime due) {
+  final end = task.endAt?.toLocal();
+  if (end == null || !end.isAfter(due)) return _dateOf(due);
+
+  final day = _dateOf(end);
+  return !task.isAllDay && end == day
+      ? DateTime(day.year, day.month, day.day - 1)
+      : day;
+}
+
+/// [date]'s number counted from [first], which is 1. Both are local midnights;
+/// counted in UTC, where every day has 24 hours.
+int _dayNumber(DateTime first, DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day)
+        .difference(DateTime.utc(first.year, first.month, first.day))
+        .inDays +
+    1;
+
 /// Local midnight at the start of the day [time] falls on.
 DateTime _dateOf(DateTime time) {
   final local = time.toLocal();
@@ -224,16 +296,19 @@ DateTime _dateOf(DateTime time) {
 /// device clock.
 bool _isOverdue(Task task, DateTime now) {
   final due = task.dueAt;
-  if (task.isDone || due == null) return false;
+  if (task.isEvent || task.isDone || due == null) return false;
   return task.isAllDay
       ? _dateOf(due).isBefore(_dateOf(now))
       : due.isBefore(now);
 }
 
-/// All-day entries first, then by time, then by title.
+/// All-day entries first, then by time, then by title. An event's days after
+/// its first go with the all-day ones.
 int _compareEntries(CalendarEntry a, CalendarEntry b) {
-  if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
-  if (!a.isAllDay) {
+  final aAllDay = a.isAllDay || a.spanDay > 1;
+  final bAllDay = b.isAllDay || b.spanDay > 1;
+  if (aAllDay != bAllDay) return aAllDay ? -1 : 1;
+  if (!aAllDay) {
     final byTime = a.start!.compareTo(b.start!);
     if (byTime != 0) return byTime;
   }

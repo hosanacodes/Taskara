@@ -258,9 +258,12 @@ String? _categoryOf(Task task, Set<String> liveCategoryIds) {
   return id != null && liveCategoryIds.contains(id) ? id : null;
 }
 
-/// Counts [tasks], the user's non-deleted tasks, for the Search tiles.
+/// Counts [tasks], the user's non-deleted tasks, for the Search tiles. Events
+/// are not counted.
 /// [liveCategoryIds] are the ids of the categories that still exist.
 SearchCounts searchCounts(List<Task> tasks, Set<String> liveCategoryIds) {
+  tasks = tasks.where((t) => !t.isEvent).toList();
+
   var pending = 0;
   var ongoing = 0;
   var done = 0;
@@ -295,7 +298,7 @@ SearchCounts searchCounts(List<Task> tasks, Set<String> liveCategoryIds) {
 }
 
 /// The tasks of [tasks] that [c] asks for, in its order. A task is kept only
-/// when it passes every part of [c] that is in use.
+/// when it passes every part of [c] that is in use. Events are never kept.
 List<Task> searchResults(
   List<Task> tasks,
   SearchCriteria c,
@@ -313,7 +316,7 @@ List<Task> searchResults(
       };
 
   bool passes(Task task) {
-    if (!inScope(task)) return false;
+    if (task.isEvent || !inScope(task)) return false;
     if (query.isNotEmpty && !task.title.toLowerCase().contains(query)) {
       return false;
     }

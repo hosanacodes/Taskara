@@ -12,6 +12,7 @@ void main() {
     String title = 'A task',
     String status = 'pending',
     DateTime? deletedAt,
+    String kind = 'task',
   }) {
     final created = DateTime(2026, 1, 1);
     return Task(
@@ -20,6 +21,7 @@ void main() {
       title: title,
       status: status,
       priority: 'medium',
+      kind: kind,
       dueAt: due,
       isRecurring: false,
       createdAt: created,
@@ -80,6 +82,20 @@ void main() {
 
       expect(summary.todayCount, 1);
       expect(summary.overdueCount, 0);
+    });
+
+    test('events are neither overdue nor counted today', () {
+      final events = [
+        task(yesterday, kind: 'event'),
+        task(DateTime(2026, 12, 8, 6), kind: 'event'),
+        task(laterToday, kind: 'event'),
+      ];
+      final summary = buildMorningSummary([task(laterToday), ...events], morning)!;
+
+      expect(summary.overdueCount, 0);
+      expect(summary.todayCount, 1);
+      expect(summary.weekLine, isNull);
+      expect(buildMorningSummary(events, morning), isNull);
     });
 
     test('a due time in UTC is read in local time', () {

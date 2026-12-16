@@ -18,6 +18,7 @@ Task task(
   bool isRecurring = false,
   String? recurrenceId,
   DateTime? deletedAt,
+  String kind = 'task',
 }) {
   return Task(
     id: id,
@@ -25,6 +26,7 @@ Task task(
     title: id,
     status: status,
     priority: priority,
+    kind: kind,
     dueAt: dueAt,
     completedAt: completedAt,
     isRecurring: isRecurring,
@@ -345,6 +347,63 @@ void main() {
     test('caughtUp is false with an overdue task', () {
       expect(build([task('a', dueAt: day(-1))]).caughtUp, isFalse);
     });
+  });
+
+  test('events change no list and no count', () {
+    final tasks = [
+      task('overdue', dueAt: day(-2)),
+      task('today', dueAt: day(0, 18)),
+      task('ongoing', status: 'ongoing'),
+      task('done', status: 'done', completedAt: day(0, 9)),
+      task('urgent', priority: 'urgent', dueAt: day(2)),
+      task('repeats', dueAt: day(1), isRecurring: true, recurrenceId: 'r'),
+    ];
+    Task event(String id, DateTime? dueAt, {String status = 'pending'}) => task(
+          id,
+          kind: 'event',
+          status: status,
+          priority: 'urgent',
+          dueAt: dueAt,
+          completedAt: status == 'done' ? day(0, 10) : null,
+          isRecurring: true,
+          recurrenceId: 'e',
+        );
+    final events = [
+      event('past', day(-2, 9)),
+      event('earlier', day(0, 9)),
+      event('later', day(0, 20)),
+      event('tomorrow', day(1, 9)),
+      event('undated', null),
+      event('ongoingEvent', day(0, 14), status: 'ongoing'),
+      event('doneEvent', day(0, 8), status: 'done'),
+    ];
+
+    DashboardData built(List<Task> tasks) => buildDashboardData(
+          tasks,
+          now,
+          true,
+          recurringWeekTasks: tasks,
+        );
+    final plain = built(tasks);
+    final mixed = built([...events, ...tasks]);
+
+    expect(overdueIds(plain), ['overdue']);
+    expect(overdueIds(mixed), overdueIds(plain));
+    expect(ids(mixed.today), ids(plain.today));
+    expect(ids(mixed.doneToday), ids(plain.doneToday));
+    expect(ids(mixed.needsAttention), ids(plain.needsAttention));
+    expect(
+      mixed.upcoming.map((g) => ids(g.tasks)),
+      plain.upcoming.map((g) => ids(g.tasks)),
+    );
+    expect(ids(mixed.recurringDueSoon), ids(plain.recurringDueSoon));
+    expect(mixed.recurringWeek, plain.recurringWeek);
+    expect(mixed.pendingCount, plain.pendingCount);
+    expect(mixed.ongoingCount, plain.ongoingCount);
+    expect(mixed.doneCount, plain.doneCount);
+    expect(mixed.totalCount, plain.totalCount);
+    expect(mixed.recurringDueSoonCount, plain.recurringDueSoonCount);
+    expect(built(events).caughtUp, isTrue);
   });
 
   group('W1 to W5 Recurring week', () {

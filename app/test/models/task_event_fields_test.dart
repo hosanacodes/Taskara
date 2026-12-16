@@ -46,4 +46,89 @@ void main() {
     expect(read.eventAllDay, isTrue);
     expect(read.location, 'Library');
   });
+
+  Task make({
+    String kind = 'event',
+    DateTime? dueAt,
+    DateTime? endAt,
+    bool eventAllDay = false,
+  }) {
+    return Task(
+      id: 't',
+      userId: 'u',
+      title: 'Book fair',
+      status: 'pending',
+      priority: 'medium',
+      kind: kind,
+      dueAt: dueAt,
+      endAt: endAt,
+      eventAllDay: eventAllDay,
+      isRecurring: false,
+      createdAt: DateTime(2020),
+      updatedAt: DateTime(2020),
+    );
+  }
+
+  test('an event past its start, or past its end, is not overdue', () {
+    final now = DateTime.now();
+    final started = now.subtract(const Duration(hours: 1));
+    final lastYear = DateTime(now.year - 1, 3, 5);
+
+    expect(
+      make(dueAt: started, endAt: now.add(const Duration(hours: 1))).isOverdue,
+      isFalse,
+    );
+    expect(make(dueAt: lastYear, endAt: started).isOverdue, isFalse);
+    expect(
+      make(dueAt: lastYear, endAt: lastYear, eventAllDay: true).isOverdue,
+      isFalse,
+    );
+    expect(make(kind: 'task', dueAt: started).isOverdue, isTrue);
+  });
+
+  group('hasEnded', () {
+    test('a timed event has ended from its end on', () {
+      final event = make(
+        dueAt: DateTime(2027, 3, 5, 9),
+        endAt: DateTime(2027, 3, 5, 10, 30),
+      );
+
+      expect(event.hasEnded(DateTime(2027, 3, 5, 10, 29)), isFalse);
+      expect(event.hasEnded(DateTime(2027, 3, 5, 10, 30)), isTrue);
+    });
+
+    test('a timed event with no end goes by its start', () {
+      final event = make(dueAt: DateTime(2027, 3, 5, 9));
+
+      expect(event.hasEnded(DateTime(2027, 3, 5, 8, 59)), isFalse);
+      expect(event.hasEnded(DateTime(2027, 3, 5, 9)), isTrue);
+    });
+
+    test('a two-day all-day event has ended once its last day has', () {
+      final event = make(
+        dueAt: DateTime(2027, 3, 5),
+        endAt: DateTime(2027, 3, 6),
+        eventAllDay: true,
+      );
+
+      expect(event.hasEnded(DateTime(2027, 3, 6, 23, 59)), isFalse);
+      expect(event.hasEnded(DateTime(2027, 3, 7)), isTrue);
+    });
+
+    test('a task never has', () {
+      final task = make(kind: 'task', dueAt: DateTime(2020, 3, 5, 9));
+
+      expect(task.hasEnded(DateTime(2027)), isFalse);
+    });
+  });
+
+  test('isAllDay follows eventAllDay for an event, midnight for a task', () {
+    final midnight = DateTime(2027, 3, 5);
+    final morning = DateTime(2027, 3, 5, 9);
+
+    expect(make(dueAt: midnight, eventAllDay: true).isAllDay, isTrue);
+    expect(make(dueAt: midnight).isAllDay, isFalse);
+    expect(make(kind: 'task', dueAt: midnight).isAllDay, isTrue);
+    expect(make(kind: 'task', dueAt: morning).isAllDay, isFalse);
+  });
 }

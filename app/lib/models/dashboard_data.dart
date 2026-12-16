@@ -102,6 +102,8 @@ class DashboardData {
 /// [recurringWeekTasks] are the user's recurring tasks due this week, any
 /// status. [projectedRecurringDates] are the dates the rules of the open ones
 /// produce, counted from each one's due date.
+///
+/// Events among either list are ignored.
 DashboardData buildDashboardData(
   List<Task> tasks,
   DateTime now,
@@ -109,6 +111,9 @@ DashboardData buildDashboardData(
   List<Task> recurringWeekTasks = const [],
   List<DateTime> projectedRecurringDates = const [],
 }) {
+  tasks = tasks.where((t) => !t.isEvent).toList();
+  recurringWeekTasks = recurringWeekTasks.where((t) => !t.isEvent).toList();
+
   final today = _dayOf(now);
   final nextDays = [
     for (var i = 1; i <= 3; i++)
@@ -230,7 +235,7 @@ bool _isDueOn(Task task, DateTime day) {
 /// device clock.
 bool _isOverdue(Task task, DateTime now) {
   final due = task.dueAt;
-  if (task.isDone || due == null) return false;
+  if (task.isEvent || task.isDone || due == null) return false;
   return task.isAllDay ? _dayOf(due).isBefore(_dayOf(now)) : due.isBefore(now);
 }
 

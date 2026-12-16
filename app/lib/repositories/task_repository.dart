@@ -715,6 +715,8 @@ class TaskRepository {
   /// When the task becomes done, the next task of its series is created. When
   /// a done task is re-opened, that next task is removed again if nothing has
   /// been done to it: see [_removeUntouchedNext].
+  ///
+  /// Does nothing for an event, which is never ticked.
   Future<void> updateStatus(String id, String newStatus) async {
     final now = _now;
     int? completedAt;
@@ -724,6 +726,7 @@ class TaskRepository {
 
     await _db.transaction(() async {
       final before = await _db.tasksDao.getTaskById(id);
+      if (before != null && before.kind == 'event') return;
       // Before the write below, which clears the completion time this reads.
       if (before != null && before.status == 'done' && newStatus != 'done') {
         await _removeUntouchedNext(before, now);

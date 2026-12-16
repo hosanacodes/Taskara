@@ -85,10 +85,10 @@ String detailStatusLabel(Task task, DateTime now) {
 
 /// [Task.isOverdue] measured against [now]: an all-day task is overdue once
 /// its due day has ended, a timed one once its due time has passed, and a
-/// done task never.
+/// done task or an event never.
 bool detailIsOverdue(Task task, DateTime now) {
   final due = task.dueAt;
-  if (task.isDone || due == null) return false;
+  if (task.isEvent || task.isDone || due == null) return false;
   if (!task.isAllDay) return due.isBefore(now);
   return due.toLocal().isBefore(DateTime(now.year, now.month, now.day));
 }

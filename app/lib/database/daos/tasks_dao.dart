@@ -70,25 +70,27 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
   }
 
   /// Non-deleted tasks of [userId] that are not done, or were completed at or
-  /// after [startOfToday].
+  /// after [startOfToday]. No events.
   Stream<List<TaskRow>> watchDashboardTasks(String userId, int startOfToday) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
               t.userId.equals(userId) &
+              t.kind.equals('task') &
               (t.status.isNotIn(['done']) |
                   t.completedAt.isBiggerOrEqualValue(startOfToday))))
         .watch();
   }
 
   /// Non-deleted recurring tasks of [userId] that follow a rule and are due
-  /// at or after [fromTs] and before [toTs], whatever their status.
+  /// at or after [fromTs] and before [toTs], whatever their status. No events.
   Stream<List<TaskRow>> watchRecurringTasksDueBetween(
       String userId, int fromTs, int toTs) {
     return (select(tasksTable)
           ..where((t) =>
               t.deletedAt.isNull() &
               t.userId.equals(userId) &
+              t.kind.equals('task') &
               t.isRecurring.equals(true) &
               t.recurrenceId.isNotNull() &
               t.dueAt.isBiggerOrEqualValue(fromTs) &
@@ -120,18 +122,25 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
 
   /// Non-deleted tasks of [userId] due at or after [fromTs] and before [toTs],
   /// whatever their status, and the open repeating ones due earlier, whose
-  /// later occurrences can fall in that span. A repeating task comes with its
-  /// rule, and a change to either table re-runs the query.
+  /// later occurrences can fall in that span. An event comes when any of it
+  /// falls in the span: from its due time to its end, or to its due time when
+  /// it has none. A repeating task comes with its rule, and a change to either
+  /// table re-runs the query.
   Stream<List<CalendarTaskRow>> watchCalendarTasks(
       String userId, int fromTs, int toTs) {
     final rules = attachedDatabase.recurrenceRulesTable;
     final dueInSpan = tasksTable.dueAt.isBiggerOrEqualValue(fromTs) &
         tasksTable.dueAt.isSmallerThanValue(toTs);
     final earlierOpenRepeating =
-        tasksTable.dueAt.isSmallerThanValue(fromTs) &
+        tasksTable.kind.equals('task') &
+            tasksTable.dueAt.isSmallerThanValue(fromTs) &
             tasksTable.isRecurring.equals(true) &
             tasksTable.recurrenceId.isNotNull() &
             tasksTable.status.isNotIn(['done']);
+    final overlappingEvent = tasksTable.kind.equals('event') &
+        tasksTable.dueAt.isSmallerThanValue(toTs) &
+        coalesce([tasksTable.endAt, tasksTable.dueAt])
+            .isBiggerOrEqualValue(fromTs);
 
     final query = select(tasksTable).join([
       leftOuterJoin(
@@ -142,7 +151,7 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     ])
       ..where(tasksTable.deletedAt.isNull() &
           tasksTable.userId.equals(userId) &
-          (dueInSpan | earlierOpenRepeating));
+          (dueInSpan | earlierOpenRepeating | overlappingEvent));
 
     return query.watch().map((rows) => [
           for (final row in rows)
@@ -252,12 +261,13 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
   }
 
   /// The tasks of [userId] that are not done, not deleted and have a due date:
-  /// the ones that can have an overdue alert.
+  /// the ones that can have an overdue alert. No events.
   Future<List<TaskRow>> getOverdueAlertTasks(String userId) {
     return (select(tasksTable)
           ..where((t) =>
               t.userId.equals(userId) &
               t.deletedAt.isNull() &
+              t.kind.equals('task') &
               t.status.isNotIn(['done']) &
               t.dueAt.isNotNull()))
         .get();

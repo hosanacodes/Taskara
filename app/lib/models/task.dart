@@ -30,8 +30,8 @@ class Task {
   /// When an event ends.
   final DateTime? endAt;
 
-  /// Whether this is stored as an all-day event. Not [isAllDay], which goes by
-  /// the due time.
+  /// Whether this is stored as an all-day event. [isAllDay] follows it for an
+  /// event and goes by the due time for a task.
   final bool eventAllDay;
   final String? location;
   final int? durationMins;
@@ -84,8 +84,10 @@ class Task {
   bool get isDone    => status == 'done';
   bool get isEvent   => kind == 'event';
 
-  /// A task due at exactly local 00:00 has a due day but no due time.
+  /// A task due at exactly local 00:00 has a due day but no due time. An event
+  /// goes by [eventAllDay] instead.
   bool get isAllDay {
+    if (isEvent) return eventAllDay;
     final due = dueAt?.toLocal();
     if (due == null) return false;
     return due.hour == 0 &&
@@ -96,13 +98,24 @@ class Task {
   }
 
   /// An all-day task is overdue once its due day has ended; a timed task once
-  /// its due time has passed. Done tasks are never overdue.
+  /// its due time has passed. Done tasks and events are never overdue.
   bool get isOverdue {
-    if (isDone || dueAt == null) return false;
+    if (isEvent || isDone || dueAt == null) return false;
     final now = DateTime.now();
     if (!isAllDay) return dueAt!.isBefore(now);
     final due = dueAt!.toLocal();
     return due.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  /// Whether an event is over at [now]: a timed one from its end, or its start
+  /// when it has none; an all-day one once its last day has ended. Never for a
+  /// task.
+  bool hasEnded(DateTime now) {
+    final end = (endAt ?? dueAt)?.toLocal();
+    if (!isEvent || end == null) return false;
+    final over =
+        eventAllDay ? DateTime(end.year, end.month, end.day + 1) : end;
+    return !now.isBefore(over);
   }
 
   int get daysOverdue {

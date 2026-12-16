@@ -41,7 +41,7 @@ class MorningSummary {
 }
 
 /// The summary of [tasks] for the moment [morning], or null when no task is due
-/// that day or overdue by then. Done and deleted tasks are ignored.
+/// that day or overdue by then. Events, and done and deleted tasks, are ignored.
 MorningSummary? buildMorningSummary(List<Task> tasks, DateTime morning) {
   final at = morning.toLocal();
   // Counted in calendar days, so that a 23 or 25 hour day neither repeats a
@@ -54,6 +54,7 @@ MorningSummary? buildMorningSummary(List<Task> tasks, DateTime morning) {
   final week = <({DateTime since, String title})>[];
 
   for (final task in tasks) {
+    if (task.isEvent) continue;
     final due = task.dueAt?.toLocal();
     if (due == null || task.isDone || task.deletedAt != null) continue;
 
@@ -84,7 +85,8 @@ MorningSummary? buildMorningSummary(List<Task> tasks, DateTime morning) {
 /// The rule behind [Task.isOverdue], measured against [at] instead of the
 /// device clock.
 bool _isOverdue(Task task, DateTime due, DateTime at) =>
-    task.isAllDay ? due.isBefore(_dayOf(at)) : due.isBefore(at);
+    !task.isEvent &&
+    (task.isAllDay ? due.isBefore(_dayOf(at)) : due.isBefore(at));
 
 DateTime _dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
 

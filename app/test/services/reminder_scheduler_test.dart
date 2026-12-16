@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -156,6 +157,68 @@ void main() {
       ),
     );
   }
+
+  /// A task turned into an event, as no form makes one yet.
+  Future<Task> makeEvent({int? reminderMins = 15, DateTime? date}) async {
+    final task = await make(reminderMins: reminderMins, date: date);
+    await (db.update(db.tasksTable)..where((t) => t.id.equals(task.id)))
+        .write(const TasksTableCompanion(kind: Value('event')));
+    return (await repo.findTask(task.id))!;
+  }
+
+  group('events', () {
+    test('rescheduleTask gives one its reminder and no alert', () async {
+      final event = await makeEvent();
+
+      await scheduler.rescheduleTask(event.id);
+
+      expect(notifications.calls, ['schedule:${event.id}']);
+      expect(notifications.alertCalls, ['cancel:${event.id}']);
+    });
+
+    test('rescheduleAll gives one its reminder and no alert', () async {
+      final event = await makeEvent();
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.calls, ['cancelAll', 'schedule:${event.id}']);
+      expect(notifications.alertCalls, ['cancelAll']);
+    });
+
+    test('a showing reminder stays, a showing alert does not', () async {
+      final event = await makeEvent(date: DateTime(2020, 5, 9));
+      final reminder = (
+        id: NotificationService.reminderId(event.id),
+        channelId: 'taskara_reminders',
+      );
+      notifications.showing = [
+        reminder,
+        (
+          id: NotificationService.overdueAlertId(event.id),
+          channelId: 'taskara_overdue',
+        ),
+      ];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, [reminder]);
+    });
+
+    test('a showing reminder of a deleted event is removed', () async {
+      final event = await makeEvent(date: DateTime(2020, 5, 9));
+      await repo.deleteTask(event.id);
+      notifications.showing = [
+        (
+          id: NotificationService.reminderId(event.id),
+          channelId: 'taskara_reminders',
+        ),
+      ];
+
+      await scheduler.rescheduleAll();
+
+      expect(notifications.showing, isEmpty);
+    });
+  });
 
   group('rescheduleTask', () {
     test('hands the stored task to the notification service', () async {

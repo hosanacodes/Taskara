@@ -20,6 +20,7 @@ Task task(
   String? categoryId,
   DateTime? dueAt,
   DateTime? createdAt,
+  String kind = 'task',
 }) {
   final created = createdAt ?? day(-30);
   return Task(
@@ -28,6 +29,7 @@ Task task(
     title: title ?? id,
     status: status,
     priority: priority,
+    kind: kind,
     categoryId: categoryId,
     dueAt: dueAt,
     isRecurring: false,
@@ -113,6 +115,41 @@ void main() {
         counts.all,
       );
     });
+  });
+
+  test('events are in no count and no result', () {
+    final tasks = [
+      task('e1', title: 'Review', kind: 'event', categoryId: 'work'),
+      task('e2', title: 'Review', kind: 'event', status: 'done'),
+      task('a', title: 'Review', categoryId: 'work'),
+    ];
+
+    final counts = searchCounts(tasks, live);
+    expect(
+      [counts.pending, counts.ongoing, counts.done, counts.all],
+      [1, 0, 0, 1],
+    );
+    expect(counts.byCategory, {'work': 1, 'home': 0});
+    expect(counts.noCategory, 0);
+
+    for (final criteria in const [
+      SearchCriteria(),
+      SearchCriteria(query: 'review'),
+      SearchCriteria(scope: AllTasksScope()),
+      SearchCriteria(scope: StatusScope('pending')),
+      SearchCriteria(scope: CategoryScope('work')),
+      SearchCriteria(categoryIds: {'work'}),
+    ]) {
+      expect(search(tasks, criteria), ['a'], reason: '$criteria');
+    }
+    expect(
+      search(tasks, const SearchCriteria(scope: StatusScope('done'))),
+      isEmpty,
+    );
+    expect(
+      search(tasks, const SearchCriteria(scope: NoCategoryScope())),
+      isEmpty,
+    );
   });
 
   group('searchResults filters', () {

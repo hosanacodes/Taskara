@@ -45,6 +45,17 @@ Task task(
   );
 }
 
+Task event(
+  String id,
+  DateTime dueAt, {
+  DateTime? endAt,
+  bool allDay = false,
+  String? ruleId,
+}) {
+  return task(id, dueAt: dueAt, ruleId: ruleId)
+      .copyWith(kind: 'event', endAt: endAt, eventAllDay: allDay);
+}
+
 RecurrenceRule rule(
   String frequency, {
   List<String>? days,
@@ -429,6 +440,133 @@ void main() {
 
       // Today, between the two, stays empty.
       expect(days.map((d) => d.totalCount), [1, 0, 1, 1, 1, 1, 1]);
+    });
+  });
+
+  group('events', () {
+    /// Each entry as (day of December, spanDay, spanDays).
+    List<(int, int, int)> spans(List<CalendarDay> days) => [
+          for (final entry in entries(days))
+            (entry.date.difference(dec(0)).inDays, entry.spanDay, entry.spanDays),
+        ];
+
+    test('a timed one-day event is on its day only', () {
+      final days = build([event('e', dec(3, 9), endAt: dec(3, 10))]);
+
+      expect(spans(days), [(3, 1, 1)]);
+      final entry = entries(days).single;
+      expect(entry.isEvent, isTrue);
+      expect(entry.isAllDay, isFalse);
+      expect(entry.start, dec(3, 9));
+    });
+
+    test('a timed event without a later end is on its first day only', () {
+      expect(spans(build([event('e', dec(3, 9))])), [(3, 1, 1)]);
+      expect(
+        spans(build([event('e', dec(3, 9), endAt: dec(3, 9))])),
+        [(3, 1, 1)],
+      );
+    });
+
+    test('an all-day event is on every day to its last', () {
+      final days = build([event('e', dec(2), endAt: dec(4), allDay: true)]);
+
+      expect(spans(days), [(2, 1, 3), (3, 2, 3), (4, 3, 3)]);
+      expect(entries(days).every((e) => e.isEvent && e.isAllDay), isTrue);
+    });
+
+    test('a one-day all-day event is on its day only', () {
+      final days = build([
+        event('same', dec(2), endAt: dec(2), allDay: true),
+        event('none', dec(4), allDay: true),
+      ]);
+
+      expect(spans(days), [(2, 1, 1), (4, 1, 1)]);
+    });
+
+    test('days before the range count in the span', () {
+      final days = build([event('e', dec(-2), endAt: dec(1), allDay: true)]);
+
+      expect(spans(days), [(0, 3, 4), (1, 4, 4)]);
+    });
+
+    test('days after the range count in the span', () {
+      final days = build([event('e', dec(6), endAt: dec(8), allDay: true)]);
+
+      expect(spans(days), [(6, 1, 3)]);
+    });
+
+    test('a timed event past midnight is on both days', () {
+      final days = build([event('e', dec(2, 22), endAt: dec(3, 2))]);
+
+      expect(spans(days), [(2, 1, 2), (3, 2, 2)]);
+    });
+
+    test('a timed event ending at midnight is on its first day only', () {
+      final days = build([event('e', dec(2, 22), endAt: dec(3))]);
+
+      expect(spans(days), [(2, 1, 1)]);
+    });
+
+    test('a repeating event is not projected, a repeating task is', () {
+      final eventDays = build(
+        [event('e', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule')],
+        repeat: rule('daily'),
+      );
+      final taskDays = build(
+        [task('t', dueAt: dec(2, 9), ruleId: 'rule')],
+        repeat: rule('daily'),
+      );
+
+      expect(spans(eventDays), [(2, 1, 1)]);
+      expect(projectedDates(eventDays), isEmpty);
+      expect(projectedDates(taskDays), [for (var i = 3; i <= 6; i++) dec(i)]);
+    });
+
+    test('later days of a timed event sort with the all-day entries', () {
+      final days = build([
+        task('early', dueAt: dec(2, 8)),
+        task('next early', dueAt: dec(3, 1)),
+        task('zebra', dueAt: dec(3)),
+        event('party', dec(2, 22), endAt: dec(3, 2)),
+      ]);
+      List<String> idsOn(int day) =>
+          [for (final entry in dayOf(days, dec(day)).entries) entry.task.id];
+
+      expect(idsOn(2), ['early', 'party']);
+      expect(idsOn(3), ['party', 'zebra', 'next early']);
+    });
+
+    test('tasks are placed as they are without events', () {
+      final tasks = [
+        task('whole', dueAt: dec(2)),
+        task('timed', dueAt: dec(2, 9), durationMins: 30),
+        task('done', status: 'done', dueAt: dec(0, 9)),
+        task('repeats', dueAt: dec(3, 8), ruleId: 'rule'),
+      ];
+      List<Object?> placed(List<CalendarDay> days) => [
+            for (final e in entries(days))
+              if (!e.isEvent)
+                (
+                  (e.task.id, e.date, e.start, e.end, e.isAllDay),
+                  (e.isDone, e.isOverdue, e.isRecurring, e.isProjected),
+                  (e.spanDay, e.spanDays),
+                ),
+          ];
+
+      final plain = build(tasks, repeat: rule('daily'));
+      final mixed = build(
+        [
+          event('long', dec(-1), endAt: dec(5), allDay: true),
+          event('late', dec(4, 22), endAt: dec(5, 2), ruleId: 'rule'),
+          ...tasks,
+        ],
+        repeat: rule('daily'),
+        seriesCounts: {'rule': 1},
+      );
+
+      expect(placed(plain), hasLength(7));
+      expect(placed(mixed), placed(plain));
     });
   });
 
