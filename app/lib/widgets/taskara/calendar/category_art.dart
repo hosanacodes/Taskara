@@ -25,8 +25,8 @@ enum CategoryArtKind {
   fitness,
 }
 
-/// The picture and colour of a task in [category], which is null when it has
-/// none. [fallback] colours a task without a category.
+/// The picture and colour of a task or event in [category], which is null when
+/// it has none. [fallback] colours one without a category.
 ///
 /// This is the one place that chooses: by the category's saved icon, and for
 /// a category without one, or with one this build does not know, by its name.
@@ -45,14 +45,6 @@ enum CategoryArtKind {
       };
   return (kind: kind, color: category?.flutterColor ?? fallback);
 }
-
-/// The picture and colour of an event in [category]: a task's, but grey
-/// without a category.
-({CategoryArtKind kind, Color color}) eventArtFor(
-  Category? category,
-  TaskaraTokens tokens,
-) =>
-    categoryArtFor(category, fallback: tokens.mut2);
 
 /// An event's tile or chip: filled with a soft tint of [color], and bordered
 /// with it.

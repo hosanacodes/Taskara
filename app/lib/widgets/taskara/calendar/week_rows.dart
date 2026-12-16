@@ -15,7 +15,6 @@ import '../hero/hero_carousel.dart' show heroGradientLine;
 import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_shadow.dart';
 import 'category_art.dart';
-import 'day_timeline.dart' show EventFade;
 
 const String _nothingPlanned = 'Nothing planned';
 
@@ -655,9 +654,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final isEvent = entry.isEvent;
-    final art = isEvent
-        ? eventArtFor(category, tokens)
-        : categoryArtFor(category, fallback: tokens.indt);
+    final art = categoryArtFor(category, fallback: tokens.indt);
     final done = entry.isDone && !isEvent;
     final title = entry.task.title;
     final line = _chipLine(entry);
@@ -745,7 +742,7 @@ class _Chip extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: open,
-        child: entry.isEvent ? EventFade(entry: entry, child: chip) : chip,
+        child: chip,
       ),
     );
   }

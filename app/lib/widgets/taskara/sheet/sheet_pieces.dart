@@ -114,10 +114,11 @@ class SheetArtTile extends StatelessWidget {
     this.tinted = false,
   });
 
-  /// For no category: grey lines under a faint band, or on a grey tint.
-  const SheetArtTile.empty({super.key, this.tinted = false})
+  /// For a task with no category: grey lines under a faint band.
+  const SheetArtTile.empty({super.key})
       : kind = null,
-        color = null;
+        color = null,
+        tinted = false;
 
   final CategoryArtKind? kind;
   final Color? color;
@@ -130,7 +131,7 @@ class SheetArtTile extends StatelessWidget {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
     final kind = this.kind;
     final color = this.color;
-    final tint = color ?? tokens.mut2;
+    final tint = color ?? tokens.btnline;
 
     return ExcludeSemantics(
       child: Container(
@@ -155,7 +156,7 @@ class SheetArtTile extends StatelessWidget {
           boxShadow: tinted ? null : taskaraTileShadows(tokens),
         ),
         foregroundDecoration:
-            tinted ? null : _TileBand(color ?? tokens.btnline),
+            tinted ? null : _TileBand(tint),
         // The art sits in the middle of what the band leaves.
         padding: tinted
             ? null

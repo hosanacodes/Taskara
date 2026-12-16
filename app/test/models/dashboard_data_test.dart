@@ -491,7 +491,7 @@ void main() {
         tasks: tasks,
       );
 
-      expect(mixed.today, hasLength(plain.today.length + 2));
+      expect(mixed.today, hasLength(plain.today.length + 1));
       expect(mixed.pendingCount, 1);
       expect(mixed.ongoingCount, 1);
       expect(mixed.doneCount, 1);
@@ -508,24 +508,39 @@ void main() {
 
     test('the time line names today, but counts the days of a longer one', () {
       final data = withEvents([
-        event('lunch', day(0, 13), day(0, 14)),
+        event('tea', day(0, 16), day(0, 17)),
         event('birthday', day(0), day(0), allDay: true),
         event('conference', day(-1), day(1), allDay: true),
         event('night', day(0, 22), day(1, 2)),
       ]);
       String text(String id) => todayEventText(data.todayEvents[id]!);
 
-      expect(text('lunch'), 'Today, 13:00 – 14:00');
+      expect(text('tea'), 'Today, 16:00 – 17:00');
       expect(text('birthday'), 'Today, all day');
       expect(text('conference'), 'Day 2 of 3');
       expect(text('night'), 'Day 1 of 2');
     });
 
-    test('an ended event stays', () {
-      final data = withEvents([event('run', day(0, 8), day(0, 9))]);
+    test('an event is left out from the moment it ends', () {
+      final events = [event('run', day(0, 8), day(0, 9))];
 
-      expect(ids(data.today), ['run']);
-      expect(data.todayEvents['run']!.isEnded, isTrue);
+      expect(ids(withEvents(events, at: day(0, 8, 59)).today), ['run']);
+      final after = withEvents(events, at: day(0, 9));
+      expect(after.today, isEmpty);
+      expect(after.todayEvents, isEmpty);
+    });
+
+    test('an all-day event stays for the whole of its last day', () {
+      final events = [
+        event('birthday', day(0), day(0), allDay: true),
+        event('conference', day(-1), day(0), allDay: true),
+      ];
+
+      expect(
+        ids(withEvents(events, at: day(0, 23, 59)).today),
+        unorderedEquals(['birthday', 'conference']),
+      );
+      expect(withEvents(events, at: day(1)).today, isEmpty);
     });
 
     test('events on other days and deleted ones are left out', () {
@@ -541,7 +556,7 @@ void main() {
 
     test('the list moves on with the day', () {
       final events = [
-        event('today', day(0, 20), day(0, 21)),
+        event('today', day(0, 20), day(1)),
         event('tomorrow', day(1, 9), day(1, 10)),
       ];
 

@@ -346,9 +346,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final art = task.isEvent
-        ? eventArtFor(category, tokens)
-        : categoryArtFor(category, fallback: tokens.indt);
+    final art = categoryArtFor(category, fallback: tokens.indt);
     final noun = task.isEvent ? 'event' : 'task';
 
     return Padding(

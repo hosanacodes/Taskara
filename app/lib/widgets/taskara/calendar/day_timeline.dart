@@ -801,7 +801,7 @@ class _AllDayEventRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final art = eventArtFor(category, tokens);
+    final art = categoryArtFor(category, fallback: tokens.indt);
 
     return Material(
       type: MaterialType.transparency,
@@ -812,19 +812,16 @@ class _AllDayEventRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            EventFade(
-              entry: entry,
-              child: Container(
-                width: TaskaraMetrics.calendarSunTileSize,
-                height: TaskaraMetrics.calendarSunTileSize,
-                alignment: Alignment.center,
-                decoration: eventTint(
-                  tokens,
-                  art.color,
-                  radius: TaskaraMetrics.calendarSunTileRadius,
-                ),
-                child: CategoryArt(kind: art.kind, color: art.color),
+            Container(
+              width: TaskaraMetrics.calendarSunTileSize,
+              height: TaskaraMetrics.calendarSunTileSize,
+              alignment: Alignment.center,
+              decoration: eventTint(
+                tokens,
+                art.color,
+                radius: TaskaraMetrics.calendarSunTileRadius,
               ),
+              child: CategoryArt(kind: art.kind, color: art.color),
             ),
             const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
             Expanded(
@@ -846,24 +843,7 @@ class _AllDayEventRow extends StatelessWidget {
   }
 }
 
-/// Dims [child], a part of [entry]'s event, once the event is over.
-class EventFade extends StatelessWidget {
-  const EventFade({super.key, required this.entry, required this.child});
-
-  final CalendarEntry entry;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: entry.isEnded ? TaskaraMetrics.motionCompleteDimOpacity : 1,
-      child: child,
-    );
-  }
-}
-
-/// The lines beside an event's tile: a task's, but dimmed with no strike once
-/// the event is over.
+/// The lines beside an event's tile: a task's, but never struck or dimmed.
 class EventLines extends StatelessWidget {
   const EventLines({
     super.key,
@@ -886,17 +866,14 @@ class EventLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EventFade(
-      entry: entry,
-      child: EntryLines(
-        struck: kAlwaysDismissedAnimation,
-        above: above,
-        title: entry.task.title,
-        titleSpan: titleSpan,
-        category: category,
-        below: below,
-        titleStyle: titleStyle,
-      ),
+    return EntryLines(
+      struck: kAlwaysDismissedAnimation,
+      above: above,
+      title: entry.task.title,
+      titleSpan: titleSpan,
+      category: category,
+      below: below,
+      titleStyle: titleStyle,
     );
   }
 }
@@ -1113,13 +1090,10 @@ class _EventRow extends StatelessWidget {
               end: end == null ? null : _time(end),
             ),
             const SizedBox(width: TaskaraMetrics.calendarRowGap),
-            EventFade(
-              entry: entry,
-              child: EventTile(
-                height: height,
-                category: category,
-                duration: minutes == null ? null : _durationLabel(minutes),
-              ),
+            EventTile(
+              height: height,
+              category: category,
+              duration: minutes == null ? null : _durationLabel(minutes),
             ),
             const SizedBox(
               width: TaskaraMetrics.calendarRowGap +
@@ -1144,7 +1118,7 @@ class _EventRow extends StatelessWidget {
 }
 
 /// An event in a card of rows, as the Dashboard and Search list it: its tinted
-/// tile, its title, place and time, and no circle. A tap opens it.
+/// tile, its title, category and time, and no circle. A tap opens it.
 class EventListRow extends StatelessWidget {
   const EventListRow({
     super.key,
@@ -1180,13 +1154,14 @@ class EventListRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              EventFade(entry: entry, child: EventTile(category: category)),
+              EventTile(category: category),
               const SizedBox(width: TaskaraMetrics.taskRowGap),
               Expanded(
                 child: EventLines(
                   entry: entry,
                   titleSpan: titleSpan,
-                  category: eventPlaceText(entry.task, category),
+                  // As the task rows around it say.
+                  category: category?.name ?? 'No category',
                   below: Text(
                     when,
                     maxLines: 1,
@@ -1219,7 +1194,7 @@ class EventTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final art = eventArtFor(category, tokens);
+    final art = categoryArtFor(category, fallback: tokens.indt);
     final duration = this.duration;
 
     return Container(

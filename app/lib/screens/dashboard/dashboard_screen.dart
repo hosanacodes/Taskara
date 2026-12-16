@@ -734,8 +734,8 @@ class _TodayTaskRow extends ConsumerWidget {
   }
 }
 
-/// An event in the Today card: the calendar's tinted tile, its title, place and
-/// time, and no circle. A tap opens it.
+/// An event in the Today card: the calendar's tinted tile, its title, category
+/// and time, and no circle. A tap opens it.
 class _TodayEventRow extends ConsumerWidget {
   const _TodayEventRow({super.key, required this.entry});
 

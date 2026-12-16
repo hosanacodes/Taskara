@@ -1036,8 +1036,8 @@ class _Header extends StatelessWidget {
     final onClose = this.onClose;
     final art = categoryArtFor(category, fallback: tokens.indt);
 
-    final tile = category == null
-        ? SheetArtTile.empty(tinted: tinted)
+    final tile = category == null && !tinted
+        ? const SheetArtTile.empty()
         : SheetArtTile(kind: art.kind, color: art.color, tinted: tinted);
     final words = Column(
       mainAxisSize: MainAxisSize.min,

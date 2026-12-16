@@ -14,7 +14,7 @@ import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_icon_buttons.dart';
 import 'category_art.dart';
 import 'day_timeline.dart'
-    show CompletableEntry, EntryLines, EventFade, EventLines, RepeatingLine;
+    show CompletableEntry, EntryLines, EventLines, RepeatingLine;
 
 /// The frosted card under the Month grid: the selected day, an arrow to its Day
 /// view, and a row for each of its tasks in the Day view's order.
@@ -185,7 +185,7 @@ class _MonthRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              EventFade(entry: entry, child: _tile(tokens)),
+              _tile(tokens),
               const SizedBox(width: TaskaraMetrics.taskRowGap),
               Expanded(
                 child: EventLines(
@@ -249,9 +249,7 @@ class _MonthRow extends StatelessWidget {
 
   /// The category's picture, shrunk into a small opaque tile.
   Widget _tile(TaskaraTokens tokens) {
-    final art = entry.isEvent
-        ? eventArtFor(category, tokens)
-        : categoryArtFor(category, fallback: tokens.indt);
+    final art = categoryArtFor(category, fallback: tokens.indt);
     const scale = TaskaraMetrics.calendarMonthArtScale;
 
     return Container(
