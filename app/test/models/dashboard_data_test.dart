@@ -491,7 +491,7 @@ void main() {
         tasks: tasks,
       );
 
-      expect(mixed.today, hasLength(plain.today.length + 1));
+      expect(mixed.today, hasLength(plain.today.length + 2));
       expect(mixed.pendingCount, 1);
       expect(mixed.ongoingCount, 1);
       expect(mixed.doneCount, 1);
@@ -521,13 +521,21 @@ void main() {
       expect(text('night'), 'Day 1 of 2');
     });
 
-    test('an event is left out from the moment it ends', () {
-      final events = [event('run', day(0, 8), day(0, 9))];
+    test('an ended event stays in its place, and says it has ended', () {
+      final events = [
+        event('lunch', day(0, 13), day(0, 14)),
+        event('run', day(0, 8), day(0, 9)),
+      ];
+      final tasks = [task('call', dueAt: day(0, 18))];
 
-      expect(ids(withEvents(events, at: day(0, 8, 59)).today), ['run']);
-      final after = withEvents(events, at: day(0, 9));
-      expect(after.today, isEmpty);
-      expect(after.todayEvents, isEmpty);
+      final before = withEvents(events, tasks: tasks, at: day(0, 8, 59));
+      expect(ids(before.today), ['run', 'lunch', 'call']);
+      expect(before.todayEvents['run']!.isEnded, isFalse);
+
+      final after = withEvents(events, tasks: tasks, at: day(0, 9));
+      expect(ids(after.today), ['run', 'lunch', 'call']);
+      expect(after.todayEvents['run']!.isEnded, isTrue);
+      expect(after.todayEvents['lunch']!.isEnded, isFalse);
     });
 
     test('an all-day event stays for the whole of its last day', () {
@@ -556,7 +564,7 @@ void main() {
 
     test('the list moves on with the day', () {
       final events = [
-        event('today', day(0, 20), day(1)),
+        event('today', day(0, 20), day(0, 21)),
         event('tomorrow', day(1, 9), day(1, 10)),
       ];
 

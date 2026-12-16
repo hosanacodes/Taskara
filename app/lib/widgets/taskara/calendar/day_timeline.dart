@@ -540,7 +540,7 @@ class _DoneCircle extends StatelessWidget {
   }
 }
 
-/// The lines beside a tile, dimmed as [struck] goes from 0 to 1 when [dims].
+/// The lines beside a tile, dimmed as [struck] goes from 0 to 1.
 class EntryLines extends StatelessWidget {
   const EntryLines({
     super.key,
@@ -552,7 +552,6 @@ class EntryLines extends StatelessWidget {
     this.below,
     this.titleStyle = TaskaraText.rowTitle,
     this.strikeThickness = TaskaraMetrics.calendarStrikeThickness,
-    this.dims = true,
   });
 
   final Animation<double> struck;
@@ -578,9 +577,6 @@ class EntryLines extends StatelessWidget {
   /// The strike, as a multiple of Figtree's own thickness (0.05 em).
   final double strikeThickness;
 
-  /// Whether the lines dim as the title is struck.
-  final bool dims;
-
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
@@ -591,9 +587,7 @@ class EntryLines extends StatelessWidget {
     return AnimatedBuilder(
       animation: struck,
       builder: (context, _) => Opacity(
-        opacity: dims
-            ? 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck.value
-            : 1,
+        opacity: 1 - (1 - TaskaraMetrics.motionCompleteDimOpacity) * struck.value,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -816,41 +810,61 @@ class _AllDayEventRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(
           TaskaraMetrics.calendarSunTileRadius,
         ),
-        child: Row(
-          children: [
-            Container(
-              width: TaskaraMetrics.calendarSunTileSize,
-              height: TaskaraMetrics.calendarSunTileSize,
-              alignment: Alignment.center,
-              decoration: eventTint(
-                tokens,
-                art.color,
-                radius: TaskaraMetrics.calendarSunTileRadius,
-              ),
-              child: CategoryArt(kind: art.kind, color: art.color),
-            ),
-            const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
-            Expanded(
-              child: EventLines(
-                entry: entry,
-                above: RepeatingLine(
-                  text: eventTimeText(entry),
-                  style: TaskaraText.calendarAllDayLabel
-                      .copyWith(color: tokens.indt),
-                  repeats: entry.isRecurring,
+        child: EventFade(
+          entry: entry,
+          child: Row(
+            children: [
+              Container(
+                width: TaskaraMetrics.calendarSunTileSize,
+                height: TaskaraMetrics.calendarSunTileSize,
+                alignment: Alignment.center,
+                decoration: eventTint(
+                  tokens,
+                  art.color,
+                  radius: TaskaraMetrics.calendarSunTileRadius,
                 ),
-                category: category?.name,
+                child: CategoryArt(kind: art.kind, color: art.color),
               ),
-            ),
-          ],
+              const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
+              Expanded(
+                child: EventLines(
+                  entry: entry,
+                  above: RepeatingLine(
+                    text: eventTimeText(entry),
+                    style: TaskaraText.calendarAllDayLabel
+                        .copyWith(color: tokens.indt),
+                    repeats: entry.isRecurring,
+                  ),
+                  category: category?.name,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The lines beside an event's tile: a task's, with the title struck once the
-/// event is over, and never dimmed.
+/// [child], which is how [entry]'s event is drawn, faded as a whole once the
+/// event is over.
+class EventFade extends StatelessWidget {
+  const EventFade({super.key, required this.entry, required this.child});
+
+  final CalendarEntry entry;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: entry.isEnded ? TaskaraMetrics.eventEndedOpacity : 1,
+      child: child,
+    );
+  }
+}
+
+/// The lines beside an event's tile: a task's, but never struck. They fade with
+/// the rest of the event: see [EventFade].
 class EventLines extends StatelessWidget {
   const EventLines({
     super.key,
@@ -860,26 +874,21 @@ class EventLines extends StatelessWidget {
     this.category,
     this.below,
     this.titleStyle = TaskaraText.rowTitle,
-    this.strikeThickness = TaskaraMetrics.calendarStrikeThickness,
   });
 
   final CalendarEntry entry;
 
-  /// These six as in [EntryLines].
+  /// These five as in [EntryLines].
   final InlineSpan? titleSpan;
   final Widget? above;
   final String? category;
   final Widget? below;
   final TextStyle titleStyle;
-  final double strikeThickness;
 
   @override
   Widget build(BuildContext context) {
     return EntryLines(
-      struck:
-          entry.isEnded ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation,
-      strikeThickness: strikeThickness,
-      dims: false,
+      struck: kAlwaysDismissedAnimation,
       above: above,
       title: entry.task.title,
       titleSpan: titleSpan,
@@ -1094,35 +1103,38 @@ class _EventRow extends StatelessWidget {
       child: InkWell(
         onTap: () => TaskDetailScreen.show(context, entry.task.id),
         borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
-        child: Row(
-          children: [
-            _TimeColumn(
-              height: height,
-              start: _time(start),
-              end: end == null ? null : _time(end),
-            ),
-            const SizedBox(width: TaskaraMetrics.calendarRowGap),
-            EventTile(
-              height: height,
-              category: category,
-              duration: minutes == null ? null : _durationLabel(minutes),
-            ),
-            const SizedBox(
-              width: TaskaraMetrics.calendarRowGap +
-                  TaskaraMetrics.calendarTextInset,
-            ),
-            Expanded(
-              child: EventLines(
-                entry: entry,
-                above: RepeatingLine(
-                  text: eventTimeText(entry),
-                  style: TaskaraText.meta.copyWith(color: tokens.mut2),
-                  repeats: entry.isRecurring,
-                ),
-                category: eventPlaceText(entry.task, category),
+        child: EventFade(
+          entry: entry,
+          child: Row(
+            children: [
+              _TimeColumn(
+                height: height,
+                start: _time(start),
+                end: end == null ? null : _time(end),
               ),
-            ),
-          ],
+              const SizedBox(width: TaskaraMetrics.calendarRowGap),
+              EventTile(
+                height: height,
+                category: category,
+                duration: minutes == null ? null : _durationLabel(minutes),
+              ),
+              const SizedBox(
+                width: TaskaraMetrics.calendarRowGap +
+                    TaskaraMetrics.calendarTextInset,
+              ),
+              Expanded(
+                child: EventLines(
+                  entry: entry,
+                  above: RepeatingLine(
+                    text: eventTimeText(entry),
+                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                    repeats: entry.isRecurring,
+                  ),
+                  category: eventPlaceText(entry.task, category),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1164,26 +1176,28 @@ class EventListRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(
             vertical: TaskaraMetrics.taskRowVerticalPadding,
           ),
-          child: Row(
-            children: [
-              EventTile(category: category),
-              const SizedBox(width: TaskaraMetrics.taskRowGap),
-              Expanded(
-                child: EventLines(
-                  entry: entry,
-                  titleSpan: titleSpan,
-                  strikeThickness: TaskaraMetrics.taskRowStrikeThickness,
-                  // As the task rows around it say.
-                  category: category?.name ?? 'No category',
-                  below: Text(
-                    when,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
+          child: EventFade(
+            entry: entry,
+            child: Row(
+              children: [
+                EventTile(category: category),
+                const SizedBox(width: TaskaraMetrics.taskRowGap),
+                Expanded(
+                  child: EventLines(
+                    entry: entry,
+                    titleSpan: titleSpan,
+                    // As the task rows around it say.
+                    category: category?.name ?? 'No category',
+                    below: Text(
+                      when,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

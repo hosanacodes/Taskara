@@ -15,6 +15,7 @@ import '../hero/hero_carousel.dart' show heroGradientLine;
 import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_shadow.dart';
 import 'category_art.dart';
+import 'day_timeline.dart' show EventFade;
 
 const String _nothingPlanned = 'Nothing planned';
 
@@ -661,7 +662,7 @@ class _Chip extends StatelessWidget {
     void open() => TaskDetailScreen.show(context, entry.task.id);
 
     var titleStyle = TaskaraText.calendarChipTitle.copyWith(color: tokens.ink);
-    if (done || entry.isEnded) {
+    if (done) {
       titleStyle = titleStyle.copyWith(
         decoration: TextDecoration.lineThrough,
         decorationColor: tokens.ink,
@@ -742,7 +743,7 @@ class _Chip extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: open,
-        child: chip,
+        child: isEvent ? EventFade(entry: entry, child: chip) : chip,
       ),
     );
   }

@@ -952,6 +952,9 @@ abstract class TaskaraMetrics {
   /// The title and meta lines dim to this opacity while the strike draws.
   static const double motionCompleteDimOpacity = 0.55;
 
+  /// An event that is over, as a whole: as strong as a done task's text.
+  static const double eventEndedOpacity = motionCompleteDimOpacity;
+
   /// The Week hero's bars (the motion-calendar-week mockups): each grows from
   /// the base line over [motionWeekBarMs], Monday first, each one
   /// [motionWeekBarStep] after the bar before it. A change of height takes the

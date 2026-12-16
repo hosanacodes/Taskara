@@ -42,7 +42,7 @@ class DashboardData {
   final List<OverdueTask> overdue;
 
   /// Timed tasks by due time, then all-day, then undated. The events that cover
-  /// today and are not over are among them.
+  /// today, over or not, are among them.
   final List<Task> today;
 
   /// Today's entry of each event in [today], by id.
@@ -114,8 +114,8 @@ class DashboardData {
 /// status. [projectedRecurringDates] are the dates the rules of the open ones
 /// produce, counted from each one's due date.
 ///
-/// Those of [events] that cover today and are not over at [now] are added to the
-/// Today list. Events among the other lists are ignored.
+/// Those of [events] that cover today, over or not, are added to the Today list.
+/// Events among the other lists are ignored.
 DashboardData buildDashboardData(
   List<Task> tasks,
   DateTime now,
@@ -151,7 +151,7 @@ DashboardData buildDashboardData(
 
   final todayEvents = {
     for (final entry in buildCalendarDays(
-      events.where((t) => t.isEvent && !t.hasEnded(now)).toList(),
+      events.where((t) => t.isEvent).toList(),
       rules: const {},
       range: calendarDayRange(today),
       now: now,

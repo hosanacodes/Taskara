@@ -14,7 +14,7 @@ import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_icon_buttons.dart';
 import 'category_art.dart';
 import 'day_timeline.dart'
-    show CompletableEntry, EntryLines, EventLines, RepeatingLine;
+    show CompletableEntry, EntryLines, EventFade, EventLines, RepeatingLine;
 
 /// The frosted card under the Month grid: the selected day, an arrow to its Day
 /// view, and a row for each of its tasks in the Day view's order.
@@ -183,23 +183,25 @@ class _MonthRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(
             vertical: TaskaraMetrics.calendarMonthRowPadding,
           ),
-          child: Row(
-            children: [
-              _tile(tokens),
-              const SizedBox(width: TaskaraMetrics.taskRowGap),
-              Expanded(
-                child: EventLines(
-                  entry: entry,
-                  titleStyle: TaskaraText.calendarMonthRowTitle,
-                  strikeThickness: TaskaraMetrics.calendarMonthStrikeThickness,
-                  below: RepeatingLine(
-                    text: name == null ? when : '$when · $name',
-                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
-                    repeats: entry.isRecurring,
+          child: EventFade(
+            entry: entry,
+            child: Row(
+              children: [
+                _tile(tokens),
+                const SizedBox(width: TaskaraMetrics.taskRowGap),
+                Expanded(
+                  child: EventLines(
+                    entry: entry,
+                    titleStyle: TaskaraText.calendarMonthRowTitle,
+                    below: RepeatingLine(
+                      text: name == null ? when : '$when · $name',
+                      style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                      repeats: entry.isRecurring,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
