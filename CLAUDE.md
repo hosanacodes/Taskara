@@ -44,22 +44,10 @@ Read only what a task needs. If a listed file does not exist yet, say so; do not
 - The Android emulator reaches the host at `10.0.2.2`.
 
 ## Tests
-App sync tests, from `app/`. A bare `flutter test` is not used; name the files:
+Full app suite, from `app/`. It runs every test file under `app/test`:
 
 ```powershell
-D:\SDKs\flutter-3.41.3\bin\flutter.bat test `
-  test/providers/auth_delete_account_test.dart test/providers/auth_profile_test.dart `
-  test/providers/auth_token_user_test.dart test/providers/sync_auto_test.dart `
-  test/providers/sync_providers_test.dart `
-  test/repositories/account_repository_test.dart test/repositories/change_and_queue_test.dart `
-  test/repositories/default_categories_test.dart test/repositories/pending_counts_test.dart `
-  test/repositories/recurrence_category_test.dart test/repositories/reminder_sync_test.dart `
-  test/repositories/subtask_sync_test.dart test/repositories/tag_sync_test.dart `
-  test/repositories/task_delete_scope_test.dart test/repositories/task_form_save_test.dart `
-  test/services/recurrence_instance_test.dart test/services/recurrence_reopen_test.dart `
-  test/services/sync_account_test.dart test/services/sync_push_reply_test.dart `
-  test/services/sync_refused_test.dart test/services/sync_results_test.dart `
-  test/services/token_renewal_test.dart
+D:\SDKs\flutter-3.41.3\bin\flutter.bat test
 ```
 
 Backend suite, from `backend/`:
@@ -75,7 +63,7 @@ It makes a throwaway `_test` database on the dev server, drops it afterwards and
 Existing rule breaks as of 2026-11-30. Do not copy them or fix them unless asked.
 They alone are not a reason to stop.
 - Layering, in `app/lib/`:
-  - `services/sync_service.dart` and `services/rollover_service.dart` call DAOs directly.
+  - `services/sync_service.dart` calls DAOs directly.
 - Theme: many screens, widgets and the router use literal colours (`Color(0x...)`, `Colors.`)
   and literal spacing numbers.
 - Responses: both routes in `backend/app/routers/sync.py` and the `/` route in
