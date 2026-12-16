@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../../models/calendar_data.dart';
 import '../../../models/category.dart';
+import '../../../screens/task/task_detail_screen.dart';
 import '../../../theme/taskara_metrics.dart';
 import '../../../theme/taskara_text.dart';
 import '../../../theme/taskara_tokens.dart';
@@ -12,7 +13,8 @@ import '../frosted_card.dart';
 import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_icon_buttons.dart';
 import 'category_art.dart';
-import 'day_timeline.dart' show CompletableEntry, EntryLines, RepeatingLine;
+import 'day_timeline.dart'
+    show CompletableEntry, EntryLines, EventFade, EventLines, RepeatingLine;
 
 /// The frosted card under the Month grid: the selected day, an arrow to its Day
 /// view, and a row for each of its tasks in the Day view's order.
@@ -127,7 +129,8 @@ class MonthDayCard extends StatelessWidget {
 }
 
 /// One task: its tile, its title over one muted line, and its circle. It is
-/// completed and opened as a Day view row is.
+/// completed and opened as a Day view row is. An event has a tinted tile and no
+/// circle.
 class _MonthRow extends StatelessWidget {
   const _MonthRow({
     super.key,
@@ -146,7 +149,64 @@ class _MonthRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
 
-    final row = CompletableEntry(
+    final row = entry.isEvent ? _event(context, tokens) : _task(tokens);
+
+    if (!divider) return row;
+
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        row,
+        Positioned(
+          left: TaskaraMetrics.calendarMonthDividerInset,
+          right: 0,
+          top: 0,
+          height: TaskaraMetrics.sectionDividerHeight,
+          child: ColoredBox(color: tokens.btnline),
+        ),
+      ],
+    );
+  }
+
+  Widget _event(BuildContext context, TaskaraTokens tokens) {
+    final name = category?.name;
+    final when = eventTimeText(entry);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => TaskDetailScreen.show(context, entry.task.id),
+        borderRadius: BorderRadius.circular(
+          TaskaraMetrics.calendarMonthTileRadius,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: TaskaraMetrics.calendarMonthRowPadding,
+          ),
+          child: Row(
+            children: [
+              EventFade(entry: entry, child: _tile(tokens)),
+              const SizedBox(width: TaskaraMetrics.taskRowGap),
+              Expanded(
+                child: EventLines(
+                  entry: entry,
+                  titleStyle: TaskaraText.calendarMonthRowTitle,
+                  below: RepeatingLine(
+                    text: name == null ? when : '$when · $name',
+                    style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                    repeats: entry.isRecurring,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _task(TaskaraTokens tokens) {
+    return CompletableEntry(
       entry: entry,
       builder: (context, struck, circle, onTap) => Material(
         type: MaterialType.transparency,
@@ -185,40 +245,32 @@ class _MonthRow extends StatelessWidget {
         ),
       ),
     );
-
-    if (!divider) return row;
-
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        row,
-        Positioned(
-          left: TaskaraMetrics.calendarMonthDividerInset,
-          right: 0,
-          top: 0,
-          height: TaskaraMetrics.sectionDividerHeight,
-          child: ColoredBox(color: tokens.btnline),
-        ),
-      ],
-    );
   }
 
   /// The category's picture, shrunk into a small opaque tile.
   Widget _tile(TaskaraTokens tokens) {
-    final art = categoryArtFor(category, fallback: tokens.indt);
+    final art = entry.isEvent
+        ? eventArtFor(category, tokens)
+        : categoryArtFor(category, fallback: tokens.indt);
     const scale = TaskaraMetrics.calendarMonthArtScale;
 
     return Container(
       width: TaskaraMetrics.calendarMonthTileSize,
       height: TaskaraMetrics.calendarMonthTileSize,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: tokens.thumbSolid,
-        borderRadius: BorderRadius.circular(
-          TaskaraMetrics.calendarMonthTileRadius,
-        ),
-        boxShadow: taskaraTileShadows(tokens),
-      ),
+      decoration: entry.isEvent
+          ? eventTint(
+              tokens,
+              art.color,
+              radius: TaskaraMetrics.calendarMonthTileRadius,
+            )
+          : BoxDecoration(
+              color: tokens.thumbSolid,
+              borderRadius: BorderRadius.circular(
+                TaskaraMetrics.calendarMonthTileRadius,
+              ),
+              boxShadow: taskaraTileShadows(tokens),
+            ),
       // The art starts at the box's top left, as in the mockup.
       child: SizedBox(
         width: TaskaraMetrics.calendarMonthArtBoxWidth,

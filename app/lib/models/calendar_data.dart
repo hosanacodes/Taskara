@@ -1,5 +1,7 @@
 // The calendar rules, as pure Dart: no database, provider or Flutter code.
 
+import 'package:intl/intl.dart';
+
 import '../services/recurrence_service.dart';
 import 'recurrence_rule.dart';
 import 'task.dart';
@@ -34,6 +36,9 @@ class CalendarEntry {
 
   final bool isEvent;
 
+  /// Whether an event is over. Always false for a task.
+  final bool isEnded;
+
   /// Which day of an event's span this is, from 1. Always 1 for a task.
   final int spanDay;
 
@@ -52,6 +57,7 @@ class CalendarEntry {
     required this.isRecurring,
     required this.isProjected,
     this.isEvent = false,
+    this.isEnded = false,
     this.spanDay = 1,
     this.spanDays = 1,
   });
@@ -74,6 +80,89 @@ class CalendarDay {
 
   /// A projected entry is never done.
   int get doneCount => entries.where((e) => e.isDone).length;
+}
+
+/// When an event is, as its entry on one day says it: "13:00 – 14:00",
+/// "All day", or "Day 2 of 3" when it covers several days. With no end after
+/// its start, a timed one gives its start alone.
+String eventTimeText(CalendarEntry entry) {
+  if (entry.spanDays > 1) return 'Day ${entry.spanDay} of ${entry.spanDays}';
+  final start = entry.start;
+  if (entry.isAllDay || start == null) return 'All day';
+
+  String time(DateTime at) => DateFormat('HH:mm').format(at);
+  final end = entry.task.endAt?.toLocal();
+  return end == null || !end.isAfter(start)
+      ? time(start)
+      : '${time(start)} – ${time(end)}';
+}
+
+// ── Month labels ────────────────────────────────────────────────────────────
+
+/// What a Month cell shows of its day: an entry, or nothing, in each of its
+/// label slots, and how many more entries the day has.
+typedef CalendarCellLabels = ({List<CalendarEntry?> slots, int more});
+
+/// The labels of the days of one week row, with [slots] to a cell.
+///
+/// An event over several days has the same slot on each of them, so that it
+/// can be drawn as one level bar: the first slot, or the next one while another
+/// such event has that. The other entries fill what is left, the open ones
+/// before the done and each half in the day's own order.
+List<CalendarCellLabels> calendarWeekLabels(
+  List<CalendarDay> week, {
+  required int slots,
+}) {
+  final cells = [
+    for (final _ in week) List<CalendarEntry?>.filled(slots, null),
+  ];
+  bool isLong(CalendarEntry entry) => entry.isEvent && entry.spanDays > 1;
+
+  // By when they start, so the ones from the week before come first.
+  final placed = <String>{};
+  for (final (first, day) in week.indexed) {
+    final starting = day.entries
+        .where((entry) => isLong(entry) && placed.add(entry.task.id))
+        .toList();
+    for (final event in starting) {
+      final last = first + event.spanDays - event.spanDay;
+      final covered = [
+        for (var i = first; i < week.length && i <= last; i++) i,
+      ];
+      for (var slot = 0; slot < slots; slot++) {
+        if (covered.any((i) => cells[i][slot] != null)) continue;
+        for (final i in covered) {
+          cells[i][slot] = week[i]
+              .entries
+              .firstWhere((entry) => entry.task.id == event.task.id);
+        }
+        break;
+      }
+    }
+  }
+
+  return [
+    for (final (index, day) in week.indexed)
+      _fillCell(cells[index], [
+        ...day.entries.where((entry) => !isLong(entry) && !entry.isDone),
+        ...day.entries.where((entry) => !isLong(entry) && entry.isDone),
+      ], day.entries.length),
+  ];
+}
+
+/// [cell] with the first of [others] in its free slots, of a day that has
+/// [total] entries.
+CalendarCellLabels _fillCell(
+  List<CalendarEntry?> cell,
+  List<CalendarEntry> others,
+  int total,
+) {
+  final waiting = others.iterator;
+  final slots = [
+    for (final taken in cell)
+      taken ?? (waiting.moveNext() ? waiting.current : null),
+  ];
+  return (slots: slots, more: total - slots.nonNulls.length);
 }
 
 // ── Ranges ──────────────────────────────────────────────────────────────────
@@ -160,7 +249,7 @@ List<CalendarDay> buildCalendarDays(
       for (final MapEntry(key: day, value: entries) in byDate.entries) {
         final spanDay = _dayNumber(date, day);
         if (spanDay < 1 || spanDay > spanDays) continue;
-        entries.add(_eventEntry(task, due, day, spanDay, spanDays));
+        entries.add(_eventEntry(task, due, day, spanDay, spanDays, now));
       }
       continue;
     }
@@ -249,6 +338,7 @@ CalendarEntry _eventEntry(
   DateTime date,
   int spanDay,
   int spanDays,
+  DateTime now,
 ) {
   return CalendarEntry(
     task: task,
@@ -261,6 +351,7 @@ CalendarEntry _eventEntry(
     isRecurring: task.isRecurring,
     isProjected: false,
     isEvent: true,
+    isEnded: task.hasEnded(now),
     spanDay: spanDay,
     spanDays: spanDays,
   );

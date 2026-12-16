@@ -52,7 +52,7 @@ class DayTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     final allDay = [
       for (final entry in day.entries)
-        if (entry.isAllDay) entry,
+        if (_inBand(entry)) entry,
     ];
     final timeline = _timeline();
 
@@ -76,11 +76,16 @@ class DayTimeline extends StatelessWidget {
     );
   }
 
+  /// Whether [entry] is in the all-day band, as every day of an event over
+  /// several days is.
+  static bool _inBand(CalendarEntry entry) =>
+      entry.isAllDay || entry.spanDays > 1;
+
   /// The timed rows, each carrying its own stretch of the connecting line.
   List<Widget> _timeline() {
     final timed = [
       for (final entry in day.entries)
-        if (!entry.isAllDay) entry,
+        if (!_inBand(entry)) entry,
     ];
     final today = DateUtils.dateOnly(now);
     // The now row goes after every entry that has started.
@@ -97,15 +102,27 @@ class DayTimeline extends StatelessWidget {
         !entry.start!.isAfter(now) &&
         now.isBefore(entry.end!);
 
+    // An event of today's, from its start until its end.
+    bool happening(CalendarEntry entry) =>
+        day.date == today &&
+        !entry.start!.isAfter(now) &&
+        (entry.task.endAt?.isAfter(now) ?? false);
+
     final rows = <(Key, Widget)>[
       for (final entry in timed)
         (
           ValueKey((entry.task.id, entry.date, entry.isProjected)),
-          _TimedRow(
-            entry: entry,
-            category: categories[entry.task.categoryId],
-            running: running(entry),
-          ),
+          entry.isEvent
+              ? _EventRow(
+                  entry: entry,
+                  category: categories[entry.task.categoryId],
+                  happening: happening(entry),
+                )
+              : _TimedRow(
+                  entry: entry,
+                  category: categories[entry.task.categoryId],
+                  running: running(entry),
+                ),
         ),
     ];
     if (nowAt != null) {
@@ -656,7 +673,7 @@ class _CssGradient extends LinearGradient {
   }
 }
 
-/// The tinted band of the day's all-day tasks, one row each.
+/// The tinted band of the day's all-day tasks and events, one row each.
 class _AllDayBand extends StatelessWidget {
   const _AllDayBand({
     super.key,
@@ -697,10 +714,15 @@ class _AllDayBand extends StatelessWidget {
               padding: EdgeInsets.only(
                 top: index == 0 ? 0 : TaskaraMetrics.calendarAllDayRowGap,
               ),
-              child: _AllDayRow(
-                entry: entry,
-                category: categories[entry.task.categoryId],
-              ),
+              child: entry.isEvent
+                  ? _AllDayEventRow(
+                      entry: entry,
+                      category: categories[entry.task.categoryId],
+                    )
+                  : _AllDayRow(
+                      entry: entry,
+                      category: categories[entry.task.categoryId],
+                    ),
             ),
         ],
       ),
@@ -749,6 +771,113 @@ class _AllDayRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// An event in the band, with its category's tile where a task has the sun.
+class _AllDayEventRow extends StatelessWidget {
+  const _AllDayEventRow({required this.entry, required this.category});
+
+  final CalendarEntry entry;
+  final Category? category;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final art = eventArtFor(category, tokens);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => TaskDetailScreen.show(context, entry.task.id),
+        borderRadius: BorderRadius.circular(
+          TaskaraMetrics.calendarSunTileRadius,
+        ),
+        child: Row(
+          children: [
+            EventFade(
+              entry: entry,
+              child: Container(
+                width: TaskaraMetrics.calendarSunTileSize,
+                height: TaskaraMetrics.calendarSunTileSize,
+                alignment: Alignment.center,
+                decoration: eventTint(
+                  tokens,
+                  art.color,
+                  radius: TaskaraMetrics.calendarSunTileRadius,
+                ),
+                child: CategoryArt(kind: art.kind, color: art.color),
+              ),
+            ),
+            const SizedBox(width: TaskaraMetrics.calendarAllDayGap),
+            Expanded(
+              child: EventLines(
+                entry: entry,
+                above: RepeatingLine(
+                  text: eventTimeText(entry),
+                  style: TaskaraText.calendarAllDayLabel
+                      .copyWith(color: tokens.indt),
+                  repeats: entry.isRecurring,
+                ),
+                category: category?.name,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dims [child], a part of [entry]'s event, once the event is over.
+class EventFade extends StatelessWidget {
+  const EventFade({super.key, required this.entry, required this.child});
+
+  final CalendarEntry entry;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: entry.isEnded ? TaskaraMetrics.motionCompleteDimOpacity : 1,
+      child: child,
+    );
+  }
+}
+
+/// The lines beside an event's tile: a task's, but dimmed with no strike once
+/// the event is over.
+class EventLines extends StatelessWidget {
+  const EventLines({
+    super.key,
+    required this.entry,
+    this.above,
+    this.category,
+    this.below,
+    this.titleStyle = TaskaraText.rowTitle,
+  });
+
+  final CalendarEntry entry;
+
+  /// These four as in [EntryLines].
+  final Widget? above;
+  final String? category;
+  final Widget? below;
+  final TextStyle titleStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return EventFade(
+      entry: entry,
+      child: EntryLines(
+        struck: kAlwaysDismissedAnimation,
+        above: above,
+        title: entry.task.title,
+        category: category,
+        below: below,
+        titleStyle: titleStyle,
       ),
     );
   }
@@ -905,6 +1034,147 @@ class _TimedRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One timed event: its time, its tinted tile on the line and its text. It has
+/// no circle, as an event is never ticked.
+///
+/// Its tile grows as a task's does, while the event is happening.
+class _EventRow extends StatelessWidget {
+  const _EventRow({
+    required this.entry,
+    required this.category,
+    required this.happening,
+  });
+
+  final CalendarEntry entry;
+  final Category? category;
+
+  /// Whether the event is on at this moment.
+  final bool happening;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final start = entry.start!;
+    final end = happening ? entry.task.endAt!.toLocal() : null;
+    final minutes = end?.difference(start).inMinutes;
+    final height = minutes == null
+        ? TaskaraMetrics.rowTileSize
+        : (TaskaraMetrics.calendarTallBase +
+                TaskaraMetrics.calendarTallPerMinute * minutes)
+            .clamp(
+            TaskaraMetrics.calendarTallMin,
+            TaskaraMetrics.calendarTallMax,
+          );
+    final name = category?.name;
+    final location = entry.task.location?.trim() ?? '';
+    final place = [
+      if (name != null) name,
+      if (location.isNotEmpty) location,
+    ].join(' · ');
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => TaskDetailScreen.show(context, entry.task.id),
+        borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+        child: Row(
+          children: [
+            _TimeColumn(
+              height: height,
+              start: _time(start),
+              end: end == null ? null : _time(end),
+            ),
+            const SizedBox(width: TaskaraMetrics.calendarRowGap),
+            EventFade(
+              entry: entry,
+              child: _EventTile(
+                height: height,
+                category: category,
+                duration: minutes == null ? null : _durationLabel(minutes),
+              ),
+            ),
+            const SizedBox(
+              width: TaskaraMetrics.calendarRowGap +
+                  TaskaraMetrics.calendarTextInset,
+            ),
+            Expanded(
+              child: EventLines(
+                entry: entry,
+                above: RepeatingLine(
+                  text: eventTimeText(entry),
+                  style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                  repeats: entry.isRecurring,
+                ),
+                category: place.isEmpty ? null : place,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// An event's tinted tile: its category's art, and in a tall one its length.
+class _EventTile extends StatelessWidget {
+  const _EventTile({
+    required this.height,
+    required this.category,
+    required this.duration,
+  });
+
+  final double height;
+  final Category? category;
+  final String? duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final art = eventArtFor(category, tokens);
+    final duration = this.duration;
+
+    return Container(
+      width: TaskaraMetrics.rowTileSize,
+      height: height,
+      decoration: eventTint(
+        tokens,
+        art.color,
+        radius: TaskaraMetrics.radiusRowTile,
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: TaskaraMetrics.calendarEventArtBoxHeight,
+            child: Center(child: CategoryArt(kind: art.kind, color: art.color)),
+          ),
+          if (duration != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: TaskaraMetrics.calendarEventDurationBottom,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  duration,
+                  style: TaskaraText.calendarDurationLabel.copyWith(
+                    color: Color.lerp(
+                      TaskaraAccents.heroText,
+                      art.color,
+                      tokens.durationColorShare,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

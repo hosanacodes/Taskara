@@ -253,6 +253,11 @@ abstract class TaskaraMetrics {
   static const double calendarDurationRadius = 11;
   static const double calendarDurationFillOpacity = 0.14;
 
+  /// In an event's tile, inside its border: the box at the top that the art is
+  /// centred in, and what is under the length in a tall one.
+  static const double calendarEventArtBoxHeight = 48;
+  static const double calendarEventDurationBottom = 9;
+
   /// The repeat mark after a time line: its size, the space before it, and how
   /// far it hangs below the text's baseline.
   static const double calendarRepeatSize = 13;
@@ -457,6 +462,11 @@ abstract class TaskaraMetrics {
   static const double calendarMonthLabelInset = 3;
 
   static const double calendarMonthMoreHeight = 10;
+
+  /// The white line round an event's label, and how strong it is on any cell
+  /// but today's.
+  static const double calendarMonthEventLine = 1;
+  static const double calendarMonthEventLineOpacity = 0.45;
 
   /// A done task's label.
   static const double calendarMonthDoneOpacity = 0.55;

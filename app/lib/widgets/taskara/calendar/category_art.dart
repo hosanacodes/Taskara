@@ -46,6 +46,35 @@ enum CategoryArtKind {
   return (kind: kind, color: category?.flutterColor ?? fallback);
 }
 
+/// The picture and colour of an event in [category]: a task's, but grey
+/// without a category.
+({CategoryArtKind kind, Color color}) eventArtFor(
+  Category? category,
+  TaskaraTokens tokens,
+) =>
+    categoryArtFor(category, fallback: tokens.mut2);
+
+/// An event's tile or chip: filled with a soft tint of [color], and bordered
+/// with it.
+BoxDecoration eventTint(
+  TaskaraTokens tokens,
+  Color color, {
+  required double radius,
+}) {
+  return BoxDecoration(
+    // Opaque, so the Day view's line stays behind it.
+    color: Color.alphaBlend(
+      color.withValues(alpha: TaskaraMetrics.sheetTileTintOpacity),
+      tokens.thumbSolid,
+    ),
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(
+      color: color.withValues(alpha: TaskaraMetrics.sheetTileTintBorderOpacity),
+      width: TaskaraMetrics.buttonBorderWidth,
+    ),
+  );
+}
+
 /// One of the pictures in [color]. Decoration only.
 class CategoryArt extends StatelessWidget {
   const CategoryArt({

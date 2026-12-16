@@ -15,6 +15,7 @@ import '../hero/hero_carousel.dart' show heroGradientLine;
 import '../task_tiles.dart' show taskaraTileShadows;
 import '../taskara_shadow.dart';
 import 'category_art.dart';
+import 'day_timeline.dart' show EventFade;
 
 const String _nothingPlanned = 'Nothing planned';
 
@@ -205,7 +206,8 @@ class _WeekRowsState extends State<WeekRows> {
       TaskaraMetrics.calendarChipPadding.horizontal +
           TaskaraMetrics.calendarChipArtWidth +
           TaskaraMetrics.calendarChipArtGap +
-          math.max(title, line).ceilToDouble(),
+          math.max(title, line).ceilToDouble() +
+          (entry.isEvent ? TaskaraMetrics.buttonBorderWidth * 2 : 0),
       TaskaraMetrics.calendarChipMinWidth,
       TaskaraMetrics.calendarChipMaxWidth,
     );
@@ -627,6 +629,7 @@ class _RowFrame extends StatelessWidget {
 
 /// The line under a chip's title.
 String _chipLine(CalendarEntry entry) {
+  if (entry.isEvent) return eventTimeText(entry);
   if (entry.isOverdue) return 'Overdue';
   final start = entry.start;
   if (entry.isAllDay || start == null) return 'All day';
@@ -634,7 +637,8 @@ String _chipLine(CalendarEntry entry) {
 }
 
 /// One task: its category's art, its title and its time. A tap opens it, or
-/// the real task of a repeat that has none of its own yet.
+/// the real task of a repeat that has none of its own yet. An event's is tinted
+/// with its category's colour.
 class _Chip extends StatelessWidget {
   const _Chip({
     super.key,
@@ -650,8 +654,11 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<TaskaraTokens>()!;
-    final art = categoryArtFor(category, fallback: tokens.indt);
-    final done = entry.isDone;
+    final isEvent = entry.isEvent;
+    final art = isEvent
+        ? eventArtFor(category, tokens)
+        : categoryArtFor(category, fallback: tokens.indt);
+    final done = entry.isDone && !isEvent;
     final title = entry.task.title;
     final line = _chipLine(entry);
     void open() => TaskDetailScreen.show(context, entry.task.id);
@@ -689,6 +696,47 @@ class _Chip extends StatelessWidget {
       ],
     );
 
+    final chip = Container(
+      width: width,
+      height: TaskaraMetrics.calendarChipHeight,
+      padding: TaskaraMetrics.calendarChipPadding,
+      decoration: isEvent
+          ? eventTint(
+              tokens,
+              art.color,
+              radius: TaskaraMetrics.calendarChipRadius,
+            )
+          : BoxDecoration(
+              color: tokens.thumb,
+              borderRadius: BorderRadius.circular(
+                TaskaraMetrics.calendarChipRadius,
+              ),
+              boxShadow: taskaraTileShadows(tokens),
+            ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: TaskaraMetrics.calendarChipArtWidth,
+            height: TaskaraMetrics.calendarChipArtHeight,
+            // The Day view's art, shrunk into the box.
+            child: FittedBox(
+              alignment: Alignment.topLeft,
+              child: CategoryArt(kind: art.kind, color: art.color),
+            ),
+          ),
+          const SizedBox(width: TaskaraMetrics.calendarChipArtGap),
+          Expanded(
+            child: done
+                ? Opacity(
+                    opacity: TaskaraMetrics.motionCompleteDimOpacity,
+                    child: lines,
+                  )
+                : lines,
+          ),
+        ],
+      ),
+    );
+
     return Semantics(
       button: true,
       label: '$title, $line${done ? ', done' : ''}',
@@ -697,40 +745,7 @@ class _Chip extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: open,
-        child: Container(
-          width: width,
-          height: TaskaraMetrics.calendarChipHeight,
-          padding: TaskaraMetrics.calendarChipPadding,
-          decoration: BoxDecoration(
-            color: tokens.thumb,
-            borderRadius: BorderRadius.circular(
-              TaskaraMetrics.calendarChipRadius,
-            ),
-            boxShadow: taskaraTileShadows(tokens),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: TaskaraMetrics.calendarChipArtWidth,
-                height: TaskaraMetrics.calendarChipArtHeight,
-                // The Day view's art, shrunk into the box.
-                child: FittedBox(
-                  alignment: Alignment.topLeft,
-                  child: CategoryArt(kind: art.kind, color: art.color),
-                ),
-              ),
-              const SizedBox(width: TaskaraMetrics.calendarChipArtGap),
-              Expanded(
-                child: done
-                    ? Opacity(
-                        opacity: TaskaraMetrics.motionCompleteDimOpacity,
-                        child: lines,
-                      )
-                    : lines,
-              ),
-            ],
-          ),
-        ),
+        child: entry.isEvent ? EventFade(entry: entry, child: chip) : chip,
       ),
     );
   }

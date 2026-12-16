@@ -537,6 +537,53 @@ void main() {
       expect(idsOn(3), ['party', 'zebra', 'next early']);
     });
 
+    test('the time text of a timed one-day event is its range', () {
+      String text(DateTime? end) => eventTimeText(
+            entries(build([event('e', dec(3, 13), endAt: end)])).single,
+          );
+
+      expect(text(dec(3, 14)), '13:00 – 14:00');
+      expect(text(dec(4)), '13:00 – 00:00');
+      expect(text(null), '13:00');
+    });
+
+    test('the time text of a one-day all-day event is All day', () {
+      final days = build([event('e', dec(3), endAt: dec(3), allDay: true)]);
+
+      expect(eventTimeText(entries(days).single), 'All day');
+    });
+
+    test('the time text of an event over several days counts them', () {
+      List<String> texts(Task task) =>
+          [for (final entry in entries(build([task]))) eventTimeText(entry)];
+
+      expect(
+        texts(event('all day', dec(2), endAt: dec(4), allDay: true)),
+        ['Day 1 of 3', 'Day 2 of 3', 'Day 3 of 3'],
+      );
+      expect(
+        texts(event('timed', dec(2, 22), endAt: dec(3, 2))),
+        ['Day 1 of 2', 'Day 2 of 2'],
+      );
+    });
+
+    test('an event has ended from its end, a task never has', () {
+      final days = build([
+        event('over', dec(1, 13), endAt: dec(1, 14)),
+        event('on', dec(1, 14), endAt: dec(1, 15)),
+        event('today', dec(1), endAt: dec(1), allDay: true),
+        task('late', dueAt: dec(1, 9)),
+      ]);
+
+      expect(
+        [
+          for (final entry in entries(days))
+            if (entry.isEnded) entry.task.id,
+        ],
+        ['over'],
+      );
+    });
+
     test('tasks are placed as they are without events', () {
       final tasks = [
         task('whole', dueAt: dec(2)),
@@ -567,6 +614,72 @@ void main() {
 
       expect(placed(plain), hasLength(7));
       expect(placed(mixed), placed(plain));
+    });
+  });
+
+  group('month labels', () {
+    /// Each day's slots by task id, and its count of the rest.
+    List<(String?, String?, int)> labels(List<Task> tasks) => [
+          for (final cell in calendarWeekLabels(build(tasks), slots: 2))
+            (cell.slots[0]?.task.id, cell.slots[1]?.task.id, cell.more),
+        ];
+
+    test('without long events, open tasks come before done ones', () {
+      final cells = labels([
+        task('done', status: 'done', dueAt: dec(1)),
+        task('b', dueAt: dec(1, 9)),
+        task('c', dueAt: dec(1, 10)),
+        task('d', status: 'done', dueAt: dec(2)),
+      ]);
+
+      expect(cells[1], ('b', 'c', 1));
+      expect(cells[2], ('d', null, 0));
+      expect(cells[3], (null, null, 0));
+    });
+
+    test('a long event has the first slot of every day it covers', () {
+      final cells = labels([
+        event('trip', dec(2), endAt: dec(4), allDay: true),
+        task('a', dueAt: dec(2)),
+        event('lunch', dec(3, 13), endAt: dec(3, 14)),
+        task('b', dueAt: dec(3)),
+        task('c', dueAt: dec(5)),
+      ]);
+
+      expect(cells.sublist(2, 6), [
+        ('trip', 'a', 0),
+        ('trip', 'b', 1),
+        ('trip', null, 0),
+        ('c', null, 0),
+      ]);
+    });
+
+    test('one from the week before, or into the next, covers its days', () {
+      final cells = labels([
+        event('before', dec(-2), endAt: dec(1), allDay: true),
+        event('after', dec(6), endAt: dec(8), allDay: true),
+      ]);
+
+      expect(
+        [for (final cell in cells) cell.$1],
+        ['before', 'before', null, null, null, null, 'after'],
+      );
+    });
+
+    test('a long event that meets another keeps one level', () {
+      final cells = labels([
+        event('first', dec(1), endAt: dec(2), allDay: true),
+        event('second', dec(2), endAt: dec(4), allDay: true),
+        event('third', dec(2), endAt: dec(3), allDay: true),
+        task('a', dueAt: dec(3)),
+      ]);
+
+      expect(cells.sublist(1, 5), [
+        ('first', null, 0),
+        ('first', 'second', 1),
+        ('a', 'second', 1),
+        (null, 'second', 0),
+      ]);
     });
   });
 
