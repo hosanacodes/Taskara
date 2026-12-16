@@ -117,7 +117,7 @@ class MonthDayCard extends StatelessWidget {
             ),
           for (final (index, entry) in entries.indexed)
             _MonthRow(
-              key: ValueKey((entry.task.id, entry.date, entry.isProjected)),
+              key: ValueKey(calendarEntryKey(entry)),
               entry: entry,
               category: categories[entry.task.categoryId],
               divider: index > 0,

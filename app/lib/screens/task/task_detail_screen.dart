@@ -41,9 +41,13 @@ Future<void> openTaskEditFromSheet(BuildContext context, String taskId) async {
 /// repeating one whether its later ones go too. On yes it closes the
 /// confirmation and the task view [context] is in, then deletes.
 void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
-  // Only an open task of a running series has later tasks to ask about.
+  // Only an open task of a running series has later tasks to ask about, and an
+  // event that is over goes alone.
   final rule = task.recurrence;
-  final repeats = task.isRecurring && !task.isDone && rule != null
+  final repeats = task.isRecurring &&
+          !task.isDone &&
+          !task.hasEnded(DateTime.now()) &&
+          rule != null
       ? _repeatPhrase(rule)
       : null;
 
@@ -58,7 +62,9 @@ void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
         Navigator.pop(context);  // close task detail sheet
         await (thisOnly
             ? tasks.deleteTaskOnly(task.id)
-            : tasks.deleteTask(task.id));
+            : repeats != null && task.isEvent
+                ? tasks.deleteEventAndFuture(task.id)
+                : tasks.deleteTask(task.id));
       },
     ),
   );

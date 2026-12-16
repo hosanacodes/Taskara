@@ -814,11 +814,18 @@ class TaskRepository {
 
   /// Creates the task after [taskId] in its series, unless the task no
   /// longer repeats, an open task of the series already exists, or the series
-  /// has ended. Runs inside the caller's transaction.
+  /// has ended. For an event, see [_createNextEvent]. Runs inside the caller's
+  /// transaction.
   Future<void> _createNextInSeries(String taskId, int nowMs) async {
     final row = await _db.tasksDao.getTaskById(taskId);
     final ruleId = row?.recurrenceId;
     if (row == null || !row.isRecurring || ruleId == null) return;
+    if (row.kind == 'event') {
+      final now = DateTime.fromMillisecondsSinceEpoch(nowMs);
+      if (await _rules.hasOpenEvent(ruleId, now)) return;
+      await _createNextEvent(row, now);
+      return;
+    }
 
     final rule = await _rules.getRule(ruleId);
     if (rule == null) return;
@@ -832,6 +839,63 @@ class TaskRepository {
       newId: _uuid.v4,
     );
     if (next == null) return;
+    await _insertNext(next);
+  }
+
+  /// Creates the next event of every series of [userId] whose latest event,
+  /// deleted ones aside, still repeats and is over: see [nextRecurringEvent].
+  /// The event that is over stays as it is. At most one is created for each
+  /// series, and none whose id is already there, deleted or not. Each is queued
+  /// for sync in one transaction with its row.
+  ///
+  /// Returns whether anything was created. [now] is the device's time unless
+  /// given.
+  Future<bool> createNextEvents(String userId, {DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    var created = false;
+    for (final latest in await _db.tasksDao.getLatestRepeatingEvents(userId)) {
+      if (!Task.fromRow(latest).hasEnded(at)) continue;
+      final made = await _db.transaction(() async {
+        // Read again: it may have been changed or deleted since.
+        final row = await _db.tasksDao.getTaskById(latest.id);
+        if (row == null ||
+            row.deletedAt != null ||
+            !row.isRecurring ||
+            !Task.fromRow(row).hasEnded(at)) {
+          return false;
+        }
+        return _createNextEvent(row, at);
+      });
+      created = created || made;
+    }
+    return created;
+  }
+
+  /// Creates the event after [row] in its series, unless the series has ended
+  /// or a row with that event's id exists, deleted or not. Returns whether it
+  /// did. Runs inside the caller's transaction.
+  Future<bool> _createNextEvent(TaskRow row, DateTime now) async {
+    final ruleId = row.recurrenceId;
+    final rule = ruleId == null ? null : await _rules.getRule(ruleId);
+    if (rule == null) return false;
+
+    final next = nextRecurringEvent(
+      latest: await _hydrate(row),
+      rule: rule,
+      existingCount: await _rules.countLiveTasks(rule.id),
+      now: now,
+    );
+    if (next == null) return false;
+    if (await _db.tasksDao.getTaskById(next.id) != null) return false;
+    await _insertNext(next);
+    return true;
+  }
+
+  /// Saves [next], the new task or event of a series, with its tags and
+  /// sub-tasks, and queues them. Runs inside the caller's transaction.
+  Future<void> _insertNext(Task next) async {
+    final createdMs = next.createdAt.millisecondsSinceEpoch;
+    final updatedMs = next.updatedAt.millisecondsSinceEpoch;
 
     // A category deleted here, or not on this device, is not carried on: the
     // server refuses a new task that points at a category it does not have.
@@ -859,8 +923,8 @@ class TaskRepository {
       categoryId: Value(categoryId),
       isRecurring: Value(next.isRecurring),
       recurrenceId: Value(next.recurrenceId),
-      createdAt: Value(nowMs),
-      updatedAt: Value(nowMs),
+      createdAt: Value(createdMs),
+      updatedAt: Value(updatedMs),
     ));
     await _db.tasksDao
         .setTagsForTask(next.id, next.tags.map((t) => t.id).toList());
@@ -871,8 +935,8 @@ class TaskRepository {
         title: Value(subtask.title),
         isDone: const Value(false),
         position: Value(subtask.position),
-        createdAt: Value(nowMs),
-        updatedAt: Value(nowMs),
+        createdAt: Value(createdMs),
+        updatedAt: Value(updatedMs),
       ));
     }
 
@@ -992,27 +1056,73 @@ class TaskRepository {
   }
 
   /// Soft-delete a task and enqueue deletion for sync.
+  ///
+  /// An event of a series that is not over and no longer repeats takes the
+  /// repeat with it, as [deleteEventAndFuture] does: the ones already over would
+  /// start the series again.
   Future<void> deleteTask(String id) async {
     final now = _now;
     await _db.transaction(() async {
-      await _db.tasksDao.softDeleteTask(id, now);
-      await _enqueue(id, 'delete', {'id': id});
+      final before = await _db.tasksDao.getTaskById(id);
+      await _softDelete(id, now);
+      if (before != null &&
+          before.kind == 'event' &&
+          !before.isRecurring &&
+          !Task.fromRow(before)
+              .hasEnded(DateTime.fromMillisecondsSinceEpoch(now))) {
+        await _stopEventSeries(before, now);
+      }
     });
+  }
+
+  /// Deletes this event and ends its series: no other event of it repeats any
+  /// more, so none is created after them. Those events stay, each queued for
+  /// sync.
+  Future<void> deleteEventAndFuture(String id) {
+    final now = _now;
+    return _db.transaction(() async {
+      final before = await _db.tasksDao.getTaskById(id);
+      await _softDelete(id, now);
+      if (before != null) await _stopEventSeries(before, now);
+    });
+  }
+
+  /// Deletes one task's row and queues it. Runs inside the caller's
+  /// transaction.
+  Future<void> _softDelete(String id, int now) async {
+    await _db.tasksDao.softDeleteTask(id, now);
+    await _enqueue(id, 'delete', {'id': id});
+  }
+
+  /// Turns the repeat off on every event of [event]'s series that is not
+  /// deleted. Runs inside the caller's transaction.
+  Future<void> _stopEventSeries(TaskRow event, int now) async {
+    final ruleId = event.recurrenceId;
+    if (event.kind != 'event' || ruleId == null) return;
+    for (final row in await _rules.liveEvents(ruleId)) {
+      if (!row.isRecurring) continue;
+      await _db.tasksDao.stopRepeating(row.id, now);
+      final stopped = await _hydrate((await _db.tasksDao.getTaskById(row.id))!);
+      await _enqueueTask(stopped, 'update');
+    }
   }
 
   /// Deletes this task alone, as [deleteTask] does, and keeps its series
   /// going: when it repeats and is not done, the next task of the series is
   /// created as completing it would, in the same transaction. The deleted task
   /// is not one of the rule's number of times, so the next one takes its place.
+  /// An event that is over goes alone, and nothing else changes.
   Future<void> deleteTaskOnly(String taskId) {
     final now = _now;
     return _db.transaction(() async {
       final before = await _db.tasksDao.getTaskById(taskId);
-      await deleteTask(taskId);
+      await _softDelete(taskId, now);
       // A done task has had its next one already, and a deleted one its turn.
       if (before == null ||
           before.status == 'done' ||
-          before.deletedAt != null) {
+          before.deletedAt != null ||
+          Task.fromRow(before)
+              .hasEnded(DateTime.fromMillisecondsSinceEpoch(now))) {
         return;
       }
       await _createNextInSeries(taskId, now);

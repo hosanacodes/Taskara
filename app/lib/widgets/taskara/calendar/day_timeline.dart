@@ -112,7 +112,7 @@ class DayTimeline extends StatelessWidget {
     final rows = <(Key, Widget)>[
       for (final entry in timed)
         (
-          ValueKey((entry.task.id, entry.date, entry.isProjected)),
+          ValueKey(calendarEntryKey(entry)),
           entry.isEvent
               ? _EventRow(
                   entry: entry,
@@ -725,7 +725,7 @@ class _AllDayBand extends StatelessWidget {
         children: [
           for (final (index, entry) in entries.indexed)
             Padding(
-              key: ValueKey((entry.task.id, entry.date, entry.isProjected)),
+              key: ValueKey(calendarEntryKey(entry)),
               padding: EdgeInsets.only(
                 top: index == 0 ? 0 : TaskaraMetrics.calendarAllDayRowGap,
               ),

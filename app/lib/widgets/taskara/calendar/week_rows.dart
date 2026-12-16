@@ -339,9 +339,7 @@ class _WeekRowsState extends State<WeekRows> {
             if (index > 0)
               const SizedBox(width: TaskaraMetrics.calendarChipSpacing),
             _Chip(
-              key: ValueKey(
-                (chip.entry.task.id, chip.entry.date, chip.entry.isProjected),
-              ),
+              key: ValueKey(calendarEntryKey(chip.entry)),
               entry: chip.entry,
               category: widget.categories[chip.entry.task.categoryId],
               width: chip.width,

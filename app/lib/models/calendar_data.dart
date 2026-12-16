@@ -2,6 +2,7 @@
 
 import 'package:intl/intl.dart';
 
+import '../services/recurrence_instance.dart';
 import '../services/recurrence_service.dart';
 import 'recurrence_rule.dart';
 import 'task.dart';
@@ -13,7 +14,8 @@ typedef CalendarRange = ({DateTime first, DateTime last});
 class CalendarEntry {
   /// The task. For a projected entry this is the open task the occurrence was
   /// projected from: its due date is not this entry's day, and completing or
-  /// editing it changes that task, not this occurrence.
+  /// editing it changes that task, not this occurrence. A projected event holds
+  /// the open event's id and fields, moved to the times of this occurrence.
   final Task task;
 
   /// Local midnight at the start of the entry's day.
@@ -62,6 +64,11 @@ class CalendarEntry {
     this.spanDays = 1,
   });
 }
+
+/// What tells [entry] apart from the others of its day. Two occurrences of one
+/// repeating event can meet on a day, each on another day of its span.
+(String, DateTime, bool, int) calendarEntryKey(CalendarEntry entry) =>
+    (entry.task.id, entry.date, entry.isProjected, entry.spanDay);
 
 /// One day of the calendar.
 class CalendarDay {
@@ -119,10 +126,13 @@ List<CalendarCellLabels> calendarWeekLabels(
   bool isLong(CalendarEntry entry) => entry.isEvent && entry.spanDays > 1;
 
   // By when they start, so the ones from the week before come first.
-  final placed = <String>{};
+  // A repeating one has an occurrence for each start, all with one id.
+  (String, DateTime) occurrence(CalendarEntry entry) =>
+      (entry.task.id, entry.task.dueAt!);
+  final placed = <(String, DateTime)>{};
   for (final (first, day) in week.indexed) {
     final starting = day.entries
-        .where((entry) => isLong(entry) && placed.add(entry.task.id))
+        .where((entry) => isLong(entry) && placed.add(occurrence(entry)))
         .toList();
     for (final event in starting) {
       final last = first + event.spanDays - event.spanDay;
@@ -134,7 +144,8 @@ List<CalendarCellLabels> calendarWeekLabels(
         for (final i in covered) {
           cells[i][slot] = week[i]
               .entries
-              .firstWhere((entry) => entry.task.id == event.task.id);
+              .firstWhere((entry) =>
+                  isLong(entry) && occurrence(entry) == occurrence(event));
         }
         break;
       }
@@ -207,14 +218,18 @@ CalendarRange calendarMonthRange(DateTime month) {
 /// without a due date, and deleted tasks, are left out. The start date plays no
 /// part.
 ///
-/// An event has an entry on every day it covers that is in the range. It is
-/// never projected.
+/// An event has an entry on every day it covers that is in the range.
 ///
 /// [rules] are the repeat rules by id. Each open repeating task also gets a
 /// projected entry for every later occurrence of its rule that falls in the
 /// range, except on a day that already has a task of its series. Projections
 /// start the day after [now]'s: none falls on today or a past day, and the
 /// occurrences skipped that way do not count towards the number of times.
+///
+/// The event of a series that starts last is projected too, when it repeats and
+/// is not over at [now]: one projected entry on every day of each occurrence
+/// after it, except one that starts on the day another event of the series does.
+/// The other events of the series, and one that is over, project nothing.
 ///
 /// [seriesCounts] is how many tasks a rule already has, by rule id; they count
 /// towards its number of times. A rule left out is counted from [tasks].
@@ -240,20 +255,44 @@ List<CalendarDay> buildCalendarDays(
 
   // The days each series already has an entry on.
   final taken = <(String, DateTime)>{};
+  // The days each series already has an event start on, and its latest event.
+  final eventStarts = <(String, DateTime)>{};
+  final latestEvents = <String, Task>{};
+
+  void addEvent(Task event, {required bool isProjected}) {
+    final due = event.dueAt!.toLocal();
+    final date = _dateOf(due);
+    final spanDays = _dayNumber(date, _lastDayOf(event, due));
+    for (final MapEntry(key: day, value: entries) in byDate.entries) {
+      final spanDay = _dayNumber(date, day);
+      if (spanDay < 1 || spanDay > spanDays) continue;
+      entries.add(_eventEntry(
+        event,
+        due,
+        day,
+        spanDay,
+        spanDays,
+        now,
+        isProjected: isProjected,
+      ));
+    }
+  }
 
   for (final task in dated) {
     final due = task.dueAt!.toLocal();
     final date = _dateOf(due);
+    final ruleId = task.recurrenceId;
     if (task.isEvent) {
-      final spanDays = _dayNumber(date, _lastDayOf(task, due));
-      for (final MapEntry(key: day, value: entries) in byDate.entries) {
-        final spanDay = _dayNumber(date, day);
-        if (spanDay < 1 || spanDay > spanDays) continue;
-        entries.add(_eventEntry(task, due, day, spanDay, spanDays, now));
+      addEvent(task, isProjected: false);
+      if (ruleId != null) {
+        eventStarts.add((ruleId, date));
+        final latest = latestEvents[ruleId];
+        if (latest == null || _startsAfter(task, latest)) {
+          latestEvents[ruleId] = task;
+        }
       }
       continue;
     }
-    final ruleId = task.recurrenceId;
     if (ruleId != null) taken.add((ruleId, date));
     byDate[date]?.add(_entry(task, due, now: now, isProjected: false));
   }
@@ -298,10 +337,40 @@ List<CalendarDay> buildCalendarDays(
     }
   }
 
+  for (final MapEntry(key: ruleId, value: event) in latestEvents.entries) {
+    final rule = rules[ruleId];
+    if (rule == null || !event.isRecurring || event.hasEnded(now)) continue;
+
+    final existing = seriesCounts[ruleId] ??
+        live.where((t) => t.recurrenceId == ruleId).length;
+    var cursor = event.dueAt!.toLocal();
+    var projected = 0;
+
+    while (true) {
+      final next = engine.nextOccurrence(
+        rule,
+        after: cursor,
+        existingCount: existing + projected,
+      );
+      if (next == null || _dateOf(next).isAfter(last)) break;
+      cursor = next;
+
+      if (!eventStarts.add((ruleId, _dateOf(next)))) continue;
+      projected++;
+      addEvent(eventAt(event, next), isProjected: true);
+    }
+  }
+
   return [
     for (final MapEntry(key: date, value: entries) in byDate.entries)
       CalendarDay(date, entries..sort(_compareEntries)),
   ];
+}
+
+/// Whether the event [a] starts after [b], or then too but with a higher id.
+bool _startsAfter(Task a, Task b) {
+  final byStart = a.dueAt!.compareTo(b.dueAt!);
+  return byStart != 0 ? byStart > 0 : a.id.compareTo(b.id) > 0;
 }
 
 /// [task] as it appears when due at [due], which is in local time.
@@ -353,8 +422,9 @@ CalendarEntry _eventEntry(
   DateTime date,
   int spanDay,
   int spanDays,
-  DateTime now,
-) {
+  DateTime now, {
+  bool isProjected = false,
+}) {
   return CalendarEntry(
     task: task,
     date: date,
@@ -364,7 +434,7 @@ CalendarEntry _eventEntry(
     isDone: task.isDone,
     isOverdue: false,
     isRecurring: task.isRecurring,
-    isProjected: false,
+    isProjected: isProjected,
     isEvent: true,
     isEnded: task.hasEnded(now),
     spanDay: spanDay,

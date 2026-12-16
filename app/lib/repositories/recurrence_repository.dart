@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:taskara/database/app_database.dart';
 import 'package:taskara/models/recurrence_rule.dart';
+import 'package:taskara/models/task.dart';
 import 'package:taskara/services/recurrence_service.dart';
 
 const _uuid = Uuid();
@@ -118,6 +119,16 @@ class RecurrenceRepository {
   /// A non-deleted task of the rule that is not done yet, if any.
   Future<TaskRow?> findOpenTask(String ruleId) =>
       _db.recurrenceRulesDao.findOpenTaskForRule(ruleId);
+
+  /// Whether the rule has an open event: one not deleted and not over at [now].
+  Future<bool> hasOpenEvent(String ruleId, DateTime now) async {
+    final rows = await _db.recurrenceRulesDao.getLiveEventsForRule(ruleId);
+    return rows.any((row) => !Task.fromRow(row).hasEnded(now));
+  }
+
+  /// The non-deleted events of the rule, over or not.
+  Future<List<TaskRow>> liveEvents(String ruleId) =>
+      _db.recurrenceRulesDao.getLiveEventsForRule(ruleId);
 
   /// The occurrences of [rule] after [after] and before [before], in order,
   /// within what is left of its number of times.

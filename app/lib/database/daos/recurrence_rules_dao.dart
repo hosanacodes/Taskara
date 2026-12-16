@@ -66,4 +66,14 @@ class RecurrenceRulesDao extends DatabaseAccessor<AppDatabase>
           ..limit(1))
         .getSingleOrNull();
   }
+
+  /// The non-deleted events of the rule, over or not.
+  Future<List<TaskRow>> getLiveEventsForRule(String ruleId) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.recurrenceId.equals(ruleId) &
+              t.kind.equals('event') &
+              t.deletedAt.isNull()))
+        .get();
+  }
 }

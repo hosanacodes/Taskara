@@ -186,6 +186,52 @@ final taskDetailProvider =
       .map((task) => task == null ? null : TaskDetailSnapshot(task));
 });
 
+// ── Repeating events ──────────────────────────────────────────────────────────
+
+/// Creates the next event of each series whose latest one is over, for whoever
+/// the app shows tasks for, and then puts the reminders in step. Never two runs
+/// at once: asked while one is going, it has one more follow it.
+class EventSeriesRunner {
+  EventSeriesRunner(this._ref);
+
+  final Ref _ref;
+  bool _running = false;
+  bool _again = false;
+
+  /// Does nothing while nobody is signed in or a guest. It never throws.
+  Future<void> run() async {
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    try {
+      do {
+        _again = false;
+        await _runOnce();
+      } while (_again);
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<void> _runOnce() async {
+    final auth = _ref.read(authProvider);
+    if (!auth.isAuthenticated && !auth.isGuest) return;
+    try {
+      final created = await _ref
+          .read(taskRepositoryProvider)
+          .createNextEvents(auth.userId ?? 'guest');
+      if (created) await _ref.read(reminderSchedulerProvider).rescheduleAll();
+    } catch (error) {
+      debugPrint('EventSeriesRunner: next events not created: $error');
+    }
+  }
+}
+
+final eventSeriesRunnerProvider =
+    Provider<EventSeriesRunner>(EventSeriesRunner.new);
+
 // ── Action notifier ───────────────────────────────────────────────────────────
 
 /// Handles all task write operations — create, update, delete, status change.
@@ -259,6 +305,12 @@ class TaskNotifier extends AsyncNotifier<void> {
   /// Soft-delete a task.
   Future<void> deleteTask(String taskId) async {
     await _repo.deleteTask(taskId);
+    await _remind(taskId);
+  }
+
+  /// Soft-delete an event and end its series; the events already over stay.
+  Future<void> deleteEventAndFuture(String taskId) async {
+    await _repo.deleteEventAndFuture(taskId);
     await _remind(taskId);
   }
 

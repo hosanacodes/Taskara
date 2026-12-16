@@ -508,19 +508,111 @@ void main() {
       expect(spans(days), [(2, 1, 1)]);
     });
 
-    test('a repeating event is not projected, a repeating task is', () {
-      final eventDays = build(
+    test('a repeating event is projected ahead, as an event', () {
+      final days = build(
         [event('e', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule')],
         repeat: rule('daily'),
       );
-      final taskDays = build(
-        [task('t', dueAt: dec(2, 9), ruleId: 'rule')],
+
+      expect(spans(days), [for (var i = 2; i <= 6; i++) (i, 1, 1)]);
+      expect(projectedDates(days), [for (var i = 3; i <= 6; i++) dec(i)]);
+      final last = entries(days).last;
+      expect(last.isEvent, isTrue);
+      expect(last.isEnded, isFalse);
+      expect(last.start, dec(6, 9));
+      expect(eventTimeText(last), '09:00 – 10:00');
+      // What a tap opens.
+      expect(last.task.id, 'e');
+    });
+
+    test('one from before the range is projected into it', () {
+      final days = build(
+        [event('e', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule')],
+        repeat: rule('daily'),
+        range: calendarWeekRange(dec(9)),
+      );
+
+      expect(projectedDates(days), [for (var i = 7; i <= 13; i++) dec(i)]);
+    });
+
+    test('an all-day event of today is projected from tomorrow', () {
+      final days = build(
+        [event('e', dec(1), endAt: dec(1), allDay: true, ruleId: 'rule')],
         repeat: rule('daily'),
       );
 
-      expect(spans(eventDays), [(2, 1, 1)]);
-      expect(projectedDates(eventDays), isEmpty);
-      expect(projectedDates(taskDays), [for (var i = 3; i <= 6; i++) dec(i)]);
+      expect(spans(days), [for (var i = 1; i <= 6; i++) (i, 1, 1)]);
+      expect(entries(days).every((e) => e.isAllDay), isTrue);
+    });
+
+    test('only the latest event projects, and only while it is open', () {
+      final over = event('a', dec(1, 9), endAt: dec(1, 10), ruleId: 'rule');
+      final open = event('b', dec(3, 9), endAt: dec(3, 10), ruleId: 'rule');
+
+      expect(projectedDates(build([over], repeat: rule('daily'))), isEmpty);
+      expect(
+        projectedDates(build([open, over], repeat: rule('daily'))),
+        [dec(4), dec(5), dec(6)],
+      );
+      // Two open ones do not double a day.
+      final both = build(
+        [event('c', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule'), open],
+        repeat: rule('daily'),
+      );
+      expect(spans(both), [for (var i = 2; i <= 6; i++) (i, 1, 1)]);
+    });
+
+    test('a latest event that no longer repeats projects nothing', () {
+      final days = build(
+        [
+          event('a', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule'),
+          event('b', dec(3, 9), endAt: dec(3, 10), ruleId: 'rule')
+              .copyWith(isRecurring: false),
+        ],
+        repeat: rule('daily'),
+      );
+
+      expect(projectedDates(days), isEmpty);
+    });
+
+    test('a projected event covers all its days', () {
+      final days = build(
+        [event('e', dec(-5), endAt: dec(-4), allDay: true, ruleId: 'rule')],
+        repeat: rule('weekly'),
+      );
+      // Over by now: nothing comes of it.
+      expect(spans(days), isEmpty);
+
+      final open = build(
+        [event('e', dec(2), endAt: dec(3), allDay: true, ruleId: 'rule')],
+        repeat: rule('weekly'),
+        range: calendarWeekRange(dec(9)),
+      );
+      expect(spans(open), [(9, 1, 2), (10, 2, 2)]);
+      expect(projectedDates(open), [dec(9), dec(10)]);
+    });
+
+    test('occurrences that meet on a day are told apart', () {
+      final days = build(
+        [event('e', dec(2), endAt: dec(3), allDay: true, ruleId: 'rule')],
+        repeat: rule('daily'),
+      );
+
+      expect(dayOf(days, dec(5)).entries, hasLength(2));
+      for (final day in days) {
+        final keys = day.entries.map(calendarEntryKey);
+        expect(keys.toSet(), hasLength(day.entries.length));
+      }
+    });
+
+    test('projected events stop at the end date and the number', () {
+      List<DateTime> dates(RecurrenceRule repeat) => projectedDates(build(
+            [event('e', dec(2, 9), endAt: dec(2, 10), ruleId: 'rule')],
+            repeat: repeat,
+          ));
+
+      expect(dates(rule('daily', endDate: dec(4))), [dec(3), dec(4)]);
+      expect(dates(rule('daily', maxCount: 2)), [dec(3)]);
     });
 
     test('later days of a timed event sort with the all-day entries', () {
@@ -664,6 +756,26 @@ void main() {
         [for (final cell in cells) cell.$1],
         ['before', 'before', null, null, null, null, 'after'],
       );
+    });
+
+    test('each occurrence of a long repeating event has its days', () {
+      final days = build(
+        [event('e', dec(1), endAt: dec(2), allDay: true, ruleId: 'rule')],
+        repeat: RecurrenceRule(
+          id: 'rule',
+          userId: 'user',
+          frequency: 'daily',
+          interval: 3,
+          createdAt: dec(1),
+        ),
+      );
+      final cells = calendarWeekLabels(days, slots: 2);
+
+      expect(
+        [for (final cell in cells) cell.slots[0]?.spanDay],
+        [null, 1, 2, null, 1, 2, null],
+      );
+      expect(cells.every((cell) => cell.more == 0), isTrue);
     });
 
     test('a long event that meets another keeps one level', () {

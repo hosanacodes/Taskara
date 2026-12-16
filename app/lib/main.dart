@@ -11,6 +11,8 @@ import 'providers/notification_permission_providers.dart';
 import 'providers/notification_providers.dart';
 import 'providers/auth_providers.dart';
 import 'providers/sync_providers.dart';
+import 'providers/task_providers.dart'
+    show dashboardClockProvider, eventSeriesRunnerProvider;
 import 'screens/task/task_detail_screen.dart';
 import 'screens/task/task_form_sheet.dart' show readTaskNow;
 import 'services/notification_service.dart';
@@ -111,6 +113,7 @@ class _ServiceStartupListenerState
   /// Reminder notifications follow whose tasks the app shows: scheduled for the
   /// owner once there is one (start, sign-in, sign-up, guest), cancelled on
   /// sign-out.
+  /// The owner's repeating events move on then too.
   void _syncReminders(AuthState? previous, AuthState next) {
     bool known(AuthState? state) =>
         state != null && (state.isAuthenticated || state.isGuest);
@@ -118,10 +121,16 @@ class _ServiceStartupListenerState
     final scheduler = ref.read(reminderSchedulerProvider);
     if (known(next) && (!known(previous) || previous?.userId != next.userId)) {
       unawaited(scheduler.rescheduleAll());
+      _createNextEvents();
     } else if (next.status == AuthStatus.unauthenticated && known(previous)) {
       unawaited(scheduler.cancelAll());
     }
   }
+
+  // ── Repeating events ──────────────────────────────────────────────────────
+
+  void _createNextEvents() =>
+      unawaited(ref.read(eventSeriesRunnerProvider).run());
 
   // ── Notification permission ───────────────────────────────────────────────
 
@@ -224,6 +233,20 @@ class _ServiceStartupListenerState
   @override
   Widget build(BuildContext context) {
     ref.listen<AuthState>(authProvider, _syncReminders);
+
+    // Every minute while the app is open, and when it returns to the
+    // foreground.
+    ref.listen<DateTime>(
+      dashboardClockProvider,
+      (previous, next) => _createNextEvents(),
+    );
+    // A sync that has finished may have brought an event that is over.
+    ref.listen<SyncState>(syncStatusProvider, (previous, next) {
+      if (previous?.status == SyncStatus.syncing &&
+          next.status != SyncStatus.syncing) {
+        _createNextEvents();
+      }
+    });
 
     // Watch auth state — whenever it becomes authenticated, kick off services
     ref.listen<AuthState>(authProvider, (previous, next) async {
