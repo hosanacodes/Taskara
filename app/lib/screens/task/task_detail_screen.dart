@@ -37,9 +37,9 @@ Future<void> openTaskEditFromSheet(BuildContext context, String taskId) async {
   await TaskDetailSheet.show(root, taskId);
 }
 
-/// Asks whether to delete [task], and for an open repeating one whether its
-/// later tasks go too. On yes it closes the confirmation and the task view
-/// [context] is in, then deletes.
+/// Asks whether to delete [task], which may be an event, and for an open
+/// repeating one whether its later ones go too. On yes it closes the
+/// confirmation and the task view [context] is in, then deletes.
 void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
   // Only an open task of a running series has later tasks to ask about.
   final rule = task.recurrence;
@@ -50,6 +50,7 @@ void showTaskDeleteSheet(BuildContext context, WidgetRef ref, Task task) {
   showTaskaraSheet<void>(
     context,
     builder: (_) => _DeleteSheet(
+      noun: task.isEvent ? 'event' : 'task',
       repeats: repeats,
       onConfirm: (thisOnly) async {
         final tasks = ref.read(taskNotifierProvider.notifier);
@@ -78,7 +79,14 @@ String _repeatPhrase(RecurrenceRule rule) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DeleteSheet extends StatefulWidget {
-  const _DeleteSheet({required this.repeats, required this.onConfirm});
+  const _DeleteSheet({
+    required this.noun,
+    required this.repeats,
+    required this.onConfirm,
+  });
+
+  /// What is deleted: "task" or "event".
+  final String noun;
 
   /// How often the task repeats, such as "every week", when the sheet asks
   /// which tasks to delete. Null for a plain confirmation.
@@ -92,9 +100,11 @@ class _DeleteSheet extends StatefulWidget {
 }
 
 class _DeleteSheetState extends State<_DeleteSheet> {
-  static const List<SheetChoice> _choices = [
-    (title: 'This task only', line: 'The next one still appears on its day'),
-    (title: 'This and all future tasks', line: 'Stops the repeat'),
+  late final String _noun = widget.noun;
+
+  late final List<SheetChoice> _choices = [
+    (title: 'This $_noun only', line: 'The next one still appears on its day'),
+    (title: 'This and all future ${_noun}s', line: 'Stops the repeat'),
   ];
 
   /// The place in [_choices] of the chosen one.
@@ -170,7 +180,7 @@ class _DeleteSheetState extends State<_DeleteSheet> {
               Padding(
                 padding: inset,
                 child: Text(
-                  'This task repeats $repeats. This cannot be undone.',
+                  'This $_noun repeats $repeats. This cannot be undone.',
                   style: TaskaraText.sheetChoiceBody.copyWith(
                     color: tokens.mut,
                   ),
@@ -200,13 +210,13 @@ class _DeleteSheetState extends State<_DeleteSheet> {
   Widget _title(TextStyle style) {
     return Semantics(
       header: true,
-      child: Text('Delete this task?', style: style),
+      child: Text('Delete this $_noun?', style: style),
     );
   }
 
   Widget _keep(BuildContext context) {
     return SheetActionButton.primary(
-      label: 'Keep task',
+      label: 'Keep $_noun',
       onTap: () => Navigator.pop(context),
     );
   }
@@ -219,7 +229,7 @@ class _DeleteSheetState extends State<_DeleteSheet> {
         borderRadius: BorderRadius.circular(TaskaraMetrics.sheetActionRadius),
         child: SizedBox(
           height: TaskaraMetrics.deleteSheetRowHeight,
-          child: Center(child: Text('Delete task', style: style)),
+          child: Center(child: Text('Delete $_noun', style: style)),
         ),
       ),
     );

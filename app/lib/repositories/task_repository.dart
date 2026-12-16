@@ -530,6 +530,19 @@ class TaskRepository {
       final row = await _db.tasksDao.getTaskById(taskId);
       if (row == null) throw StateError('No task $taskId to update.');
       final before = await _hydrate(row);
+      // Values that hold no event leave what makes a saved one an event.
+      final isEvent = values.isEvent;
+      if (isEvent && !before.isEvent) {
+        throw ArgumentError('A task does not turn into an event.');
+      }
+      // An event saved as it is writes nothing.
+      if (isEvent &&
+          values.sameEventAs(
+            TaskFormValues.fromTask(before, before.recurrence),
+          )) {
+        return before;
+      }
+      final location = values.location?.trim() ?? '';
       final dueChanged = before.dueAt?.millisecondsSinceEpoch !=
           dueAt?.millisecondsSinceEpoch;
 
@@ -540,14 +553,18 @@ class TaskRepository {
         title: values.title,
         description: values.description,
         status: before.status,
-        priority: values.priority,
+        priority: isEvent ? 'medium' : values.priority,
         kind: before.kind,
         startAt: dueChanged ? null : before.startAt,
         dueAt: dueAt,
-        endAt: before.endAt,
-        eventAllDay: before.eventAllDay,
-        location: before.location,
-        durationMins: values.durationMins,
+        endAt: isEvent ? values.endAt : before.endAt,
+        eventAllDay: isEvent ? values.eventAllDay : before.eventAllDay,
+        location: !isEvent
+            ? before.location
+            : location.isEmpty
+                ? null
+                : location,
+        durationMins: isEvent ? null : values.durationMins,
         reminderMins: values.reminderMins,
         categoryId: values.categoryId,
         recurrenceId: before.recurrenceId,

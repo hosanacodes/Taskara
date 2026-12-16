@@ -1220,6 +1220,9 @@ abstract class TaskaraMetrics {
   /// its heading row comes out short by in the browser.
   static const double detailNotesTextTop = 3.5;
 
+  /// Below the content of an event's sheet, which has no pinned actions.
+  static const double detailEventBottomPadding = 40;
+
   static const EdgeInsets detailSubtasksPadding = EdgeInsets.fromLTRB(
     detailCardSidePadding,
     13,

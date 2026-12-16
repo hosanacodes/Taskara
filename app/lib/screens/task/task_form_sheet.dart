@@ -56,7 +56,7 @@ Future<Task?> readTaskNow(BuildContext context, String taskId) async {
   }
 }
 
-/// Opens the sheet that edits task [taskId]. The task and the categories are
+/// Opens the sheet that edits the task or event [taskId]. The task and the categories are
 /// read first, so that every value is there as the sheet shows. Shows nothing
 /// when the task no longer exists.
 Future<void> showTaskEditSheet(BuildContext context, String taskId) async {
@@ -149,7 +149,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   late String? _categoryId = _saved?.categoryId;
 
   late final TaskRepeat _openedRepeat =
-      TaskRepeat.saved(_saved?.repeat, _saved?.date);
+      TaskRepeat.saved(_saved?.repeat, _saved?.event?.startDay ?? _saved?.date);
   late TaskRepeat _repeat = _openedRepeat;
 
   late final TaskFormEntries _subtasks =
@@ -157,19 +157,21 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   late final TaskFormEntries _tags =
       TaskFormEntries.tags(_saved?.tagNames ?? const []);
 
-  /// Whether an event is being added. Only a new one can be; what it holds that
-  /// a task also has, but for the title, category, notes and tags, is its own.
-  bool _isEvent = false;
+  /// Whether the form holds an event. Only a new one is switched; what it holds
+  /// that a task also has, but for the title, category, notes and tags, is its
+  /// own.
+  late bool _isEvent = _saved?.isEvent ?? false;
 
-  /// When the event is, from the first time the form is switched to one. What
-  /// it opened with tells whether it was changed.
-  EventTimes? _event;
+  /// When the event is: as saved, or from the first time the form is switched
+  /// to one. What a new one opened with tells whether it was changed.
+  late EventTimes? _event = _saved?.event;
   EventTimes? _openedEvent;
 
-  final TextEditingController _location = TextEditingController();
+  late final TextEditingController _location =
+      TextEditingController(text: _saved?.location);
   final FocusNode _locationFocus = FocusNode();
-  TaskRepeat _eventRepeat = TaskRepeat.never;
-  int? _eventReminderMins;
+  late TaskRepeat _eventRepeat = _isEvent ? _openedRepeat : TaskRepeat.never;
+  late int? _eventReminderMins = _isEvent ? _saved?.reminderMins : null;
 
   /// The open picker, if any.
   _Picker? _open;
@@ -351,6 +353,15 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   /// The event's repeat. An end date that its start has passed does not count.
   TaskRepeat get _eventRepeatNow => _eventRepeat.movedTo(_event!.startDay);
 
+  /// The event's repeat to save, as [_repeatSettings] is a task's.
+  RecurrenceSettings? get _eventRepeatSettings {
+    final settings = _eventRepeatNow.settingsFor(_event!.startDay);
+    final saved = _saved;
+    if (saved == null) return settings;
+    final opened = _openedRepeat.settingsFor(saved.event!.startDay);
+    return _sameRepeat(settings, opened) ? saved.repeat : settings;
+  }
+
   TaskFormValues get _values {
     if (_isEvent) {
       return TaskFormValues(
@@ -361,7 +372,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
         reminderMins: _eventReminderMins,
         categoryId: _categoryId,
         tagNames: _tags.items,
-        repeat: _eventRepeatNow.settingsFor(_event!.startDay),
+        repeat: _eventRepeatSettings,
       );
     }
     return TaskFormValues(
@@ -383,6 +394,7 @@ class _TaskFormSheetState extends ConsumerState<_TaskFormSheet> {
   bool get _changed {
     final saved = _saved!;
     final values = _values;
+    if (_isEvent) return !values.sameEventAs(saved);
     return values.title != saved.title.trim() ||
         values.description != _trimmed(saved.description) ||
         values.priority != saved.priority ||

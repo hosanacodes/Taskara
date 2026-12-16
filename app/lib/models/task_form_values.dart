@@ -214,20 +214,60 @@ class TaskFormValues {
     return DateTime(day.year, day.month, day.day, 0, startMinutes ?? 0);
   }
 
+  /// Whether saving these over the event [other] would change nothing. Times an
+  /// all-day event keeps for later are not saved, so they do not count.
+  bool sameEventAs(TaskFormValues other) {
+    final tags = tagNames.toSet();
+    final otherTags = other.tagNames.toSet();
+    return title.trim() == other.title.trim() &&
+        (description?.trim() ?? '') == (other.description?.trim() ?? '') &&
+        (location?.trim() ?? '') == (other.location?.trim() ?? '') &&
+        dueAt == other.dueAt &&
+        endAt == other.endAt &&
+        eventAllDay == other.eventAllDay &&
+        reminderMins == other.reminderMins &&
+        categoryId == other.categoryId &&
+        tags.length == otherTags.length &&
+        tags.containsAll(otherTags) &&
+        _sameRepeat(repeat, other.repeat);
+  }
+
+  static bool _sameRepeat(RecurrenceSettings? a, RecurrenceSettings? b) {
+    if (a == null || b == null) return a == b;
+    final days = a.daysOfWeek?.toSet() ?? const <String>{};
+    final otherDays = b.daysOfWeek?.toSet() ?? const <String>{};
+    return a.frequency == b.frequency &&
+        a.interval == b.interval &&
+        days.length == otherDays.length &&
+        days.containsAll(otherDays) &&
+        a.dayOfMonth == b.dayOfMonth &&
+        a.weekOfMonth == b.weekOfMonth &&
+        a.endDate == b.endDate &&
+        a.maxCount == b.maxCount;
+  }
+
   /// The form values of [task]. A task due at 00:00 is all day. [rule] is the
   /// task's recurrence rule, and is only read while the task repeats.
   /// [subtaskTitles] is left empty: a saved task's sub-tasks are not edited
-  /// through these values.
+  /// through these values. An event's times are in [event], and it has no
+  /// priority or duration of its own.
   factory TaskFormValues.fromTask(Task task, RecurrenceRule? rule) {
     final due = task.dueAt?.toLocal();
+    final event = task.isEvent && due != null ? _eventTimes(task, due) : null;
+    final isTask = event == null;
     return TaskFormValues(
       title: task.title,
       description: task.description,
-      priority: task.priority,
-      date: due == null ? null : DateTime(due.year, due.month, due.day),
-      startMinutes:
-          due == null || task.isAllDay ? null : due.hour * 60 + due.minute,
-      durationMins: task.durationMins,
+      priority: isTask ? task.priority : 'medium',
+      date: due == null || !isTask
+          ? null
+          : DateTime(due.year, due.month, due.day),
+      startMinutes: due == null || !isTask || task.isAllDay
+          ? null
+          : due.hour * 60 + due.minute,
+      durationMins: isTask ? task.durationMins : null,
+      event: event,
+      location: isTask ? null : task.location,
       reminderMins: task.reminderMins,
       categoryId: task.categoryId,
       tagNames: [for (final tag in task.tags) tag.name],
@@ -242,6 +282,21 @@ class TaskFormValues {
               endDate: rule.endDate,
               maxCount: rule.maxCount,
             ),
+    );
+  }
+
+  /// When the saved event [task], which starts at [start], is. One with no end
+  /// gets the first that is allowed.
+  static EventTimes _eventTimes(Task task, DateTime start) {
+    final end = task.endAt?.toLocal() ?? start;
+    int? minutes(DateTime time) =>
+        task.isAllDay ? null : time.hour * 60 + time.minute;
+    return EventTimes(
+      startDay: start,
+      startMinutes: minutes(start),
+      endDay: end,
+      endMinutes: minutes(end),
+      allDay: task.isAllDay,
     );
   }
 }

@@ -23,6 +23,25 @@ Task task({
   );
 }
 
+/// An event from Friday 11 December 2026.
+Task event({bool allDay = true, int? reminderMins}) {
+  return Task(
+    id: 'e1',
+    userId: 'u1',
+    title: 'Design conference',
+    status: 'pending',
+    priority: 'medium',
+    kind: 'event',
+    dueAt: allDay ? DateTime(2026, 12, 11) : DateTime(2026, 12, 11, 10, 30),
+    endAt: allDay ? DateTime(2026, 12, 12) : DateTime(2026, 12, 11, 11, 30),
+    eventAllDay: allDay,
+    reminderMins: reminderMins,
+    isRecurring: false,
+    createdAt: DateTime(2026, 12, 1),
+    updatedAt: DateTime(2026, 12, 1),
+  );
+}
+
 void main() {
   // Friday 11 December 2026.
   final timed = DateTime(2026, 12, 11, 10, 30);
@@ -57,6 +76,11 @@ void main() {
     test('an all-day task a day before is 09:00 on the day before', () {
       expect(reminderFireTime(task(dueAt: allDay, reminderMins: 1440)),
           DateTime(2026, 12, 10, 9, 0));
+    });
+
+    test('an all-day event an hour before is 08:00 on its first day', () {
+      expect(reminderFireTime(event(reminderMins: 60)),
+          DateTime(2026, 12, 11, 8));
     });
 
     test('a due time stored in UTC is read as the same moment', () {
@@ -185,6 +209,21 @@ void main() {
     test('an all-day task on a later day', () {
       final t = task(dueAt: allDay, reminderMins: 1440);
       expect(reminderBody(t, reminderFireTime(t)!), 'Due Fri 11 Dec');
+    });
+
+    test('an all-day event on its first day', () {
+      final e = event(reminderMins: 60);
+      expect(reminderBody(e, reminderFireTime(e)!), 'All day today');
+    });
+
+    test('an all-day event on a later day', () {
+      final e = event(reminderMins: 1440);
+      expect(reminderBody(e, reminderFireTime(e)!), 'All day on Fri 11 Dec');
+    });
+
+    test('a timed event reads as a timed task', () {
+      final e = event(allDay: false, reminderMins: 15);
+      expect(reminderBody(e, reminderFireTime(e)!), 'Starts at 10:30');
     });
 
     test('a task with no due date has no text', () {

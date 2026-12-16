@@ -315,6 +315,66 @@ void main() {
       );
     });
 
+    /// [event] saved, then read back as the edit form does.
+    TaskFormValues reread(TaskFormValues event) {
+      final created = DateTime(2027, 1, 1, 8);
+      return TaskFormValues.fromTask(
+        Task(
+          id: 'e',
+          userId: 'u',
+          title: event.title,
+          status: 'pending',
+          priority: 'medium',
+          kind: event.kind,
+          dueAt: event.dueAt?.toUtc(),
+          endAt: event.endAt?.toUtc(),
+          eventAllDay: event.eventAllDay,
+          location: event.location,
+          reminderMins: event.reminderMins,
+          isRecurring: false,
+          createdAt: created,
+          updatedAt: created,
+        ),
+        null,
+      );
+    }
+
+    test('fromTask reads a timed event as it was saved', () {
+      final saved = TaskFormValues(
+        title: 'Lunch',
+        event: lunch,
+        location: 'Java House',
+        reminderMins: 15,
+      );
+      final back = reread(saved);
+
+      expect(back.kind, 'event');
+      expect(back.event, lunch);
+      expect(back.location, 'Java House');
+      expect(back.reminderMins, 15);
+      expect(
+        (back.dueAt, back.endAt, back.eventAllDay),
+        (saved.dueAt, saved.endAt, false),
+      );
+      expect(back.sameEventAs(saved), isTrue);
+    });
+
+    test('fromTask reads a three-day all-day event as it was saved', () {
+      final saved = TaskFormValues(
+        title: 'Conference',
+        event: lunch.withAllDay(true).endingAt(day: DateTime(2027, 3, 7)),
+      );
+      final back = reread(saved);
+
+      expect(back.event!.startDay, DateTime(2027, 3, 5));
+      expect(back.event!.endDay, DateTime(2027, 3, 7));
+      expect(
+        (back.dueAt, back.endAt, back.eventAllDay),
+        (DateTime(2027, 3, 5), DateTime(2027, 3, 7), true),
+      );
+      expect(back.sameEventAs(saved), isTrue);
+    });
+
     test('moving the start keeps the length', () {
       final later = lunch.startingAt(minutes: 23 * 60);
       expect(later.start, DateTime(2027, 3, 5, 23));

@@ -40,6 +40,23 @@ Task task({
   );
 }
 
+Task event(DateTime start, DateTime? end, {bool allDay = false}) {
+  return Task(
+    id: 'event',
+    userId: 'user',
+    title: 'Event',
+    status: 'pending',
+    priority: 'medium',
+    kind: 'event',
+    dueAt: start,
+    endAt: end,
+    eventAllDay: allDay,
+    isRecurring: false,
+    createdAt: DateTime(2026, 11, 1),
+    updatedAt: DateTime(2026, 11, 1),
+  );
+}
+
 RecurrenceRule rule(
   String frequency, {
   int interval = 1,
@@ -280,6 +297,93 @@ void main() {
       final due = task(status: 'ongoing', dueAt: DateTime(2100, 1, 1, 9));
       expect(detailIsOverdue(due, DateTime(2100, 1, 1, 10)), isTrue);
       expect(detailIsOverdue(due, now), isFalse);
+    });
+  });
+
+  group('an event', () {
+    test('says Event until it is over, then Ended', () {
+      expect(detailStatusLabel(event(dec(1, 15), dec(1, 16)), now), 'Event');
+      expect(detailStatusLabel(event(dec(1, 14), dec(1, 15)), now), 'Event');
+      expect(detailStatusLabel(event(dec(1, 13), dec(1, 14)), now), 'Ended');
+    });
+
+    test('an all-day one is over once its last day is', () {
+      final days = event(dec(1), dec(2), allDay: true);
+
+      expect(detailStatusLabel(days, dec(2, 23, 59)), 'Event');
+      expect(detailStatusLabel(days, dec(3)), 'Ended');
+    });
+
+    test('When: timed on one day', () {
+      expect(
+        detailEventWhen(event(dec(1, 13), dec(1, 14)), now),
+        ('Tue 1 Dec', '13:00 – 14:00'),
+      );
+      expect(
+        detailEventWhen(event(dec(1, 22), dec(2)), now),
+        ('Tue 1 Dec', '22:00 – 00:00'),
+      );
+    });
+
+    test('When: all day on one day', () {
+      expect(
+        detailEventWhen(event(dec(1), dec(1), allDay: true), now),
+        ('Tue 1 Dec', 'All day'),
+      );
+    });
+
+    test('When: all day on several days', () {
+      expect(
+        detailEventWhen(event(dec(1), dec(3), allDay: true), now),
+        ('Tue 1 Dec – Thu 3 Dec', 'All day'),
+      );
+    });
+
+    test('When: timed across days', () {
+      expect(
+        detailEventWhen(event(dec(1, 22), dec(2, 1, 30)), now),
+        ('Tue 1 Dec, 22:00', 'Wed 2 Dec, 01:30'),
+      );
+    });
+
+    test('When: a timed one with no end shows its start', () {
+      expect(
+        detailEventWhen(event(dec(1, 13), null), now),
+        ('Tue 1 Dec', '13:00'),
+      );
+    });
+
+    test('Length gives minutes, hours, or both', () {
+      String length(DateTime end) => detailEventLength(event(dec(1, 13), end));
+
+      expect(length(dec(1, 13, 45)), '45m');
+      expect(length(dec(1, 14)), '1h');
+      expect(length(dec(1, 14, 30)), '1h 30m');
+    });
+
+    test('Length gives all day, or the days of a longer one', () {
+      String length(DateTime end) =>
+          detailEventLength(event(dec(1), end, allDay: true));
+
+      expect(length(dec(1)), 'All day');
+      expect(length(dec(2)), '2 days');
+      expect(length(dec(3)), '3 days');
+    });
+
+    test('is never overdue', () {
+      expect(detailIsOverdue(event(dec(1, 9), dec(1, 10)), now), isFalse);
+      expect(
+        detailIsOverdue(
+          event(DateTime(2026, 11, 2), DateTime(2026, 11, 3), allDay: true),
+          now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('has no actions, and a task has', () {
+      expect(detailHasActions(event(dec(1, 13), dec(1, 14))), isFalse);
+      expect(detailHasActions(task()), isTrue);
     });
   });
 
