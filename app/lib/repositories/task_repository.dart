@@ -192,6 +192,21 @@ class TaskRepository {
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
+  /// Stream of the events of [userId] that may cover the day that starts at
+  /// [startOfDay] (local midnight), one that ends at that midnight included,
+  /// without their tags, sub-tasks or repeat rules.
+  Stream<List<Task>> watchEventsOfDay(String userId, DateTime startOfDay) {
+    final next =
+        DateTime(startOfDay.year, startOfDay.month, startOfDay.day + 1);
+    return _db.tasksDao
+        .watchEventsBetween(
+          userId,
+          startOfDay.millisecondsSinceEpoch,
+          next.millisecondsSinceEpoch,
+        )
+        .map((rows) => [for (final row in rows) Task.fromRow(row)]);
+  }
+
   /// Stream of the recurring tasks of [userId] due in the week that starts at
   /// [weekStart] (local midnight), any status, each with its rule. Also gives
   /// the dates the rules of the open ones produce later in that week.

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../../models/calendar_data.dart';
 import '../../../models/category.dart';
+import '../../../models/task.dart';
 import '../../../providers/task_providers.dart';
 import '../../../screens/task/task_detail_screen.dart';
 import '../../../theme/taskara_metrics.dart';
@@ -1039,6 +1040,18 @@ class _TimedRow extends StatelessWidget {
   }
 }
 
+/// "Category · Location" of [event], without whichever is missing; null with
+/// neither.
+String? eventPlaceText(Task event, Category? category) {
+  final name = category?.name;
+  final location = event.location?.trim() ?? '';
+  final parts = [
+    if (name != null) name,
+    if (location.isNotEmpty) location,
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 /// One timed event: its time, its tinted tile on the line and its text. It has
 /// no circle, as an event is never ticked.
 ///
@@ -1070,13 +1083,6 @@ class _EventRow extends StatelessWidget {
             TaskaraMetrics.calendarTallMin,
             TaskaraMetrics.calendarTallMax,
           );
-    final name = category?.name;
-    final location = entry.task.location?.trim() ?? '';
-    final place = [
-      if (name != null) name,
-      if (location.isNotEmpty) location,
-    ].join(' · ');
-
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -1092,7 +1098,7 @@ class _EventRow extends StatelessWidget {
             const SizedBox(width: TaskaraMetrics.calendarRowGap),
             EventFade(
               entry: entry,
-              child: _EventTile(
+              child: EventTile(
                 height: height,
                 category: category,
                 duration: minutes == null ? null : _durationLabel(minutes),
@@ -1110,7 +1116,7 @@ class _EventRow extends StatelessWidget {
                   style: TaskaraText.meta.copyWith(color: tokens.mut2),
                   repeats: entry.isRecurring,
                 ),
-                category: place.isEmpty ? null : place,
+                category: eventPlaceText(entry.task, category),
               ),
             ),
           ],
@@ -1121,11 +1127,12 @@ class _EventRow extends StatelessWidget {
 }
 
 /// An event's tinted tile: its category's art, and in a tall one its length.
-class _EventTile extends StatelessWidget {
-  const _EventTile({
-    required this.height,
+class EventTile extends StatelessWidget {
+  const EventTile({
+    super.key,
+    this.height = TaskaraMetrics.rowTileSize,
     required this.category,
-    required this.duration,
+    this.duration,
   });
 
   final double height;

@@ -102,6 +102,39 @@ void main() {
     );
   });
 
+  test('watchEventsBetween returns the live events that overlap, no tasks',
+      () async {
+    final from = DateTime(2027, 3, 5);
+    final to = DateTime(2027, 3, 6);
+    await insert('inside', 'event');
+    await insert('covers it', 'event',
+        dueAt: DateTime(2027, 3, 4), endAt: DateTime(2027, 3, 7));
+    await insert('ended before', 'event',
+        dueAt: DateTime(2027, 3, 4, 9), endAt: DateTime(2027, 3, 4, 10));
+    await insert('after', 'event', dueAt: to);
+    await insert('deleted', 'event');
+    await repo.deleteTask('deleted');
+    await insert('task', 'task');
+
+    final rows = await db.tasksDao
+        .watchEventsBetween(
+          'u',
+          from.millisecondsSinceEpoch,
+          to.millisecondsSinceEpoch,
+        )
+        .first;
+
+    expect(ids(rows), unorderedEquals(['inside', 'covers it']));
+  });
+
+  test('watchHasAnyTask does not count events', () async {
+    await insert('event', 'event');
+    expect(await db.tasksDao.watchHasAnyTask('u').first, isFalse);
+
+    await insert('task', 'task');
+    expect(await db.tasksDao.watchHasAnyTask('u').first, isTrue);
+  });
+
   test('getReminderTasks still returns an event with a reminder', () async {
     await insert('event', 'event');
     await insert('task', 'task');

@@ -115,6 +115,16 @@ final _dashboardTasksProvider =
       .watchDashboardTasks(userId, startOfToday);
 });
 
+// Today's events, which move on at midnight as the tasks do.
+final _dashboardEventsProvider =
+    StreamProvider.family<List<Task>, String>((ref, userId) {
+  final startOfToday = ref.watch(dashboardClockProvider
+      .select((now) => DateTime(now.year, now.month, now.day)));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchEventsOfDay(userId, startOfToday);
+});
+
 final _hasAnyTaskProvider = StreamProvider.family<bool, String>((ref, userId) {
   return ref.watch(taskRepositoryProvider).watchHasAnyTask(userId);
 });
@@ -136,24 +146,32 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   final userId = _userId(ref);
   final now = ref.watch(dashboardClockProvider);
   final tasks = ref.watch(_dashboardTasksProvider(userId));
+  final events = ref.watch(_dashboardEventsProvider(userId));
   final hasAnyTask = ref.watch(_hasAnyTaskProvider(userId));
   final recurringWeek = ref.watch(_recurringWeekProvider(userId));
 
-  for (final source in <AsyncValue<Object>>[tasks, hasAnyTask, recurringWeek]) {
+  for (final source in <AsyncValue<Object>>[
+    tasks,
+    events,
+    hasAnyTask,
+    recurringWeek,
+  ]) {
     if (source.hasError) {
       return AsyncError(source.error!, source.stackTrace!);
     }
   }
   final taskList = tasks.value;
+  final eventList = events.value;
   final any = hasAnyTask.value;
   final week = recurringWeek.value;
-  if (taskList == null || any == null || week == null) {
+  if (taskList == null || eventList == null || any == null || week == null) {
     return const AsyncLoading();
   }
   return AsyncData(buildDashboardData(
     taskList,
     now,
     any,
+    events: eventList,
     recurringWeekTasks: week.tasks,
     projectedRecurringDates: week.projected,
   ));

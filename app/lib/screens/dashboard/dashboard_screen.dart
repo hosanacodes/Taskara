@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import 'package:taskara/models/calendar_data.dart';
 import 'package:taskara/models/category.dart';
 import 'package:taskara/models/dashboard_data.dart';
 import 'package:taskara/models/task.dart';
@@ -20,6 +21,8 @@ import 'package:taskara/screens/task/task_form_sheet.dart';
 import 'package:taskara/theme/taskara_metrics.dart';
 import 'package:taskara/theme/taskara_text.dart';
 import 'package:taskara/theme/taskara_tokens.dart';
+import 'package:taskara/widgets/taskara/calendar/day_timeline.dart'
+    show EventFade, EventLines, EventTile, eventPlaceText;
 import 'package:taskara/widgets/taskara/complete_circle.dart';
 import 'package:taskara/widgets/taskara/frosted_card.dart';
 import 'package:taskara/widgets/taskara/hero/attention_art.dart';
@@ -81,7 +84,8 @@ void _openCalendarToday(BuildContext context, WidgetRef ref, String location) {
 
 /// Greeting, then one of three layouts: the hero carousel with the Overdue and
 /// Today cards; the empty state, when the user has no task at all; or the
-/// carousel with the caught-up card and what is up next.
+/// carousel with the caught-up card and what is up next. Today's events have
+/// the Today card in the last two as well.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -158,7 +162,12 @@ class DashboardScreen extends ConsumerWidget {
   ) {
     if (!data.hasAnyTask) {
       return [
-        _card(0, 'card.features', const EmptyFeaturesCard()),
+        if (data.today.isNotEmpty) _todayCard(context, ref, data, 0),
+        _card(
+          data.today.isEmpty ? 0 : 1,
+          'card.features',
+          const EmptyFeaturesCard(),
+        ),
       ];
     }
     if (data.caughtUp) return _caughtUpCards(context, ref, data);
@@ -184,21 +193,32 @@ class DashboardScreen extends ConsumerWidget {
             ],
           ),
         ),
-      if (data.today.isNotEmpty)
-        _card(
-          slot++,
-          'card.today',
-          SectionCard(
-            title: 'Today',
-            onArrowTap: () =>
-                _openCalendarToday(context, ref, AppRoutes.calendarDay),
-            rows: [
-              for (final task in data.today.take(_rowsPerCard))
-                _TodayTaskRow(key: ValueKey(task.id), task: task),
-            ],
-          ),
-        ),
+      if (data.today.isNotEmpty) _todayCard(context, ref, data, slot++),
     ];
+  }
+
+  Widget _todayCard(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+    int slot,
+  ) {
+    return _card(
+      slot,
+      'card.today',
+      SectionCard(
+        title: 'Today',
+        onArrowTap: () =>
+            _openCalendarToday(context, ref, AppRoutes.calendarDay),
+        rows: [
+          for (final task in data.today.take(_rowsPerCard))
+            if (data.todayEvents[task.id] case final entry?)
+              _TodayEventRow(key: ValueKey(task.id), entry: entry)
+            else
+              _TodayTaskRow(key: ValueKey(task.id), task: task),
+        ],
+      ),
+    );
   }
 
   /// A card that fades in and slides up once, in entrance [slot] 0 or 1. The
@@ -221,12 +241,18 @@ class DashboardScreen extends ConsumerWidget {
   /// Keys of the cards and scenes [data] shows, in the motion memory.
   static Set<String> _liveMotionIds(DashboardData data) {
     if (!data.hasAnyTask) {
-      return {'scene.empty.art', 'scene.empty.button', 'card.features'};
+      return {
+        'scene.empty.art',
+        'scene.empty.button',
+        if (data.today.isNotEmpty) 'card.today',
+        'card.features',
+      };
     }
     if (data.caughtUp) {
       return {
         'scene.caughtUp.art',
         'card.caughtUp',
+        if (data.today.isNotEmpty) 'card.today',
         if (_upNext(data).isNotEmpty) 'card.upNext',
       };
     }
@@ -236,7 +262,8 @@ class DashboardScreen extends ConsumerWidget {
     };
   }
 
-  /// The caught-up card, and an Up next card when something is coming.
+  /// The caught-up card, a Today card when there are events, and an Up next
+  /// card when something is coming.
   List<Widget> _caughtUpCards(
     BuildContext context,
     WidgetRef ref,
@@ -250,6 +277,7 @@ class DashboardScreen extends ConsumerWidget {
         'card.caughtUp',
         CaughtUpCard(line: _caughtUpLine(data.doneCount)),
       ),
+      if (data.today.isNotEmpty) _todayCard(context, ref, data, 1),
       if (upNext.isNotEmpty)
         _card(
           1,
@@ -702,6 +730,65 @@ class _TodayTaskRow extends ConsumerWidget {
       tile: const ListTileArt(),
       due: _dueLine(task, ref.watch(dashboardClockProvider)),
       circleColor: tokens.amb,
+    );
+  }
+}
+
+/// An event in the Today card: the calendar's tinted tile, its title, place and
+/// time, and no circle. A tap opens it.
+class _TodayEventRow extends ConsumerWidget {
+  const _TodayEventRow({super.key, required this.entry});
+
+  final CalendarEntry entry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = Theme.of(context).extension<TaskaraTokens>()!;
+    final event = entry.task;
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
+    final category =
+        categories.where((c) => c.id == event.categoryId).firstOrNull;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (RowSeparatorScope.of(context)) const RowSeparator(),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => TaskDetailScreen.show(context, event.id),
+            borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: TaskaraMetrics.taskRowVerticalPadding,
+              ),
+              child: Row(
+                children: [
+                  EventFade(
+                    entry: entry,
+                    child: EventTile(category: category),
+                  ),
+                  const SizedBox(width: TaskaraMetrics.taskRowGap),
+                  Expanded(
+                    child: EventLines(
+                      entry: entry,
+                      category: eventPlaceText(event, category),
+                      below: Text(
+                        todayEventText(entry),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TaskaraText.meta.copyWith(color: tokens.mut2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

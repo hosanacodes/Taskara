@@ -19,6 +19,8 @@ Task task(
   String? recurrenceId,
   DateTime? deletedAt,
   String kind = 'task',
+  DateTime? endAt,
+  bool eventAllDay = false,
 }) {
   return Task(
     id: id,
@@ -28,6 +30,8 @@ Task task(
     priority: priority,
     kind: kind,
     dueAt: dueAt,
+    endAt: endAt,
+    eventAllDay: eventAllDay,
     completedAt: completedAt,
     isRecurring: isRecurring,
     recurrenceId: recurrenceId,
@@ -404,6 +408,164 @@ void main() {
     expect(mixed.totalCount, plain.totalCount);
     expect(mixed.recurringDueSoonCount, plain.recurringDueSoonCount);
     expect(built(events).caughtUp, isTrue);
+  });
+
+  group('events in Today', () {
+    Task event(
+      String id,
+      DateTime dueAt,
+      DateTime endAt, {
+      bool allDay = false,
+      DateTime? deletedAt,
+    }) =>
+        task(
+          id,
+          kind: 'event',
+          priority: 'urgent',
+          dueAt: dueAt,
+          endAt: endAt,
+          eventAllDay: allDay,
+          deletedAt: deletedAt,
+        );
+
+    DashboardData withEvents(
+      List<Task> events, {
+      List<Task> tasks = const [],
+      DateTime? at,
+      bool hasAnyTask = true,
+    }) =>
+        buildDashboardData(tasks, at ?? now, hasAnyTask, events: events);
+
+    test('a timed event is placed by its start among the tasks', () {
+      final data = withEvents(
+        [
+          event('supper', day(0, 19), day(0, 20)),
+          event('lunch', day(0, 13), day(0, 15)),
+        ],
+        tasks: [
+          task('undated'),
+          task('all day', dueAt: day(0)),
+          task('call', dueAt: day(0, 18)),
+        ],
+      );
+
+      expect(
+        ids(data.today),
+        ['lunch', 'call', 'supper', 'all day', 'undated'],
+      );
+      expect(data.todayEvents.keys, unorderedEquals(['lunch', 'supper']));
+    });
+
+    test('all-day events and later days sort as all-day', () {
+      final data = withEvents(
+        [
+          event('conference', day(0), day(1), allDay: true),
+          event('second day', day(-1, 9), day(0, 17)),
+          event('first day', day(0, 20), day(1, 9)),
+        ],
+        tasks: [task('undated'), task('call', dueAt: day(0, 18))],
+      );
+
+      expect(
+        ids(data.today),
+        ['call', 'first day', 'second day', 'conference', 'undated'],
+      );
+      expect(data.todayEvents['second day']!.spanDay, 2);
+      expect(data.todayEvents['conference']!.spanDays, 2);
+    });
+
+    test('no count and no other list has them', () {
+      final tasks = [
+        task('late', dueAt: day(-1)),
+        task('open', dueAt: day(0, 18)),
+        task('ongoing', status: 'ongoing'),
+        task('done', status: 'done', completedAt: day(0, 9)),
+        task('next', dueAt: day(1)),
+      ];
+      final plain = withEvents([], tasks: tasks);
+      final mixed = withEvents(
+        [
+          event('ended', day(0, 8), day(0, 9)),
+          event('trip', day(-1), day(2), allDay: true),
+        ],
+        tasks: tasks,
+      );
+
+      expect(mixed.today, hasLength(plain.today.length + 2));
+      expect(mixed.pendingCount, 1);
+      expect(mixed.ongoingCount, 1);
+      expect(mixed.doneCount, 1);
+      expect(mixed.totalCount, 3);
+      expect(overdueIds(mixed), ['late']);
+      expect(ids(mixed.doneToday), ids(plain.doneToday));
+      expect(mixed.needsAttention, isEmpty);
+      expect(
+        mixed.upcoming.map((g) => ids(g.tasks)),
+        plain.upcoming.map((g) => ids(g.tasks)),
+      );
+      expect(mixed.recurringDueSoon, isEmpty);
+    });
+
+    test('the time line names today, but counts the days of a longer one', () {
+      final data = withEvents([
+        event('lunch', day(0, 13), day(0, 14)),
+        event('birthday', day(0), day(0), allDay: true),
+        event('conference', day(-1), day(1), allDay: true),
+        event('night', day(0, 22), day(1, 2)),
+      ]);
+      String text(String id) => todayEventText(data.todayEvents[id]!);
+
+      expect(text('lunch'), 'Today, 13:00 – 14:00');
+      expect(text('birthday'), 'Today, all day');
+      expect(text('conference'), 'Day 2 of 3');
+      expect(text('night'), 'Day 1 of 2');
+    });
+
+    test('an ended event stays', () {
+      final data = withEvents([event('run', day(0, 8), day(0, 9))]);
+
+      expect(ids(data.today), ['run']);
+      expect(data.todayEvents['run']!.isEnded, isTrue);
+    });
+
+    test('events on other days and deleted ones are left out', () {
+      final data = withEvents([
+        event('yesterday', day(-1, 9), day(-1, 10)),
+        event('until midnight', day(-1, 22), day(0)),
+        event('tomorrow', day(1), day(1), allDay: true),
+        event('deleted', day(0, 9), day(0, 10), deletedAt: day(0, 8)),
+      ]);
+
+      expect(data.today, isEmpty);
+    });
+
+    test('the list moves on with the day', () {
+      final events = [
+        event('today', day(0, 20), day(0, 21)),
+        event('tomorrow', day(1, 9), day(1, 10)),
+      ];
+
+      expect(ids(withEvents(events, at: day(0, 23, 59)).today), ['today']);
+      expect(ids(withEvents(events, at: day(1)).today), ['tomorrow']);
+    });
+
+    test('with no task at all, events still make a Today list', () {
+      final data = withEvents(
+        [event('lunch', day(0, 13), day(0, 15))],
+        hasAnyTask: false,
+      );
+
+      expect(ids(data.today), ['lunch']);
+      expect(data.hasAnyTask, isFalse);
+      expect(data.totalCount, 0);
+    });
+
+    test('events do not stop the tasks from being caught up', () {
+      final events = [event('lunch', day(0, 13), day(0, 15))];
+
+      expect(withEvents(events).caughtUp, isTrue);
+      expect(withEvents(events, tasks: [task('a')]).caughtUp, isFalse);
+    });
   });
 
   group('W1 to W5 Recurring week', () {

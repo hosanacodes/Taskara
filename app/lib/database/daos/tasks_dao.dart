@@ -82,6 +82,26 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watch();
   }
 
+  /// Non-deleted events of [userId] with any part at or after [fromTs] and
+  /// before [toTs].
+  Stream<List<TaskRow>> watchEventsBetween(
+      String userId, int fromTs, int toTs) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              _eventOverlaps(fromTs, toTs)))
+        .watch();
+  }
+
+  /// An event with any part at or after [fromTs] and before [toTs]: from its
+  /// due time to its end, or to its due time when it has none.
+  Expression<bool> _eventOverlaps(int fromTs, int toTs) =>
+      tasksTable.kind.equals('event') &
+      tasksTable.dueAt.isSmallerThanValue(toTs) &
+      coalesce([tasksTable.endAt, tasksTable.dueAt])
+          .isBiggerOrEqualValue(fromTs);
+
   /// Non-deleted recurring tasks of [userId] that follow a rule and are due
   /// at or after [fromTs] and before [toTs], whatever their status. No events.
   Stream<List<TaskRow>> watchRecurringTasksDueBetween(
@@ -98,10 +118,14 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watch();
   }
 
-  /// Whether [userId] has at least one non-deleted task of any status.
+  /// Whether [userId] has at least one non-deleted task of any status. No
+  /// events.
   Stream<bool> watchHasAnyTask(String userId) {
     return (select(tasksTable)
-          ..where((t) => t.deletedAt.isNull() & t.userId.equals(userId))
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              t.kind.equals('task'))
           ..limit(1))
         .watch()
         .map((rows) => rows.isNotEmpty);
@@ -137,10 +161,6 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
             tasksTable.isRecurring.equals(true) &
             tasksTable.recurrenceId.isNotNull() &
             tasksTable.status.isNotIn(['done']);
-    final overlappingEvent = tasksTable.kind.equals('event') &
-        tasksTable.dueAt.isSmallerThanValue(toTs) &
-        coalesce([tasksTable.endAt, tasksTable.dueAt])
-            .isBiggerOrEqualValue(fromTs);
 
     final query = select(tasksTable).join([
       leftOuterJoin(
@@ -151,7 +171,9 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
     ])
       ..where(tasksTable.deletedAt.isNull() &
           tasksTable.userId.equals(userId) &
-          (dueInSpan | earlierOpenRepeating | overlappingEvent));
+          (dueInSpan |
+              earlierOpenRepeating |
+              _eventOverlaps(fromTs, toTs)));
 
     return query.watch().map((rows) => [
           for (final row in rows)
