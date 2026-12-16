@@ -21,8 +21,19 @@ class Task {
   final String? description;
   final String status;
   final String priority;
+
+  /// 'task' or 'event'.
+  final String kind;
   final DateTime? startAt;
   final DateTime? dueAt;
+
+  /// When an event ends.
+  final DateTime? endAt;
+
+  /// Whether this is stored as an all-day event. Not [isAllDay], which goes by
+  /// the due time.
+  final bool eventAllDay;
+  final String? location;
   final int? durationMins;
 
   /// Minutes before the start that the user is reminded; null for no
@@ -46,8 +57,12 @@ class Task {
     this.description,
     required this.status,
     required this.priority,
+    this.kind = 'task',
     this.startAt,
     this.dueAt,
+    this.endAt,
+    this.eventAllDay = false,
+    this.location,
     this.durationMins,
     this.reminderMins,
     this.categoryId,
@@ -67,6 +82,7 @@ class Task {
   bool get isPending => status == 'pending';
   bool get isOngoing => status == 'ongoing';
   bool get isDone    => status == 'done';
+  bool get isEvent   => kind == 'event';
 
   /// A task due at exactly local 00:00 has a due day but no due time.
   bool get isAllDay {
@@ -135,12 +151,18 @@ class Task {
       description: row.description,
       status: row.status,
       priority: row.priority,
+      kind: row.kind,
       startAt: row.startAt != null
           ? DateTime.fromMillisecondsSinceEpoch(row.startAt!)
           : null,
       dueAt: row.dueAt != null
           ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
           : null,
+      endAt: row.endAt != null
+          ? DateTime.fromMillisecondsSinceEpoch(row.endAt!)
+          : null,
+      eventAllDay: row.isAllDay,
+      location: row.location,
       durationMins: row.durationMins,
       reminderMins: row.reminderMins,
       categoryId: row.categoryId,
@@ -170,12 +192,18 @@ class Task {
       description: json['description'] as String?,
       status: json['status'] as String? ?? 'pending',
       priority: json['priority'] as String? ?? 'medium',
+      kind: json['kind'] as String? ?? 'task',
       startAt: json['start_at'] != null
           ? DateTime.parse(json['start_at'] as String)
           : null,
       dueAt: json['due_at'] != null
           ? DateTime.parse(json['due_at'] as String)
           : null,
+      endAt: json['end_at'] != null
+          ? DateTime.parse(json['end_at'] as String)
+          : null,
+      eventAllDay: json['is_all_day'] as bool? ?? false,
+      location: json['location'] as String?,
       durationMins: json['duration_mins'] as int?,
       reminderMins: validReminderMins(json['reminder_mins']),
       categoryId: json['category_id'] as String?,
@@ -210,9 +238,13 @@ class Task {
       'description': description,
       'status': status,
       'priority': priority,
+      'kind': kind,
       // Times go to the server in UTC with a zone marker.
       'start_at': startAt?.toUtc().toIso8601String(),
       'due_at': dueAt?.toUtc().toIso8601String(),
+      'end_at': endAt?.toUtc().toIso8601String(),
+      'is_all_day': eventAllDay,
+      'location': location,
       'duration_mins': durationMins,
       // Always sent, so that no reminder reaches the server as a null.
       'reminder_mins': reminderMins,
@@ -235,8 +267,12 @@ class Task {
     String? description,
     String? status,
     String? priority,
+    String? kind,
     DateTime? startAt,
     DateTime? dueAt,
+    DateTime? endAt,
+    bool? eventAllDay,
+    String? location,
     int? durationMins,
     int? reminderMins,
     String? categoryId,
@@ -257,8 +293,12 @@ class Task {
       description: description ?? this.description,
       status: status ?? this.status,
       priority: priority ?? this.priority,
+      kind: kind ?? this.kind,
       startAt: startAt ?? this.startAt,
       dueAt: dueAt ?? this.dueAt,
+      endAt: endAt ?? this.endAt,
+      eventAllDay: eventAllDay ?? this.eventAllDay,
+      location: location ?? this.location,
       durationMins: durationMins ?? this.durationMins,
       reminderMins: reminderMins ?? this.reminderMins,
       categoryId: categoryId ?? this.categoryId,

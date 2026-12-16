@@ -22,9 +22,21 @@ class TasksTable extends Table {
   // 'low' | 'medium' | 'high' | 'urgent'
   TextColumn get priority => text().withDefault(const Constant('medium'))();
 
+  // 'task' | 'event'
+  TextColumn get kind => text().withDefault(const Constant('task'))();
+
   // Unix timestamps (nullable for tasks with no specific time)
   IntColumn get startAt => integer().named('start_at').nullable()();
   IntColumn get dueAt => integer().named('due_at').nullable()();
+
+  // When an event ends
+  IntColumn get endAt => integer().named('end_at').nullable()();
+
+  // An event that takes the whole day
+  BoolColumn get isAllDay =>
+      boolean().named('is_all_day').withDefault(const Constant(false))();
+
+  TextColumn get location => text().nullable()();
 
   // Duration estimate in minutes
   IntColumn get durationMins => integer().named('duration_mins').nullable()();
