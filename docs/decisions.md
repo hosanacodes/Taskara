@@ -643,8 +643,8 @@
   of the dashboard.
 - Phones that had the app before may still list an empty "Daily
   Rollover" notification category.
-- The notification header showed the name "app" and the Flutter logo in
-  the debug build.
+- The notification header showed the name "Taskara" and the Flutter logo
+  in the debug build.
 - A screen reader may read the Morning summary and Overdue alerts rows
   as one switch.
 - The nudge icon in settings_pieces.dart is unused.
@@ -655,7 +655,7 @@
 - iOS still asks for the notification permission at startup, through the
   plugin.
 - The system permission dialog and the phone's notification page call the
-  app "app", and its notifications show the Flutter logo.
+  app "Taskara", and its notifications show the Flutter logo.
 - A notification for a task finished on another device stays until the
   app next opens or syncs.
 - Not checked: an alert that falls due between a restart and the first
@@ -791,3 +791,14 @@
 - Event tiles and the event chips in the Calendar's Week view have no
   outline. This changes the events design, at Eword's request. The soft
   fill in the category's colour stays, and sets events apart from tasks.
+- The panel around the all-day band in the Day view keeps its own outline.
+
+## App name and launcher icon
+- The app is named "Taskara" and uses the fanned cards launcher icon, with
+  adaptive and themed layers.
+- The icon files are generated with flutter_launcher_icons, a build-time
+  dependency only, approved by Eword. adaptive_icon_foreground_inset is 0,
+  because the artwork carries its own padding.
+- The masters live in app/launcher_icon/ and are not bundled into the app.
+- The notification icon is still the Flutter logo. Replacing it is
+  separate work.
