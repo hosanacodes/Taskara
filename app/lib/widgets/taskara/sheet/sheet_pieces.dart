@@ -123,7 +123,7 @@ class SheetArtTile extends StatelessWidget {
   final CategoryArtKind? kind;
   final Color? color;
 
-  /// Filled and bordered with the colour, in place of the band and shadow.
+  /// Filled with a soft tint of the colour, in place of the band and shadow.
   final bool tinted;
 
   @override
@@ -145,14 +145,6 @@ class SheetArtTile extends StatelessWidget {
                 )
               : tokens.thumbSolid,
           borderRadius: BorderRadius.circular(TaskaraMetrics.sheetTileRadius),
-          border: tinted
-              ? Border.all(
-                  color: tint.withValues(
-                    alpha: TaskaraMetrics.sheetTileTintBorderOpacity,
-                  ),
-                  width: TaskaraMetrics.buttonBorderWidth,
-                )
-              : null,
           boxShadow: tinted ? null : taskaraTileShadows(tokens),
         ),
         foregroundDecoration:

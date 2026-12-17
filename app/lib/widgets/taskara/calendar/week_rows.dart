@@ -206,8 +206,7 @@ class _WeekRowsState extends State<WeekRows> {
       TaskaraMetrics.calendarChipPadding.horizontal +
           TaskaraMetrics.calendarChipArtWidth +
           TaskaraMetrics.calendarChipArtGap +
-          math.max(title, line).ceilToDouble() +
-          (entry.isEvent ? TaskaraMetrics.buttonBorderWidth * 2 : 0),
+          math.max(title, line).ceilToDouble(),
       TaskaraMetrics.calendarChipMinWidth,
       TaskaraMetrics.calendarChipMaxWidth,
     );

@@ -1116,10 +1116,9 @@ abstract class TaskaraMetrics {
   /// The category-coloured band along the tile's top.
   static const double sheetTileBand = 3;
 
-  /// An event's tile has no band: its fill and border are the category's
-  /// colour at these opacities.
+  /// An event's tile has no band: its fill is the category's colour at this
+  /// opacity.
   static const double sheetTileTintOpacity = 0.16;
-  static const double sheetTileTintBorderOpacity = 0.26;
 
   /// The size the category art is scaled to inside the tile.
   static const double sheetArtWidth = 50;
