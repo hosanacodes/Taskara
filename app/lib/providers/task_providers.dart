@@ -125,6 +125,22 @@ final _dashboardEventsProvider =
       .watchEventsOfDay(userId, startOfToday);
 });
 
+// The events from tomorrow on, for the Up next card.
+final _comingEventsProvider =
+    StreamProvider.family<List<Task>, String>((ref, userId) {
+  final startOfTomorrow = ref.watch(dashboardClockProvider
+      .select((now) => DateTime(now.year, now.month, now.day + 1)));
+  return ref
+      .watch(taskRepositoryProvider)
+      .watchEventsFrom(userId, startOfTomorrow);
+});
+
+// The tasks finished last, for the done card.
+final _lastDoneProvider =
+    StreamProvider.family<List<Task>, String>((ref, userId) {
+  return ref.watch(taskRepositoryProvider).watchLastDoneTasks(userId);
+});
+
 final _hasAnyTaskProvider = StreamProvider.family<bool, String>((ref, userId) {
   return ref.watch(taskRepositoryProvider).watchHasAnyTask(userId);
 });
@@ -147,12 +163,16 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   final now = ref.watch(dashboardClockProvider);
   final tasks = ref.watch(_dashboardTasksProvider(userId));
   final events = ref.watch(_dashboardEventsProvider(userId));
+  final comingEvents = ref.watch(_comingEventsProvider(userId));
+  final lastDone = ref.watch(_lastDoneProvider(userId));
   final hasAnyTask = ref.watch(_hasAnyTaskProvider(userId));
   final recurringWeek = ref.watch(_recurringWeekProvider(userId));
 
   for (final source in <AsyncValue<Object>>[
     tasks,
     events,
+    comingEvents,
+    lastDone,
     hasAnyTask,
     recurringWeek,
   ]) {
@@ -162,9 +182,16 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
   }
   final taskList = tasks.value;
   final eventList = events.value;
+  final comingEventList = comingEvents.value;
+  final lastDoneList = lastDone.value;
   final any = hasAnyTask.value;
   final week = recurringWeek.value;
-  if (taskList == null || eventList == null || any == null || week == null) {
+  if (taskList == null ||
+      eventList == null ||
+      comingEventList == null ||
+      lastDoneList == null ||
+      any == null ||
+      week == null) {
     return const AsyncLoading();
   }
   return AsyncData(buildDashboardData(
@@ -172,6 +199,8 @@ final dashboardDataProvider = Provider<AsyncValue<DashboardData>>((ref) {
     now,
     any,
     events: eventList,
+    comingEvents: comingEventList,
+    lastDone: lastDoneList,
     recurringWeekTasks: week.tasks,
     projectedRecurringDates: week.projected,
   ));

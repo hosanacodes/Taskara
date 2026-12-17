@@ -591,6 +591,227 @@ void main() {
     });
   });
 
+  group('Up next', () {
+    Task event(String id, DateTime dueAt, DateTime endAt,
+            {bool allDay = false, DateTime? deletedAt}) =>
+        task(id,
+            kind: 'event',
+            dueAt: dueAt,
+            endAt: endAt,
+            eventAllDay: allDay,
+            deletedAt: deletedAt);
+
+    List<String> upNext(
+      List<Task> tasks, {
+      List<Task> comingEvents = const [],
+      bool hasAnyTask = true,
+    }) =>
+        ids(buildDashboardData(tasks, now, hasAnyTask,
+                comingEvents: comingEvents)
+            .upNext);
+
+    test('a task 10 days away is included, and the hero list is unchanged', () {
+      final tasks = [task('far', dueAt: day(10, 9))];
+
+      expect(upNext(tasks), ['far']);
+      expect(build(tasks).upcoming.expand((g) => g.tasks), isEmpty);
+    });
+
+    test('starts at midnight tonight', () {
+      expect(
+        upNext([
+          task('tonight', dueAt: day(0, 23, 59)),
+          task('tomorrow', dueAt: day(1)),
+        ]),
+        ['tomorrow'],
+      );
+    });
+
+    test('tasks due today, overdue, undated or done are left out', () {
+      expect(
+        upNext([
+          task('today', dueAt: day(0, 18)),
+          task('today all day', dueAt: day(0)),
+          task('overdue', dueAt: day(-1)),
+          task('undated'),
+          task('done', status: 'done', dueAt: day(2), completedAt: day(0, 9)),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('an ongoing task is left out', () {
+      expect(upNext([task('a', status: 'ongoing', dueAt: day(2))]), isEmpty);
+    });
+
+    test('an event starting tomorrow is included, with or without tasks', () {
+      final events = [event('lunch', day(1, 13), day(1, 14))];
+
+      expect(upNext([], comingEvents: events), ['lunch']);
+      expect(upNext([], comingEvents: events, hasAnyTask: false), ['lunch']);
+    });
+
+    test('events that start today or earlier and deleted ones are left out',
+        () {
+      expect(
+        upNext([], comingEvents: [
+          event('today', day(0, 20), day(0, 21)),
+          event('since yesterday', day(-1), day(2), allDay: true),
+          event('deleted', day(1, 9), day(1, 10), deletedAt: day(0, 8)),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('ordered by day, then by time, then all-day', () {
+      expect(
+        upNext([
+          task('day 3', dueAt: day(3, 8)),
+          task('day 1 all day', dueAt: day(1)),
+          task('day 1 late', dueAt: day(1, 18)),
+          task('day 1 early', dueAt: day(1, 9)),
+        ]),
+        ['day 1 early', 'day 1 late', 'day 1 all day', 'day 3'],
+      );
+    });
+
+    test('ties go to the one created first', () {
+      final tasks = [
+        task('a', dueAt: day(1, 9)),
+        task('b', dueAt: day(1, 9)).copyWith(createdAt: day(-40)),
+      ];
+
+      expect(upNext(tasks), ['b', 'a']);
+    });
+
+    test('tasks and events are mixed in one order', () {
+      expect(
+        upNext(
+          [
+            task('task 2', dueAt: day(1, 15)),
+            task('task all day', dueAt: day(1)),
+            task('task later', dueAt: day(2, 9)),
+          ],
+          comingEvents: [
+            event('trip', day(2), day(4), allDay: true),
+            event('event 3', day(1, 18), day(1, 19)),
+            event('event 1', day(1, 13), day(1, 14)),
+          ],
+        ),
+        ['event 1', 'task 2', 'event 3', 'task all day', 'task later', 'trip'],
+      );
+    });
+
+    test('a coming event changes no count and not whether caught up', () {
+      final data = buildDashboardData([], now, true,
+          comingEvents: [event('lunch', day(1, 13), day(1, 14))]);
+
+      expect(data.caughtUp, isTrue);
+      expect(data.totalCount, 0);
+      expect(data.today, isEmpty);
+      expect(data.upcoming.expand((g) => g.tasks), isEmpty);
+    });
+  });
+
+  group('the clear state', () {
+    final finished = [
+      task('old', status: 'done', completedAt: day(-5, 12)),
+    ];
+    Task event(int days) => task('event',
+        kind: 'event', dueAt: day(days, 18), endAt: day(days, 19));
+
+    bool isClear({
+      List<Task> tasks = const [],
+      List<Task> events = const [],
+      List<Task> comingEvents = const [],
+      bool hasAnyTask = true,
+    }) =>
+        buildDashboardData(tasks, now, hasAnyTask,
+                events: events, comingEvents: comingEvents, lastDone: finished)
+            .isClear;
+
+    test('true with only finished tasks, today or before', () {
+      expect(isClear(), isTrue);
+      expect(
+        isClear(tasks: [
+          task('done', status: 'done', dueAt: day(0), completedAt: day(0, 9)),
+        ]),
+        isTrue,
+      );
+    });
+
+    test('false with no task at all', () {
+      expect(isClear(hasAnyTask: false), isFalse);
+    });
+
+    test('false when not caught up', () {
+      expect(isClear(tasks: [task('overdue', dueAt: day(-1))]), isFalse);
+      expect(isClear(tasks: [task('today', dueAt: day(0))]), isFalse);
+      expect(isClear(tasks: [task('undated')]), isFalse);
+    });
+
+    test('false when a task or an event is coming', () {
+      expect(isClear(tasks: [task('far', dueAt: day(30))]), isFalse);
+      expect(isClear(comingEvents: [event(1)]), isFalse);
+    });
+
+    test('false with an event today, over or not', () {
+      expect(isClear(events: [event(0)]), isFalse);
+      expect(
+        isClear(events: [
+          task('over', kind: 'event', dueAt: day(0, 9), endAt: day(0, 10)),
+        ]),
+        isFalse,
+      );
+    });
+  });
+
+  group('Recently done', () {
+    Task done(String id, DateTime at, {String kind = 'task'}) =>
+        task(id, status: 'done', completedAt: at, kind: kind);
+
+    List<String> recentlyDone(List<Task> tasks, List<Task> lastDone) =>
+        ids(buildDashboardData(tasks, now, true, lastDone: lastDone)
+            .recentlyDone);
+
+    test('only those of today when any was finished today, latest first', () {
+      final today = [done('a', day(0, 8)), done('b', day(0, 10))];
+
+      expect(
+        recentlyDone(today, [...today, done('yesterday', day(-1, 9))]),
+        ['b', 'a'],
+      );
+    });
+
+    test('the last ones finished when none was finished today', () {
+      expect(
+        recentlyDone([], [done('a', day(-5, 9)), done('b', day(-2, 9))]),
+        ['b', 'a'],
+      );
+    });
+
+    test('three at most, the latest', () {
+      final today = [for (var h = 1; h <= 5; h++) done('$h', day(0, h))];
+      final before = [for (var d = 1; d <= 5; d++) done('$d', day(-d, 9))];
+
+      expect(recentlyDone(today, before), ['5', '4', '3']);
+      expect(recentlyDone([], before), ['1', '2', '3']);
+    });
+
+    test('never an event, an open task or one with no finished time', () {
+      expect(
+        recentlyDone([
+          done('event today', day(0, 9), kind: 'event'),
+        ], [
+          done('event', day(-1, 9), kind: 'event'),
+          task('open'),
+          task('no time', status: 'done'),
+        ]),
+        isEmpty,
+      );
+    });
+  });
+
   group('W1 to W5 Recurring week', () {
     // Wednesday 17 June 2026, 10:00: the week runs Monday 15 to Sunday 21.
     final wednesday = DateTime(2026, 6, 17, 10);

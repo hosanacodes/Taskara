@@ -9,10 +9,12 @@ import 'package:intl/intl.dart';
 import 'package:taskara/models/calendar_data.dart';
 import 'package:taskara/models/category.dart';
 import 'package:taskara/models/dashboard_data.dart';
+import 'package:taskara/models/search_data.dart';
 import 'package:taskara/models/task.dart';
 import 'package:taskara/providers/auth_providers.dart';
 import 'package:taskara/providers/calendar_providers.dart';
 import 'package:taskara/providers/category_providers.dart';
+import 'package:taskara/providers/search_providers.dart';
 import 'package:taskara/providers/sync_providers.dart';
 import 'package:taskara/providers/task_providers.dart';
 import 'package:taskara/router/app_router.dart';
@@ -35,6 +37,7 @@ import 'package:taskara/widgets/taskara/motion/art_player.dart';
 import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 import 'package:taskara/widgets/taskara/section_card.dart';
 import 'package:taskara/widgets/taskara/states/caught_up_card.dart';
+import 'package:taskara/widgets/taskara/states/empty_art.dart';
 import 'package:taskara/widgets/taskara/states/empty_hero.dart';
 import 'package:taskara/widgets/taskara/status_bar_strip.dart';
 import 'package:taskara/widgets/taskara/task_row.dart';
@@ -64,6 +67,18 @@ const String _syncingMark = '<path stroke-width="1.5" d="M10 15.4v-4'
     'M8.6 12.8l1.4-1.4 1.4 1.4M14 11.4v4M12.6 14l1.4 1.4 1.4-1.4"/>';
 const String _offlineMark = '<path d="M4 4l16 16"/>';
 const String _errorMark = '<path d="M12 10.5V14M12 16.1v.01"/>';
+
+/// The tick of a finished task's green circle, and its size.
+const String _doneTick = '<svg viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="3.2" stroke-linecap="round" '
+    'stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const double _doneTickSize = 15;
+
+/// The green day on the tiles of the done card's rows, as its mockups have
+/// them: the same for tasks done today, one for each row for earlier ones.
+const int _doneTodayDay = 8;
+const List<int> _recentlyDoneDays = [7, 6, 4];
+
 const String _accountShapes = '<circle cx="12" cy="8.5" r="3.6"/>'
     '<path d="M5 20c.6-3.6 3.6-5.6 7-5.6s6.4 2 7 5.6"/>';
 
@@ -82,10 +97,12 @@ void _openCalendarToday(BuildContext context, WidgetRef ref, String location) {
   context.go(location);
 }
 
-/// Greeting, then one of three layouts: the hero carousel with the Overdue and
-/// Today cards; the empty state, when the user has no task at all; or the
-/// carousel with the caught-up card and what is up next. Today's events have
-/// the Today card in the last two as well.
+/// Greeting, then one of four layouts: the hero carousel with the Overdue and
+/// Today cards; the empty state, when the user has no task at all; the carousel
+/// with the caught-up card; or, when nothing is planned either, the clear state
+/// with what was done last. Today's events have the Today card in the empty and
+/// caught-up ones as well, and all but the clear one show what is up next when
+/// anything is coming.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -133,7 +150,12 @@ class DashboardScreen extends ConsumerWidget {
                   children: [
                     const _Header(),
                     if (data.value?.hasAnyTask == false)
-                      EmptyHero(onAdd: () => showTaskFormSheet(context))
+                      EmptyHero(
+                        key: const ValueKey('hero.empty'),
+                        onAdd: () => showTaskFormSheet(context),
+                      )
+                    else if (data.value case final data? when data.isClear)
+                      _clearHero(context, data)
                     else
                       _Hero(data: data.value),
                     ...data.when(
@@ -160,20 +182,27 @@ class DashboardScreen extends ConsumerWidget {
     WidgetRef ref,
     DashboardData data,
   ) {
+    // The first card shown has the first of the two entrance slots.
+    var slot = 0;
     if (!data.hasAnyTask) {
       return [
-        if (data.today.isNotEmpty) _todayCard(context, ref, data, 0),
-        _card(
-          data.today.isEmpty ? 0 : 1,
-          'card.features',
-          const EmptyFeaturesCard(),
-        ),
+        if (data.today.isNotEmpty) _todayCard(context, ref, data, slot++),
+        if (data.upNext.isNotEmpty) _upNextCard(context, ref, data, slot++),
+        _card(slot, 'card.features', const EmptyFeaturesCard()),
       ];
     }
-    if (data.caughtUp) return _caughtUpCards(context, ref, data);
-
-    // The first card shown is the first of the two entrance slots.
-    var slot = 0;
+    if (data.isClear) {
+      return [
+        if (data.recentlyDone.isNotEmpty) _doneCard(context, ref, data, slot),
+      ];
+    }
+    if (data.caughtUp) {
+      return [
+        _caughtUpCard(context, ref, data, slot++),
+        if (data.today.isNotEmpty) _todayCard(context, ref, data, slot++),
+        if (data.upNext.isNotEmpty) _upNextCard(context, ref, data, slot),
+      ];
+    }
     return [
       if (data.overdue.isNotEmpty)
         _card(
@@ -194,6 +223,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
         ),
       if (data.today.isNotEmpty) _todayCard(context, ref, data, slot++),
+      if (data.upNext.isNotEmpty) _upNextCard(context, ref, data, slot),
     ];
   }
 
@@ -213,7 +243,11 @@ class DashboardScreen extends ConsumerWidget {
         rows: [
           for (final task in data.today.take(_rowsPerCard))
             if (data.todayEvents[task.id] case final entry?)
-              _TodayEventRow(key: ValueKey(task.id), entry: entry)
+              _EventRow(
+                key: ValueKey(task.id),
+                entry: entry,
+                when: todayEventText(entry),
+              )
             else
               _TodayTaskRow(key: ValueKey(task.id), task: task),
         ],
@@ -221,22 +255,126 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  /// A card that fades in and slides up once, in entrance [slot] 0 or 1. The
-  /// key is the card's own, so it keeps its place when another card comes or
-  /// goes.
+  /// The first of what is coming: tasks, and events drawn as in the Today card.
+  Widget _upNextCard(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+    int slot,
+  ) {
+    final now = ref.watch(dashboardClockProvider);
+
+    return _card(
+      slot,
+      'card.upNext',
+      SectionCard(
+        title: 'Up next',
+        onArrowTap: () =>
+            _openCalendarToday(context, ref, AppRoutes.calendarWeek),
+        rows: [
+          for (final (index, task) in data.upNext.take(_rowsPerCard).indexed)
+            if (task.isEvent)
+              _EventRow(
+                key: ValueKey(task.id),
+                entry: eventFirstEntry(task, now),
+                when: _comingEventLine(eventFirstEntry(task, now), now),
+              )
+            else
+              _UpNextRow(
+                key: ValueKey(task.id),
+                task: task,
+                alternate: index.isOdd,
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// The hero block of the clear state, by whether a task was finished today.
+  static Widget _clearHero(BuildContext context, DashboardData data) {
+    final done = data.doneCount;
+    return EmptyHero(
+      // Its own for each picture, so that the new one plays.
+      key: ValueKey(done == 0 ? 'hero.clear' : 'hero.clearDone'),
+      onAdd: () => showTaskFormSheet(context),
+      art: done == 0 ? EmptyArtKind.calendar : EmptyArtKind.doneTasks,
+      title: done == 0 ? 'Nothing planned' : "You're all caught up",
+      line: switch (done) {
+        0 => "Your list is clear and nothing is coming up. What's next?",
+        1 => "Today's task is done and nothing is coming up. What's next?",
+        _ => "All $done of today's tasks are done and nothing is coming up. "
+            "What's next?",
+      },
+    );
+  }
+
+  /// The tasks finished today, or else the last ones finished. The arrow opens
+  /// Search on the done tasks.
+  Widget _doneCard(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+    int slot,
+  ) {
+    final today = data.doneCount > 0;
+    return _card(
+      slot,
+      'card.done',
+      SectionCard(
+        title: today ? 'Done today' : 'Recently done',
+        onArrowTap: () {
+          ref
+              .read(searchCriteriaProvider.notifier)
+              .set(const SearchCriteria(scope: StatusScope('done')));
+          context.go(AppRoutes.search);
+        },
+        rows: [
+          for (final (index, task) in data.recentlyDone.indexed)
+            _DoneRow(
+              key: ValueKey(task.id),
+              task: task,
+              tileDay: today ? _doneTodayDay : _recentlyDoneDays[index],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The card of the caught-up state.
+  Widget _caughtUpCard(
+    BuildContext context,
+    WidgetRef ref,
+    DashboardData data,
+    int slot,
+  ) {
+    final next = data.upNext.firstOrNull?.dueAt;
+    return _card(
+      slot,
+      'card.caughtUp',
+      CaughtUpCard(
+        title:
+            data.doneCount == 0 ? 'Nothing due today' : "You're all caught up",
+        line: _caughtUpLine(
+          data.doneCount,
+          next,
+          ref.watch(dashboardClockProvider),
+        ),
+      ),
+    );
+  }
+
+  /// A card that fades in and slides up once, in entrance [slot]. There are two
+  /// slots, and a third card shares the second. The key is the card's own, so it
+  /// keeps its place when another card comes or goes.
   Widget _card(int slot, String id, Widget card) {
     return MotionUp(
       key: ValueKey(id),
       id: id,
-      delayMs: TaskaraMetrics.motionCardDelays[slot],
+      delayMs: TaskaraMetrics.motionCardDelays[
+          math.min(slot, TaskaraMetrics.motionCardDelays.length - 1)],
       child: Padding(padding: _cardMargin, child: card),
     );
   }
-
-  /// The tasks the Up next card lists: the next three that are coming.
-  static List<Task> _upNext(DashboardData data) => [
-        for (final day in data.upcoming) ...day.tasks,
-      ].take(_rowsPerCard).toList();
 
   /// Keys of the cards and scenes [data] shows, in the motion memory.
   static Set<String> _liveMotionIds(DashboardData data) {
@@ -245,7 +383,15 @@ class DashboardScreen extends ConsumerWidget {
         'scene.empty.art',
         'scene.empty.button',
         if (data.today.isNotEmpty) 'card.today',
+        if (data.upNext.isNotEmpty) 'card.upNext',
         'card.features',
+      };
+    }
+    if (data.isClear) {
+      return {
+        data.doneCount == 0 ? 'scene.clear.art' : 'scene.clearDone.art',
+        'scene.empty.button',
+        'card.done',
       };
     }
     if (data.caughtUp) {
@@ -253,59 +399,44 @@ class DashboardScreen extends ConsumerWidget {
         'scene.caughtUp.art',
         'card.caughtUp',
         if (data.today.isNotEmpty) 'card.today',
-        if (_upNext(data).isNotEmpty) 'card.upNext',
+        if (data.upNext.isNotEmpty) 'card.upNext',
       };
     }
     return {
       if (data.overdue.isNotEmpty) 'card.overdue',
       if (data.today.isNotEmpty) 'card.today',
+      if (data.upNext.isNotEmpty) 'card.upNext',
     };
-  }
-
-  /// The caught-up card, a Today card when there are events, and an Up next
-  /// card when something is coming.
-  List<Widget> _caughtUpCards(
-    BuildContext context,
-    WidgetRef ref,
-    DashboardData data,
-  ) {
-    final upNext = _upNext(data);
-
-    return [
-      _card(
-        0,
-        'card.caughtUp',
-        CaughtUpCard(line: _caughtUpLine(data.doneCount)),
-      ),
-      if (data.today.isNotEmpty) _todayCard(context, ref, data, 1),
-      if (upNext.isNotEmpty)
-        _card(
-          1,
-          'card.upNext',
-          SectionCard(
-            title: 'Up next',
-            onArrowTap: () =>
-                _openCalendarToday(context, ref, AppRoutes.calendarWeek),
-            rows: [
-              for (final (index, task) in upNext.indexed)
-                _UpNextRow(
-                  key: ValueKey(task.id),
-                  task: task,
-                  alternate: index.isOdd,
-                ),
-            ],
-          ),
-        ),
-    ];
   }
 }
 
-/// The line of the caught-up card, for [done] tasks finished today.
-String _caughtUpLine(int done) => switch (done) {
-      0 => 'Nothing overdue, and nothing left for today.',
-      1 => 'Nothing overdue, and the 1 task for today is done.',
-      _ => "Nothing overdue, and all $done of today's tasks are done.",
-    };
+/// The line of the caught-up card, for [done] tasks finished today and the
+/// [next] thing coming, null when there is none.
+String _caughtUpLine(int done, DateTime? next, DateTime now) {
+  if (done == 0) {
+    return next == null
+        ? 'Nothing overdue, and nothing planned ahead.'
+        : 'Nothing overdue. Next up is ${_nextDay(next.toLocal(), now)}.';
+  }
+  final line = done == 1
+      ? 'Nothing overdue, and the 1 task for today is done.'
+      : "Nothing overdue, and all $done of today's tasks are done.";
+  return next == null ? '$line Nothing planned ahead.' : line;
+}
+
+/// The day of [next], which is after [now]'s: "tomorrow", a weekday within the
+/// six days ahead, or a date such as "24 Dec".
+String _nextDay(DateTime next, DateTime now) {
+  // On UTC dates, so a change of the clocks does not lose a day.
+  final days = DateTime.utc(next.year, next.month, next.day)
+      .difference(DateTime.utc(now.year, now.month, now.day))
+      .inDays;
+  return switch (days) {
+    1 => 'tomorrow',
+    <= 6 => DateFormat('EEEE').format(next),
+    _ => DateFormat('d MMM').format(next),
+  };
+}
 
 // ── Header ──────────────────────────────────────────────────────────────────
 
@@ -599,14 +730,23 @@ String _dueLine(Task task, DateTime now) {
   if (due == null) return 'No due date';
   if (task.isAllDay && DateUtils.isSameDay(due, now)) return 'All day';
 
-  final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  final day = DateUtils.isSameDay(due, now)
-      ? 'Today'
-      : DateUtils.isSameDay(due, tomorrow)
-          ? 'Tomorrow'
-          : DateFormat('EEE, d MMM').format(due);
-  return '$day, ${task.isAllDay ? 'all day' : _time(due)}';
+  return '${_dayName(due, now)}, ${task.isAllDay ? 'all day' : _time(due)}';
 }
+
+/// "Today", "Tomorrow" or "Fri, 18 Dec".
+String _dayName(DateTime day, DateTime now) {
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  return DateUtils.isSameDay(day, now)
+      ? 'Today'
+      : DateUtils.isSameDay(day, tomorrow)
+          ? 'Tomorrow'
+          : DateFormat('EEE, d MMM').format(day);
+}
+
+/// When a coming event is: "Tomorrow, 13:00 – 14:00", "Fri, 18 Dec, all day"
+/// or "Fri, 18 Dec, day 1 of 3".
+String _comingEventLine(CalendarEntry entry, DateTime now) =>
+    '${_dayName(entry.date, now)}, ${eventTimeText(entry).toLowerCase()}';
 
 /// A row of the Overdue card and of the overdue list.
 class OverdueTaskRow extends StatelessWidget {
@@ -734,12 +874,15 @@ class _TodayTaskRow extends ConsumerWidget {
   }
 }
 
-/// An event in the Today card: the calendar's tinted tile, its title, category
-/// and time, and no circle. A tap opens it.
-class _TodayEventRow extends ConsumerWidget {
-  const _TodayEventRow({super.key, required this.entry});
+/// An event in the Today or Up next card: the calendar's tinted tile, its title,
+/// category and time, and no circle. A tap opens it.
+class _EventRow extends ConsumerWidget {
+  const _EventRow({super.key, required this.entry, required this.when});
 
   final CalendarEntry entry;
+
+  /// The last line.
+  final String when;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -756,7 +899,82 @@ class _TodayEventRow extends ConsumerWidget {
           category: categories
               .where((c) => c.id == entry.task.categoryId)
               .firstOrNull,
-          when: todayEventText(entry),
+          when: when,
+        ),
+      ],
+    );
+  }
+}
+
+/// A row of the done card: a finished task, when it was finished and a green
+/// circle that only shows it is done. A tap on the row opens the task.
+class _DoneRow extends ConsumerWidget {
+  const _DoneRow({super.key, required this.task, required this.tileDay});
+
+  final Task task;
+
+  /// The green day on its tile.
+  final int tileDay;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final tokens = theme.extension<TaskaraTokens>()!;
+    final isDark = theme.brightness == Brightness.dark;
+    final now = ref.watch(dashboardClockProvider);
+    final finished = task.completedAt!.toLocal();
+    final categories =
+        ref.watch(categoriesProvider).value ?? const <Category>[];
+    final category =
+        categories.where((c) => c.id == task.categoryId).firstOrNull;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // This card's mockup starts the hairline at the text.
+        if (RowSeparatorScope.of(context))
+          Container(
+            height: TaskaraMetrics.sectionDividerHeight,
+            margin: const EdgeInsets.only(
+              left: TaskaraMetrics.featureDividerInset,
+            ),
+            color: tokens.btnline,
+          ),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => TaskDetailScreen.show(context, task.id),
+            borderRadius: BorderRadius.circular(TaskaraMetrics.radiusRowTile),
+            child: TaskaraTaskRow(
+              tile: CalendarTile.done(day: tileDay),
+              title: task.title,
+              firstMeta: category?.name ?? 'No category',
+              secondMeta: '${_dayName(finished, now)}, ${_time(finished)}',
+              trailing: Container(
+                width: TaskaraMetrics.completeCircleSize,
+                height: TaskaraMetrics.completeCircleSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isDark ? tokens.green : TaskaraAccents.green,
+                  borderRadius: BorderRadius.circular(
+                    TaskaraMetrics.radiusCompleteCircle,
+                  ),
+                ),
+                child: SvgPicture.string(
+                  _doneTick,
+                  width: _doneTickSize,
+                  height: _doneTickSize,
+                  theme: SvgTheme(
+                    currentColor: isDark
+                        ? TaskaraAccents.mintTick
+                        : TaskaraAccents.heroText,
+                  ),
+                  semanticsLabel: 'Done',
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     );

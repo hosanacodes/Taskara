@@ -51,11 +51,19 @@ class DashboardData {
   /// Latest finished first.
   final List<Task> doneToday;
 
+  /// What the done card lists, latest finished first, three at most: the tasks
+  /// finished today, or the last ones finished when there are none.
+  final List<Task> recentlyDone;
+
   /// Open high and urgent tasks, oldest due first, undated last.
   final List<Task> needsAttention;
 
   /// The next three days in order, including days with no tasks.
   final List<UpcomingDay> upcoming;
+
+  /// What the Up next card lists: the open tasks due and the events starting
+  /// tomorrow or later, however far off. By day, then as [today] within a day.
+  final List<Task> upNext;
 
   /// Oldest due first.
   final List<Task> recurringDueSoon;
@@ -71,8 +79,10 @@ class DashboardData {
     required List<Task> today,
     Map<String, CalendarEntry> todayEvents = const {},
     required List<Task> doneToday,
+    List<Task> recentlyDone = const [],
     required List<Task> needsAttention,
     required List<UpcomingDay> upcoming,
+    List<Task> upNext = const [],
     required List<Task> recurringDueSoon,
     List<RecurringDayState>? recurringWeek,
     required this.hasAnyTask,
@@ -83,8 +93,10 @@ class DashboardData {
         today = List.unmodifiable(today),
         todayEvents = Map.unmodifiable(todayEvents),
         doneToday = List.unmodifiable(doneToday),
+        recentlyDone = List.unmodifiable(recentlyDone),
         needsAttention = List.unmodifiable(needsAttention),
         upcoming = List.unmodifiable(upcoming),
+        upNext = List.unmodifiable(upNext),
         recurringDueSoon = List.unmodifiable(recurringDueSoon);
 
   // ── Today counts, of tasks only ───────────────────────────────────────────
@@ -102,6 +114,10 @@ class DashboardData {
   /// count.
   bool get caughtUp =>
       hasAnyTask && overdue.isEmpty && today.every((t) => t.isEvent);
+
+  /// Caught up, with no event today and nothing coming: there is nothing to
+  /// show but what has been done.
+  bool get isClear => caughtUp && today.isEmpty && upNext.isEmpty;
 }
 
 /// Applies the dashboard rules to [tasks] as of [now].
@@ -115,12 +131,17 @@ class DashboardData {
 /// produce, counted from each one's due date.
 ///
 /// Those of [events] that cover today, over or not, are added to the Today list.
+/// [lastDone] are the tasks finished last, any day: at least the latest three.
+///
+/// Those of [comingEvents] that start after today go in the Up next list.
 /// Events among the other lists are ignored.
 DashboardData buildDashboardData(
   List<Task> tasks,
   DateTime now,
   bool hasAnyTask, {
   List<Task> events = const [],
+  List<Task> comingEvents = const [],
+  List<Task> lastDone = const [],
   List<Task> recurringWeekTasks = const [],
   List<DateTime> projectedRecurringDates = const [],
 }) {
@@ -171,10 +192,23 @@ DashboardData buildDashboardData(
   }).toList()
     ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
 
+  final recentlyDone = doneToday.isNotEmpty
+      ? doneToday
+      : (lastDone
+          .where((t) => !t.isEvent && t.isDone && t.completedAt != null)
+          .toList()
+        ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!)));
+
   final needsAttention = open
       .where((t) => t.priority == 'high' || t.priority == 'urgent')
       .toList()
     ..sort(_compareByDue);
+
+  final upNext = [
+    ...open.where((t) => !inToday.contains(t)),
+    ...comingEvents.where((t) => t.isEvent && t.deletedAt == null),
+  ].where((t) => t.dueAt != null && _dayOf(t.dueAt!).isAfter(today)).toList()
+    ..sort(_compareByDay);
 
   final recurringDueSoon = open.where((t) {
     final due = t.dueAt;
@@ -196,6 +230,7 @@ DashboardData buildDashboardData(
     ]..sort(compareInToday),
     todayEvents: todayEvents,
     doneToday: doneToday,
+    recentlyDone: recentlyDone.take(3).toList(),
     needsAttention: needsAttention,
     upcoming: [
       for (final day in nextDays)
@@ -206,6 +241,7 @@ DashboardData buildDashboardData(
               .toList(),
         ),
     ],
+    upNext: upNext,
     recurringDueSoon: recurringDueSoon,
     recurringWeek: _recurringWeek(
       recurringWeekTasks,
@@ -310,3 +346,9 @@ int _compareWithinDay(
 }
 
 bool _isAllDay(Task task) => task.isAllDay;
+
+/// By due day, then as [_compareWithinDay]. Both must have a due time.
+int _compareByDay(Task a, Task b) {
+  final byDay = _dayOf(a.dueAt!).compareTo(_dayOf(b.dueAt!));
+  return byDay != 0 ? byDay : _compareWithinDay(a, b);
+}
