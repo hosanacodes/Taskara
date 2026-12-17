@@ -644,7 +644,8 @@
 - Phones that had the app before may still list an empty "Daily
   Rollover" notification category.
 - The notification header showed the name "Taskara" and the Flutter logo
-  in the debug build.
+  in the debug build. The logo is fixed; see Decisions - 2026-12-17, App
+  name and launcher icon.
 - A screen reader may read the Morning summary and Overdue alerts rows
   as one switch.
 - The nudge icon in settings_pieces.dart is unused.
@@ -655,7 +656,8 @@
 - iOS still asks for the notification permission at startup, through the
   plugin.
 - The system permission dialog and the phone's notification page call the
-  app "Taskara", and its notifications show the Flutter logo.
+  app "Taskara". Its notifications showed the Flutter logo; fixed, see
+  Decisions - 2026-12-17, App name and launcher icon.
 - A notification for a task finished on another device stays until the
   app next opens or syncs.
 - Not checked: an alert that falls due between a restart and the first
@@ -800,5 +802,4 @@
   dependency only, approved by Eword. adaptive_icon_foreground_inset is 0,
   because the artwork carries its own padding.
 - The masters live in app/launcher_icon/ and are not bundled into the app.
-- The notification icon is still the Flutter logo. Replacing it is
-  separate work.
+- Notifications use the fanned cards outline icon.
