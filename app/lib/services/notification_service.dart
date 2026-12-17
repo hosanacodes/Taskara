@@ -68,7 +68,7 @@ class NotificationService {
 
     await _plugin.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('@mipmap/ic_notification'),
         iOS:     DarwinInitializationSettings(
           requestAlertPermission: true,
           requestBadgePermission: true,
@@ -360,7 +360,7 @@ class NotificationService {
         channelDescription: channel.description,
         importance:         channel.importance,
         enableVibration:    channel.enableVibration,
-        icon:               '@mipmap/ic_launcher',
+        icon:               '@mipmap/ic_notification',
         styleInformation:   style,
       ),
     );
