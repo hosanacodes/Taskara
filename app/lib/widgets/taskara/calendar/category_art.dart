@@ -46,8 +46,7 @@ enum CategoryArtKind {
   return (kind: kind, color: category?.flutterColor ?? fallback);
 }
 
-/// An event's tile or chip: filled with a soft tint of [color], and bordered
-/// with it.
+/// An event's tile or chip: filled with a soft tint of [color].
 BoxDecoration eventTint(
   TaskaraTokens tokens,
   Color color, {
@@ -60,10 +59,6 @@ BoxDecoration eventTint(
       tokens.thumbSolid,
     ),
     borderRadius: BorderRadius.circular(radius),
-    border: Border.all(
-      color: color.withValues(alpha: TaskaraMetrics.sheetTileTintBorderOpacity),
-      width: TaskaraMetrics.buttonBorderWidth,
-    ),
   );
 }
 
