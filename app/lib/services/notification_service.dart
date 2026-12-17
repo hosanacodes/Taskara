@@ -8,6 +8,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import '../models/morning_summary.dart';
 import '../models/task.dart';
 import '../models/task_reminder.dart';
+import '../theme/taskara_tokens.dart';
 
 // ── Notification ID ranges ────────────────────────────────────────────────────
 //   0 to 2         — used by earlier builds, cancelled only
@@ -57,6 +58,12 @@ abstract class _Channels {
 // ── NotificationService ───────────────────────────────────────────────────────
 
 class NotificationService {
+  /// The white outline every notification shows in the status bar.
+  ///
+  /// Earlier builds used @mipmap/ic_notification. Those files stay: a
+  /// notification scheduled by one carries that name until the app is opened.
+  static const _smallIcon = '@drawable/ic_notification';
+
   final _plugin = FlutterLocalNotificationsPlugin();
   bool  _initialised = false;
 
@@ -68,7 +75,7 @@ class NotificationService {
 
     await _plugin.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_notification'),
+        android: AndroidInitializationSettings(_smallIcon),
         iOS:     DarwinInitializationSettings(
           requestAlertPermission: true,
           requestBadgePermission: true,
@@ -360,7 +367,8 @@ class NotificationService {
         channelDescription: channel.description,
         importance:         channel.importance,
         enableVibration:    channel.enableVibration,
-        icon:               '@mipmap/ic_notification',
+        icon:               _smallIcon,
+        color:              TaskaraTokens.light.indt,
         styleInformation:   style,
       ),
     );
