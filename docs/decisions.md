@@ -786,3 +786,8 @@
   and the green circle is not a button.
 - In dark mode the hero's glow is darker than the mockups on purpose, to
   match "No tasks yet".
+
+## Event tiles
+- Event tiles and the event chips in the Calendar's Week view have no
+  outline. This changes the events design, at Eword's request. The soft
+  fill in the category's colour stays, and sets events apart from tasks.
