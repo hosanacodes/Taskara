@@ -60,6 +60,21 @@ dev_dependencies:
   # ── Linting ───────────────────────────────────────────────────────────────
   flutter_lints: ^4.0.0
 
+  # ── Launcher icon ─────────────────────────────────────────────────────────
+  flutter_launcher_icons: ^0.14.4
+
+# Run `dart run flutter_launcher_icons` after changing a file in launcher_icon/.
+flutter_launcher_icons:
+  android: true
+  ios: false
+  min_sdk_android: 24
+  image_path: launcher_icon/icon-full.png
+  adaptive_icon_background: launcher_icon/icon-background.png
+  adaptive_icon_foreground: launcher_icon/icon-foreground.png
+  # The drawings have their own padding. The default adds 16%.
+  adaptive_icon_foreground_inset: 0
+  adaptive_icon_monochrome: launcher_icon/icon-monochrome.png
+
 flutter:
   uses-material-design: true
 
