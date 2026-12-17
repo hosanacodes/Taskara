@@ -192,6 +192,14 @@ class TaskRepository {
         .asyncMap((rows) async => Future.wait(rows.map(_hydrate)));
   }
 
+  /// Stream of the three tasks of [userId] finished last, latest first, without
+  /// their tags, sub-tasks or repeat rules.
+  Stream<List<Task>> watchLastDoneTasks(String userId) {
+    return _db.tasksDao
+        .watchLastDoneTasks(userId, 3)
+        .map((rows) => [for (final row in rows) Task.fromRow(row)]);
+  }
+
   /// Stream of the events of [userId] that may cover the day that starts at
   /// [startOfDay] (local midnight), one that ends at that midnight included,
   /// without their tags, sub-tasks or repeat rules.
@@ -204,6 +212,17 @@ class TaskRepository {
           startOfDay.millisecondsSinceEpoch,
           next.millisecondsSinceEpoch,
         )
+        .map((rows) => [for (final row in rows) Task.fromRow(row)]);
+  }
+
+  /// Stream of the events of [userId] with any part on the day that starts at
+  /// [startOfDay] (local midnight) or later, without their tags, sub-tasks or
+  /// repeat rules.
+  Stream<List<Task>> watchEventsFrom(String userId, DateTime startOfDay) {
+    // The latest moment a DateTime can hold, so nothing is too far off.
+    const noEnd = 8640000000000000;
+    return _db.tasksDao
+        .watchEventsBetween(userId, startOfDay.millisecondsSinceEpoch, noEnd)
         .map((rows) => [for (final row in rows) Task.fromRow(row)]);
   }
 

@@ -82,6 +82,21 @@ class TasksDao extends DatabaseAccessor<AppDatabase> with _$TasksDaoMixin {
         .watch();
   }
 
+  /// The [limit] non-deleted tasks of [userId] finished last, latest first. No
+  /// events.
+  Stream<List<TaskRow>> watchLastDoneTasks(String userId, int limit) {
+    return (select(tasksTable)
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              t.userId.equals(userId) &
+              t.kind.equals('task') &
+              t.status.equals('done') &
+              t.completedAt.isNotNull())
+          ..orderBy([(t) => OrderingTerm.desc(t.completedAt)])
+          ..limit(limit))
+        .watch();
+  }
+
   /// Non-deleted events of [userId] with any part at or after [fromTs] and
   /// before [toTs].
   Stream<List<TaskRow>> watchEventsBetween(

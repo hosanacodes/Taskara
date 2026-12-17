@@ -741,3 +741,48 @@
 ## Deploy order
 - The next backend deploy also runs 430bf71ed3dd, after a7c3e19d5b42,
   c4d8f2a61b93, 2d4fcc40c9b9 and 9f1c6b2e4a87.
+
+# Decisions - 2026-12-17
+
+## Home: Up next and the nothing planned state
+- The Up next card shows in every home layout when anything is coming:
+  the normal, caught-up and "No tasks yet" ones. The nothing planned
+  state has none, since nothing is coming then.
+- Up next lists the next 3 open tasks and events from tomorrow onwards,
+  with no upper limit on how far ahead. An ongoing task stays in Today,
+  even when it is due later. Saved rows only: the projected days of a
+  repeating task or event are not listed.
+- The hero's Upcoming page keeps its own rule, tasks only and the next 3
+  calendar days, so it can differ from Up next.
+- The caught-up card shows when no task is overdue or left for today,
+  unless the nothing planned state applies. It has no button. Its
+  wording:
+  - Tasks finished today: "You're all caught up", with "Nothing overdue,
+    and all N of today's tasks are done." or, for one, "Nothing overdue,
+    and the 1 task for today is done." When nothing is coming, "Nothing
+    planned ahead." follows.
+  - None finished today, something coming: "Nothing due today", with
+    "Nothing overdue. Next up is <day>." The day is "tomorrow", a weekday
+    such as "Friday" up to six days ahead, or a date such as "24 Dec"
+    after that.
+  - None finished today, nothing coming: "Nothing due today", with
+    "Nothing overdue, and nothing planned ahead."
+- The nothing planned state applies when all four hold: the user has a
+  task of any status, no task is overdue or left for today, Up next is
+  empty, and no event covers today. An ended event still counts as one
+  today.
+- It shows one hero block with an "Add a task" button, and no carousel,
+  caught-up, Overdue, Today or Up next card. The block has two variants:
+  - No task finished today: a clear calendar page, "Nothing planned" and
+    "Your list is clear and nothing is coming up. What's next?"
+  - Tasks finished today: ticked cards, "You're all caught up" and "All N
+    of today's tasks are done and nothing is coming up. What's next?" or,
+    for one, "Today's task is done and nothing is coming up. What's
+    next?"
+- Under it, "Done today" lists the tasks finished today. With none
+  finished today, "Recently done" lists the last ones finished. Both go
+  latest first, show 3 at most and never an event. With no finished task
+  there is no card. The arrow opens Search on Done, a row opens its task,
+  and the green circle is not a button.
+- In dark mode the hero's glow is darker than the mockups on purpose, to
+  match "No tasks yet".

@@ -9,12 +9,24 @@ import 'package:taskara/theme/taskara_tokens.dart';
 import 'package:taskara/widgets/taskara/motion/art_player.dart';
 import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 
-/// The empty-state art: a blank task card fanned over two others, an amber
-/// plus badge and a few small dots.
+/// What the front card of [EmptyArt] shows.
+enum EmptyArtKind {
+  /// Three blank tasks: there is no task at all.
+  blankTasks,
+
+  /// A calendar page with no day marked: nothing is planned.
+  calendar,
+
+  /// Three ticked tasks: today's are done, and nothing is coming.
+  doneTasks,
+}
+
+/// The empty-state art: a card, as [kind] says, fanned over two others, an
+/// amber plus badge and a few small dots.
 ///
-/// Drawn from the mockup's SVG (view box `0 0 300 150`, shown 260 x 130), so
+/// Drawn from the mockups' SVG (view box `0 0 300 150`, shown 260 x 130), so
 /// every unit is scaled by 260 / 300. The parts are painted by separate
-/// steps (ground, dots, back cards, front card, tasks, badge). Decoration
+/// steps (ground, dots, back cards, front card, its content, badge). Decoration
 /// only: screen readers skip it.
 ///
 /// The back cards fan out and the badge pops once. Then only the small dots
@@ -22,7 +34,9 @@ import 'package:taskara/widgets/taskara/motion/taskara_motion.dart';
 /// pulse) keep moving, until the empty state goes away. With animations
 /// removed it rests, with no loops.
 class EmptyArt extends StatefulWidget {
-  const EmptyArt({super.key});
+  const EmptyArt({super.key, this.kind = EmptyArtKind.blankTasks});
+
+  final EmptyArtKind kind;
 
   @override
   State<EmptyArt> createState() => _EmptyArtState();
@@ -30,7 +44,13 @@ class EmptyArt extends StatefulWidget {
 
 class _EmptyArtState extends State<EmptyArt> with TickerProviderStateMixin {
   late final ArtPlayer _player =
-      ArtPlayer(vsync: this, id: 'scene.empty.art');
+      ArtPlayer(vsync: this, id: _sceneId(widget.kind));
+
+  static String _sceneId(EmptyArtKind kind) => switch (kind) {
+        EmptyArtKind.blankTasks => 'scene.empty.art',
+        EmptyArtKind.calendar => 'scene.clear.art',
+        EmptyArtKind.doneTasks => 'scene.clearDone.art',
+      };
 
   /// Runs for a day, long enough that nobody sees it end. The loops read time
   /// off it.
@@ -75,7 +95,11 @@ class _EmptyArtState extends State<EmptyArt> with TickerProviderStateMixin {
             TaskaraMetrics.emptyArtHeight,
           ),
           painter: _EmptyArtPainter(
-            badgeRing: tokens.emptyBadgeRing,
+            kind: widget.kind,
+            // The calendar and ticked cards' mockups keep it as it is in dark.
+            badgeRing: widget.kind == EmptyArtKind.blankTasks
+                ? tokens.emptyBadgeRing
+                : TaskaraAccents.calendarEmptyBadgeRing,
             clock: _player.clock,
             loop: _looping ? _loop : null,
             loopMs: _loopLength.inMilliseconds,
@@ -121,6 +145,19 @@ const double _lineLeft = 140;
 const double _lineHeight = 8;
 const List<double> _lineWidths = [40, 30, 36];
 
+const double _tickDiscRadius = 8.5;
+const double _tickStroke = 2.6;
+
+const double _calendarBandHeight = 30;
+const List<Offset> _calendarRings = [Offset(134, 31), Offset(166, 31)];
+const double _calendarRingRadius = 3.4;
+
+/// The first of the four by four days, and from one to the next.
+const Offset _calendarDays = Offset(120, 57);
+const Offset _calendarDayStep = Offset(16, 17);
+const double _calendarDaySize = 12;
+const double _calendarDayRadius = 3.5;
+
 const Offset _badgeCentre = Offset(194, 22);
 const double _badgeRingRadius = 21;
 const double _badgeRadius = 17;
@@ -138,6 +175,7 @@ const List<(Offset, double, Color, double)> _dots = [
 
 class _EmptyArtPainter extends CustomPainter {
   _EmptyArtPainter({
+    required this.kind,
     required this.badgeRing,
     required this.clock,
     required this.loop,
@@ -147,6 +185,7 @@ class _EmptyArtPainter extends CustomPainter {
           repaint: Listenable.merge([clock.progress, if (loop != null) loop]),
         );
 
+  final EmptyArtKind kind;
   final Color badgeRing;
   final ArtClock clock;
 
@@ -180,7 +219,13 @@ class _EmptyArtPainter extends CustomPainter {
     _paintDots(canvas, looped);
     _paintBackCards(canvas, ms);
     _paintFrontCard(canvas);
-    _paintTasks(canvas);
+    switch (kind) {
+      case EmptyArtKind.blankTasks:
+      case EmptyArtKind.doneTasks:
+        _paintTasks(canvas);
+      case EmptyArtKind.calendar:
+        _paintCalendar(canvas);
+    }
     _paintBadge(canvas, ms, looped);
 
     canvas.restore();
@@ -283,7 +328,48 @@ class _EmptyArtPainter extends CustomPainter {
       ..drawRRect(shape, Paint()..color = TaskaraAccents.heroText);
   }
 
-  /// Three blank tasks: a dashed circle and a placeholder line each.
+  /// An indigo band with two rings over sixteen pale days.
+  void _paintCalendar(Canvas canvas) {
+    canvas
+      ..save()
+      ..clipRRect(
+        RRect.fromRectAndRadius(
+          _frontCard,
+          const Radius.circular(_frontCardRadius),
+        ),
+      )
+      ..drawRect(
+        _frontCard.topLeft & Size(_frontCard.width, _calendarBandHeight),
+        Paint()..color = TaskaraAccents.calendarEmptyBadgeRing,
+      )
+      ..restore();
+    for (final ring in _calendarRings) {
+      canvas.drawCircle(
+        ring,
+        _calendarRingRadius,
+        Paint()..color = TaskaraAccents.heroText,
+      );
+    }
+
+    final day = Paint()..color = TaskaraAccents.emptyLine;
+    for (var i = 0; i < 16; i++) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          (_calendarDays +
+                  _calendarDayStep.scale(
+                    (i % 4).toDouble(),
+                    (i ~/ 4).toDouble(),
+                  )) &
+              const Size.square(_calendarDaySize),
+          const Radius.circular(_calendarDayRadius),
+        ),
+        day,
+      );
+    }
+  }
+
+  /// Three tasks: a circle, dashed or green with a tick, and a placeholder line
+  /// each.
   void _paintTasks(Canvas canvas) {
     final ring = Paint()
       ..style = PaintingStyle.stroke
@@ -292,7 +378,11 @@ class _EmptyArtPainter extends CustomPainter {
     final line = Paint()..color = TaskaraAccents.emptyLine;
 
     for (final (index, y) in _taskYs.indexed) {
-      _dashedCircle(canvas, Offset(_ringX, y), ring);
+      if (kind == EmptyArtKind.doneTasks) {
+        _tickedCircle(canvas, Offset(_ringX, y));
+      } else {
+        _dashedCircle(canvas, Offset(_ringX, y), ring);
+      }
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(_lineLeft, y - _lineHeight / 2, _lineWidths[index],
@@ -302,6 +392,27 @@ class _EmptyArtPainter extends CustomPainter {
         line,
       );
     }
+  }
+
+  void _tickedCircle(Canvas canvas, Offset centre) {
+    canvas
+      ..drawCircle(
+        centre,
+        _tickDiscRadius,
+        Paint()..color = TaskaraAccents.green,
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(centre.dx - 4, centre.dy + 0.5)
+          ..relativeLineTo(3, 3)
+          ..relativeLineTo(5, -6),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _tickStroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = TaskaraAccents.heroText,
+      );
   }
 
   /// Dashes as SVG lays them: from 3 o'clock, clockwise, [_ringDash] on and
@@ -387,6 +498,7 @@ class _EmptyArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_EmptyArtPainter old) =>
+      old.kind != kind ||
       old.badgeRing != badgeRing ||
       old.clock.totalMs != clock.totalMs ||
       (old.loop == null) != (loop == null) ||

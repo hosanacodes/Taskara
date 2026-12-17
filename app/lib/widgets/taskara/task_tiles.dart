@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -22,9 +22,16 @@ List<BoxShadow> taskaraTileShadows(TaskaraTokens tokens) {
 }
 
 /// A calendar page with a few marked days, for overdue rows. The amber
-/// variant is for rows that are still to come.
+/// variant is for rows that are still to come, the done one for finished tasks.
 class CalendarTile extends StatelessWidget {
-  const CalendarTile({super.key, this.alternate = false, this.amber = false});
+  const CalendarTile({super.key, this.alternate = false, this.amber = false})
+      : doneDay = null;
+
+  /// One green day and no other: the [day]th of the 15, counted from 0.
+  const CalendarTile.done({super.key, required int day})
+      : doneDay = day,
+        alternate = false,
+        amber = false;
 
   /// Uses the second arrangement of marked days. The mockup switches between
   /// the two from one row to the next.
@@ -33,25 +40,38 @@ class CalendarTile extends StatelessWidget {
   /// Marks the day amber instead of coral.
   final bool amber;
 
+  /// The green day of a finished task's tile, or null.
+  final int? doneDay;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = theme.extension<TaskaraTokens>()!;
     final isDark = theme.brightness == Brightness.dark;
+    final doneDay = this.doneDay;
 
     return _Tile(
       child: CustomPaint(
         painter: _CalendarPainter(
           header: tokens.indt,
-          // White on the light header, the dark page colour on the dark one.
-          ring: isDark
+          // White on the light header, the dark page colour on the dark one. The
+          // done tile's mockup has white on both.
+          ring: isDark && doneDay == null
               ? tokens.pageTop.withValues(alpha: 0.55)
               : TaskaraAccents.heroText.withValues(alpha: 0.92),
           day: tokens.ink.withValues(alpha: 0.14),
           accentDay: tokens.indt.withValues(alpha: 0.45),
-          markedDay:
-              amber ? TaskaraAccents.tileAmber : TaskaraAccents.coralDot,
-          alternate: alternate,
+          markedDay: doneDay != null
+              ? TaskaraAccents.green
+              : amber
+                  ? TaskaraAccents.tileAmber
+                  : TaskaraAccents.coralDot,
+          marked: doneDay ?? (alternate ? 6 : 3),
+          accented: doneDay != null
+              ? const {}
+              : alternate
+                  ? const {3, 10}
+                  : const {6, 13},
         ),
       ),
     );
@@ -163,7 +183,8 @@ class _CalendarPainter extends CustomPainter {
     required this.day,
     required this.accentDay,
     required this.markedDay,
-    required this.alternate,
+    required this.marked,
+    required this.accented,
   });
 
   static const double _headerHeight = 14;
@@ -181,7 +202,11 @@ class _CalendarPainter extends CustomPainter {
   final Color day;
   final Color accentDay;
   final Color markedDay;
-  final bool alternate;
+
+  /// The days in [markedDay] and in [accentDay], numbered left to right, top to
+  /// bottom.
+  final int marked;
+  final Set<int> accented;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -207,10 +232,6 @@ class _CalendarPainter extends CustomPainter {
         Paint()..color = ring,
       );
     }
-
-    // Days are numbered left to right, top to bottom.
-    final marked = alternate ? 6 : 3;
-    final accented = alternate ? const {3, 10} : const {6, 13};
 
     const step = _daySize + _dayGap;
     const gridWidth = _columns * step - _dayGap;
@@ -246,7 +267,8 @@ class _CalendarPainter extends CustomPainter {
         oldDelegate.day != day ||
         oldDelegate.accentDay != accentDay ||
         oldDelegate.markedDay != markedDay ||
-        oldDelegate.alternate != alternate;
+        oldDelegate.marked != marked ||
+        !setEquals(oldDelegate.accented, accented);
   }
 }
 

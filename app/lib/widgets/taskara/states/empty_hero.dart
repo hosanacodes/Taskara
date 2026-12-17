@@ -17,13 +17,25 @@ const String _plus = '<svg viewBox="0 0 18 18" fill="none" '
     '<path d="M9 3v12M3 9h12"/>'
     '</svg>';
 
-/// The dashboard's empty state: an indigo block, in the hero's place, with the
-/// blank-cards art, a title, one line and a white "Add a task" button.
+/// The indigo block in the hero's place when there is nothing to show in it:
+/// fanned-cards art, a title, one line and a white "Add a task" button. As it
+/// stands it is the state with no task at all.
 class EmptyHero extends StatelessWidget {
-  const EmptyHero({super.key, required this.onAdd});
+  const EmptyHero({
+    super.key,
+    required this.onAdd,
+    this.art = EmptyArtKind.blankTasks,
+    this.title = 'No tasks yet',
+    this.line = 'Add your first one and your day starts to take shape here.',
+  });
 
   /// Called by the button. It does what the add button does.
   final VoidCallback onAdd;
+
+  /// What the front card of the art shows.
+  final EmptyArtKind art;
+  final String title;
+  final String line;
 
   @override
   Widget build(BuildContext context) {
@@ -59,10 +71,10 @@ class EmptyHero extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const EmptyArt(),
+              EmptyArt(kind: art),
               const SizedBox(height: TaskaraMetrics.emptyArtTitleGap),
               Text(
-                'No tasks yet',
+                title,
                 textAlign: TextAlign.center,
                 style: TaskaraText.emptyStateTitle
                     .copyWith(color: TaskaraAccents.heroText),
@@ -73,7 +85,7 @@ class EmptyHero extends StatelessWidget {
                   maxWidth: TaskaraMetrics.emptyLineMaxWidth,
                 ),
                 child: Text(
-                  'Add your first one and your day starts to take shape here.',
+                  line,
                   textAlign: TextAlign.center,
                   style: TaskaraText.greetingDate.copyWith(
                     height: 1.4,
